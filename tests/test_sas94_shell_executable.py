@@ -189,8 +189,8 @@ def test_interactive_invalid_executable_messages_allow_retry_and_omission(tmp_pa
     nonexecutable = tmp_path / 'nonexecutable'
     nonexecutable.write_text('#!/bin/sh\nexit 99\n')
     nonexecutable.chmod(0o600)
-    # The server is detected; installation layout now precedes the local tier.
-    answers = ['Fixture Shell', '', 'TEST', '', str(output), '3', '9', '-', '-',
+    # The server is detected; the local tier is the only scope question.
+    answers = ['Fixture Shell', '', 'TEST', '', str(output), '9', '-', '-',
                'relative/sas', str(missing), str(dangling), str(directory), str(nonexecutable), '-',
                '-', '-', '-', '-', '', '-', 's']
     result = subprocess.run(

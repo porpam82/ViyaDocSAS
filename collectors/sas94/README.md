@@ -1,10 +1,10 @@
-# Copy and start instructions — collector 5.2.43
+# Copy and start instructions — collector 5.2.44
 
-Copy the single `SAS94_Collector_v5.2.43.tar.gz` archive. From its directory:
+Copy the single `SAS94_Collector_v5.2.44.tar.gz` archive. From its directory:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.43.tar.gz &&
-cd SAS94_Collector_v5.2.43 &&
+tar -xzf SAS94_Collector_v5.2.44.tar.gz &&
+cd SAS94_Collector_v5.2.44 &&
 sh collect_sas94.sh
 ```
 
@@ -13,7 +13,7 @@ collector failure. The command sequence stops if extraction fails. At the
 `Cliente:` prompt, answer the collector dialogue rather than pasting more shell
 commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
 
-Version 5.2.43 keeps the environment menu inline in the existing terminal
+Version 5.2.44 keeps the environment menu inline in the existing terminal
 dialogue, without switching screens or clearing previous questions. The default
 output is `SAS94-RESULTADOS` inside the collector directory, even when launched
 from elsewhere. Enter accepts that folder; type another absolute path to change
@@ -21,15 +21,15 @@ it. An explicit `--output-root /path/to/results` overrides the default suggestio
 The website prompt explains its use for the report logo; the author prompt
 explains that it fills the report author field.
 
-The dialogue first asks whether the complete SAS environment is on this
-machine, distributed across machines, or not yet confirmed. All in One collects
-all discovered local components without a tier question. Otherwise, the tier
-menu refers explicitly to the observed server: Metadata, Compute, Middle Tier,
-Grid, VA, or 9 / "Não sei — identificar pelos ficheiros". The duplicate A option
-and the old mixed-scope menu option 7 are removed. Legacy --roles CLI mappings
-remain available. Local component discovery does not establish that no other
-machines exist. The review separates operator selection, locally suggested
-functions and environment-wide deployment.
+After the output directory, version 5.2.44 asks only which tier is on this
+server. Options contain just their names: Metadata, Compute, Middle Tier,
+Grid Control/Management, Grid Node, Visual Analytics/VAAR, Single Machine
+(All in One) and Deteção automática. There is no separate installation-layout
+question or descriptive text beneath the tier names. Multiple tiers can be
+entered as 1,2. Option 7 declares Single Machine and includes all discovered
+local components. Other tier selections do not declare a complete-environment
+topology; explicit --deployment-type values remain available for automation.
+Legacy --roles CLI mappings are preserved.
 
 The server name is detected automatically and is displayed without a question.
 The previous optional collection-reference prompt has been removed. Explicit

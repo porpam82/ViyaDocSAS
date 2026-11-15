@@ -292,7 +292,7 @@ exit 0
 def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, interrupt_after=None,
                 metadata_defaults=None, tools=None, output=None, include_additional='',
                 expect_early_failure=False, config_setup=None, roles='metadata,workspace,object-spawner',
-                sas_home_setup=None, executable_answer=None, deployment_answer='2', metadata_answer=None, batch_config_answer=None,
+                sas_home_setup=None, executable_answer=None, metadata_answer=None, batch_config_answer=None,
                 environment_answer='TEST', terminal='dumb', output_answer=None, cli_args=()):
     tools = tools or tools_path(tmp_path, optional=('sha256sum', 'gzip', 'stty', 'setsid', 'basename'))
     config = fixture_config(tmp_path)
@@ -313,9 +313,8 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
         ('Ambiente (' if terminal == 'dumb' else 'Selecione apenas um ambiente. Nenhum esta marcado ainda.', environment_answer),
         ('Autor do documento (', 'Fixture Report Author'),
     ]
-    sequence += [('Diretoria de resultados [', str(output) if output_answer is None else output_answer), ('Instalação (', deployment_answer)]
-    if deployment_answer != '1':
-        sequence.append(('Tier deste servidor (', roles))
+    sequence += [('Diretoria de resultados [', str(output) if output_answer is None else output_answer),
+                 ('Tier deste servidor (', roles)]
     sequence += [
         ('SASHome [', str(sas_home)),
         ('Configuração SAS (raiz ou nível Lev1/Lev2) [', str(config)),

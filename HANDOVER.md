@@ -1,3 +1,39 @@
+# One simple tier question — 5.2.44, 15 November 2026
+
+After the output directory, the collector asks only "Qual é o tier deste
+servidor?". The separate whole-installation layout question has been removed.
+The tier options contain names only: Metadata, Compute, Middle Tier, Grid
+Control/Management, Grid Node, Visual Analytics/VAAR, Single Machine (All in One),
+and Deteção automática. No explanations appear beside or below the options.
+Multiple tiers can be entered as 1,2; 0 exits.
+
+Menu option 7 explicitly declares Single Machine with operator provenance
+role_selection:all-in-one and includes all discovered local components. The
+other tier choices do not assert a whole-environment topology. Explicit
+--deployment-type values remain available; the legacy --roles CLI mappings
+and rejection of All in One with --deployment-type multi are preserved.
+The inline environment selector, automatic server name, website/author prompts
+and internal SAS94-RESULTADOS default from 5.2.43 remain in place.
+
+Archive: dist/SAS94_Collector_v5.2.44.tar.gz
+SHA-256: 7f98e98c7c60cf1f39abd29e7c97d12a1d7f35efcb6e72fccd7b2dfbbce5f903
+Previous 5.2.37 through 5.2.43 archives/checksums remain unchanged. All 13 archive
+members match source. 45 source regression cases passed, covering menu choices,
+multiple tiers, topology attribution, discovery, environment mouse/keyboard,
+output defaults/overrides, invalid executable retry, cancellation and credentials.
+Shell syntax and whitespace checks passed. Extracted-package checks passed for
+the exact Quickstart commands, the names-only tier menu, All in One/Compute/auto
+collection, internal/custom output paths, environment mouse/numeric selection
+and simulated SAS/Metadata with protected credentials. All full result packages
+passed import/integrity verification. The actual terminal transcript was inspected.
+No live customer SAS or physical SSH mouse session was tested.
+Evidence: diagnostics/operations/sas94-simple-tier-20261115/Validation.json,
+startup-and-menu.txt and tier-1/2/3.txt.
+
+The architecture/report risks in CHECKPOINT.md remain pending. This release
+simplifies the collector dialogue; collection parsers and JSONL schemas are
+unchanged. The previously verified project backup remains preserved.
+
 # Inline environment menu and internal results folder — 5.2.43, 15 November 2026
 
 The environment selector now stays in the current terminal dialogue. It neither
