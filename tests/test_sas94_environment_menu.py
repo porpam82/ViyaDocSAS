@@ -20,8 +20,7 @@ RESTORE = '\x1b[?1000l\x1b[?1006l\x1b[?1049l'
 
 def finish_steps(value):
     return [('Ambiente selecionado: [x] ' + value, b''),
-            ('Referência da recolha [', b'\n'),
-            ('Diretoria de resultados [', b'\n'), ('Opção (', b'0\n')]
+            ('Diretoria de resultados [', b'\n'), ('Instalação (', b'0\n')]
 
 
 def environment_dialogue(tmp_path, steps, *, term='xterm-256color', size=(24, 80), stty=True):
@@ -84,7 +83,7 @@ def test_mouse_click_marks_one_environment_and_confirmation_returns_to_prompts(t
     assert screen.count('[x] ') == 1
     assert '4 [ ] Production' in screen
     assert RESTORE in text
-    assert text.index(RESTORE) < text.index('Referência da recolha [')
+    assert text.index(RESTORE) < text.index('Servidor detetado automaticamente:')
 
 
 def test_number_and_enter_select_without_a_mouse_and_without_a_default(tmp_path):

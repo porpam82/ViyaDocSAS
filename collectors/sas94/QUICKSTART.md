@@ -1,31 +1,32 @@
-# SAS 9.4 technical collector — 5.2.41
+# SAS 9.4 technical collector — 5.2.42
 
-Copy **SAS94_Collector_v5.2.41.tar.gz** to the Linux SAS server. This one archive
+Copy **SAS94_Collector_v5.2.42.tar.gz** to the Linux SAS server. This one archive
 contains all required companion files. In the directory containing the archive,
 paste the following block; `&&` stops the sequence if extraction or directory
 selection fails:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.41.tar.gz &&
-cd SAS94_Collector_v5.2.41 &&
+tar -xzf SAS94_Collector_v5.2.42.tar.gz &&
+cd SAS94_Collector_v5.2.42 &&
 sh collect_sas94.sh --output-root /tmp/sas94-resultados
 ```
 
 The optional `.tar.gz.sha256` file is not required to start collection. If you
 copied it too and `sha256sum` is available, you can check the archive separately
-with `sha256sum -c SAS94_Collector_v5.2.41.tar.gz.sha256` in the archive's directory.
+with `sha256sum -c SAS94_Collector_v5.2.42.tar.gz.sha256` in the archive's directory.
 Do not run that optional command when the checksum file has not been copied.
 
-The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.41` and the
+The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.42` and the
 `Cliente:` prompt. Answer the dialogue in the same terminal. If it is already
 showing this prompt, collection setup has started; do not paste shell commands
 into that prompt. The selected output directory is suggested during the dialogue
 and is created by the collector when needed.
 
 Run the package on every SAS machine in a multi-machine environment. Keep the
-same customer/environment spelling across those machines, choose `9` for automatic
-collection of discovered local components (`A` has the same scope), and declare `Multi-Machine Deployment`. Choose
-`7` / All in One only when the complete environment is on that machine. Return
+same customer/environment spelling across those machines. At Instalação choose
+`2` (several machines), then select the tier of the machine being collected.
+Use tier `9` if that role is unknown. At Instalação choose `1` / All in One only
+when the complete environment is on the current machine. Return
 each machine's intact result archive, keeping different environments separate.
 
 No Python, jq or additional software installation is required. Keep the shell,
@@ -36,7 +37,7 @@ the installation and, if applicable, execute SAS batch and read Metadata.
 
 O arranque mostra a versão em execução. Se ainda aparecer 5.2.38 no nome da
 pasta, copie e extraia o novo arquivo e execute o script dentro de
-`SAS94_Collector_v5.2.41`. Uma cópia antiga não se atualiza automaticamente.
+`SAS94_Collector_v5.2.42`. Uma cópia antiga não se atualiza automaticamente.
 
 Na escolha do ambiente, marque **uma** opção:
 
@@ -64,10 +65,9 @@ terminal e do rato é reposto ao sair do menu, incluindo em caso de interrupçã
 O collector já não pede participantes, alterações ou finalidades de grupos.
 Esses detalhes ficam para a preparação do relatório.
 
-Em **Identificação do servidor**, o nome detetado é mostrado automaticamente.
-**Referência da recolha** permite uma etiqueta opcional: Enter mantém o valor
-entre `[ ]`. Esta referência não altera nem substitui o hostname observado.
-A pasta de resultados é pedida a seguir, em **Onde guardar os resultados**.
+Em **Servidor a analisar**, o nome é detetado e mostrado automaticamente;
+já não é pedido ao utilizador. A pasta de resultados é pedida a seguir,
+em **Onde guardar os resultados**.
 
 O diálogo está dividido em secções. Nas perguntas de sim/não, responda `s` ou `n`;
 Enter escolhe a letra em maiúscula (`[s/N]` = não; `[S/n]` = sim). Também são aceites
@@ -102,7 +102,7 @@ antes da confirmação final; a password continua oculta e não é pedida se omi
 ## Report information
 
 The dialogue asks for customer/project, official customer website, environment, **deployment of the complete
-environment**, optional collection reference, output directory, local roles and actual SAS paths.
+environment**, detected server, output directory, local roles and actual SAS paths.
 The SAS executable is suggested from the selected SASHome. If available, supply
 Metadata connection details; its password is entered without terminal echo.
 Review discovered local components and confirm collection. Local roles guide
@@ -155,13 +155,40 @@ participant lists require resolution at the report workstation. The legacy
 and `--engagement-scope` options still record supplied observations for backwards
 compatibility; the approved report rules no longer consume them.
 
-## Escolher os componentes a recolher
+## Instalação completa e tier deste servidor
 
-Depois da diretoria de resultados, surge um menu com título e uma opção por linha:
+O número de máquinas e a função de cada servidor são perguntas distintas.
+Metadata, Compute e Middle Tier podem coexistir na mesma máquina.
+
+Depois da pasta de resultados, indique como está instalado o ambiente completo:
 
 ```text
---- Que componentes SAS pretende recolher nesta máquina? ---
-Se não souber quais estão instalados, escolha 9.
+--- 1. Como está instalado o ambiente SAS completo? ---
+Considere todos os servidores deste ambiente.
+
+1 Tudo nesta máquina (All in One)
+2 Distribuído por várias máquinas
+3 Não sei confirmar
+0 Sair
+
+Instalação (1/2/3; Enter=3):
+```
+
+**1** regista a sua declaração de que o ambiente completo está nesta máquina.
+O collector recolhe todos os componentes locais encontrados e dispensa a pergunta
+do tier. Os produtos presentes continuam a ser determinados pelas evidências.
+
+**2** regista uma instalação distribuída. Execute o collector em cada máquina,
+indicando em cada execução a função desse servidor. **3** ou Enter deixa a
+instalação completa por confirmar; os dados recolhidos serão avaliados na geração
+do relatório.
+
+Com **2** ou **3**, surge a pergunta específica sobre este servidor:
+
+```text
+--- 2. Qual é o tier (função SAS) deste servidor? ---
+Esta escolha refere-se ao servidor: <nome detetado automaticamente>
+Serve para orientar a recolha das configurações desse tier.
 
 1 Metadata — definições de servidores, bibliotecas e permissões
 2 Compute — execução de programas SAS
@@ -169,52 +196,32 @@ Se não souber quais estão instalados, escolha 9.
 4 Grid Control/Management — gestão do Grid
 5 Grid Node — execução de trabalhos no Grid
 6 Visual Analytics/VAAR — análise e relatórios visuais
-7 Single Machine (All in One) — ambiente completo nesta máquina
-
-9 Deteção automática — procurar os componentes SAS nesta máquina
-A Todos os componentes locais — mesma recolha que a opção 9
+9 Não sei — identificar pelos ficheiros
 0 Sair
 
-A opção 9 procura nos caminhos que indicar a seguir e nos processos/serviços.
-Depois mostra os componentes encontrados para rever antes de confirmar.
-
-Use 7 apenas se TODO o ambiente SAS estiver nesta única máquina.
-Com 1 a 6, também poderá incluir outros componentes encontrados.
-
-Opção (ou várias, por exemplo 1,2):
+Tier deste servidor (1-6 ou 9; vários: 1,2):
 ```
 
-A opção **9** permite avançar sem saber que componentes estão instalados.
-Os caminhos SAS são pedidos a seguir; os componentes encontrados são apresentados
-antes da confirmação. A consulta Metadata também contribui quando a ligação é
-fornecida. A recolha continua sujeita aos acessos e limites do collector.
+Se este servidor tiver vários tiers, indique-os, por exemplo `1,2`.
+A escolha orienta a recolha; componentes adicionais encontrados podem ser
+incluídos na revisão.
 
-A opção **A** faz atualmente a mesma recolha que **9**; fica registada a opção
-escolhida. Ambas podem ser usadas numa instalação com uma ou várias máquinas.
-Execute o collector em cada máquina que pretenda documentar.
+A opção **9** procura indícios de funções locais nos ficheiros, processos e
+serviços, usando os caminhos que indicar a seguir. A consulta Metadata contribui
+quando for fornecida uma ligação. A revisão mostra as funções sugeridas pela
+descoberta, com os componentes/caminhos que as suportam. Ficheiros inacessíveis,
+permissões ou limites podem impedir essa identificação.
 
-A opção **7** regista a sua confirmação de que todo o ambiente está nesta máquina.
-As restantes opções são seguidas de uma pergunta separada:
+Encontrar Metadata, Compute e Middle Tier nesta máquina não prova que não existem
+outros servidores. A descoberta local não transforma uma instalação desconhecida
+em All in One. A revisão distingue a função indicada, as funções sugeridas pelos
+componentes locais e a instalação do ambiente completo.
 
-```text
---- O ambiente SAS está numa ou em várias máquinas? ---
-Considere todos os servidores que fazem parte deste ambiente.
-
-1 Uma máquina (Single Machine Deployment)
-2 Várias máquinas (Multi-Machine Deployment)
-
-Arquitetura (1/2; Enter se não souber):
-```
-
-Enter deixa a arquitetura por confirmar para análise das evidências na geração
-do relatório. As opções 1 a 6 permitem indicar componentes conhecidos; os restantes
-componentes encontrados podem ser incluídos na revisão.
-
-Os números do menu e as opções CLI existentes são preservados. Na automação,
-use nomes em `--roles`, pois os números CLI históricos diferem dos do menu.
-`--roles all-in-one` regista Single Machine; combiná-lo com `--deployment-type multi`
-continua a ser rejeitado. A descoberta de LASR continua disponível sem acrescentar
-texto técnico ao menu inicial.
+O menu deixou de ter A (duplicava 9) e 7 (misturava All in One com tiers).
+As opções CLI `--roles` existentes mantêm-se; use nomes na automação. Por exemplo,
+`--roles all-in-one` continua a declarar Single Machine, e combiná-lo com
+`--deployment-type multi` continua a ser rejeitado. `--server-label` permite uma
+referência explícita na automação, sem alterar o hostname observado.
 
 You select the output directory. To suggest it while keeping the dialogue:
 

@@ -1,10 +1,10 @@
-# Copy and start instructions — collector 5.2.41
+# Copy and start instructions — collector 5.2.42
 
-Copy the single `SAS94_Collector_v5.2.41.tar.gz` archive. From its directory:
+Copy the single `SAS94_Collector_v5.2.42.tar.gz` archive. From its directory:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.41.tar.gz &&
-cd SAS94_Collector_v5.2.41 &&
+tar -xzf SAS94_Collector_v5.2.42.tar.gz &&
+cd SAS94_Collector_v5.2.42 &&
 sh collect_sas94.sh --output-root /tmp/sas94-resultados
 ```
 
@@ -13,7 +13,22 @@ collector failure. The command sequence stops if extraction fails. At the
 `Cliente:` prompt, answer the collector dialogue rather than pasting more shell
 commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
 
-Version 5.2.41 lets the operator select one environment with a mouse click or
+Version 5.2.42 first asks whether the complete SAS environment is on this
+machine, distributed across machines, or not yet confirmed. All in One collects
+all discovered local components without a tier question. Otherwise, the tier
+menu refers explicitly to the observed server: Metadata, Compute, Middle Tier,
+Grid, VA, or 9 / "Não sei — identificar pelos ficheiros". The duplicate A option
+and the old mixed-scope menu option 7 are removed. Legacy --roles CLI mappings
+remain available. Local component discovery does not establish that no other
+machines exist. The review separates operator selection, locally suggested
+functions and environment-wide deployment.
+
+The server name is detected automatically and is displayed without a question.
+The previous optional collection-reference prompt has been removed. Explicit
+--server-label still records a separate reference for automation; it does not
+replace the observed hostname.
+
+The collector also lets the operator select one environment with a mouse click or
 number: [x] marks the selection and Enter/Confirmar accepts it. Arrow keys plus
 Space/x also work. No environment is selected by default. Other accepts an
 organisation-specific name. The bundled select_environment.sh implements the
@@ -25,9 +40,7 @@ to use that numbered menu explicitly. Existing --environment values bypass it.
 The optional participants/custom-changes/group-purpose questions have been
 removed from the collector dialogue. They can be completed at the report
 workstation; existing CLI options still preserve explicitly supplied values.
-Document author remains an input. The server field is now clearly labelled
-“Referência da recolha”: Enter keeps the suggested reference, while the actual
-hostname is detected separately. Server identification and output directory
+Document author remains an input. Server identification and output directory
 have separate headings. See [the current field guide](QUICKSTART.md#guia-dos-campos).
 
 All yes/no questions still validate answers. Source collection, CLI flags,
@@ -578,7 +591,7 @@ diagram rendering occurs only on the report workstation.
 The report owner confirmed section 3.3 as standard template text: only the
 customer, environment and SAS version vary. The engagement date now reuses
 Document History and remains yellow. The historical optional dialogue asked customer
-and SAS participant names/roles; that block was removed in 5.2.41. It no longer asks engagement dates, planning,
+and SAS participant names/roles; that block was removed in 5.2.42. It no longer asks engagement dates, planning,
 collaboration or scope. Legacy CLI options still preserve explicitly supplied
 observations, but those observations do not replace the approved standard prose
 or Document History date. See [PAGE_08.md](../../docs/sas94/PAGE_08.md).
@@ -650,7 +663,7 @@ Never supply the installation key. Detailed rules:
 
 # Single Machine menu — collector 5.2.4
 
-The current menu is documented in [QUICKSTART.md](QUICKSTART.md). Position 7 is **Single Machine (All in One)** and position 5 is **Grid Node**. Selecting 7 declares environment-wide `Single Machine Deployment`, records the selection as manual evidence and skips the separate deployment question. Additional component discovery remains enabled, including LASR. This selection is not proof that every selected product is installed.
+The current menu is documented in [QUICKSTART.md](QUICKSTART.md). The following describes the historical menu, replaced in 5.2.42. Position 7 was **Single Machine (All in One)** and position 5 is **Grid Node**. Selecting 7 declares environment-wide `Single Machine Deployment`, records the selection as manual evidence and skips the separate deployment question. Additional component discovery remains enabled, including LASR. This selection is not proof that every selected product is installed.
 
 The Other option has been removed from the interactive menu. Custom/unlisted components remain discoverable. Automatic detection (9) discovers without predefined roles. All local components (A) explicitly includes everything discovered locally; currently 9/A have the same inclusive scope. Neither 9, A nor a combination of local tier roles automatically proves a complete single-machine environment. Named CLI roles preserve unattended compatibility.
 

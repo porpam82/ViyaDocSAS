@@ -293,7 +293,7 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                 metadata_defaults=None, tools=None, output=None, include_additional='',
                 expect_early_failure=False, config_setup=None, roles='metadata,workspace,object-spawner',
                 sas_home_setup=None, executable_answer=None, deployment_answer='2', metadata_answer=None, batch_config_answer=None,
-                environment_answer='TEST', server_answer='Friendly display alias', terminal='dumb'):
+                environment_answer='TEST', terminal='dumb'):
     tools = tools or tools_path(tmp_path, optional=('sha256sum', 'gzip', 'stty', 'setsid', 'basename'))
     config = fixture_config(tmp_path)
     if config_setup:
@@ -313,9 +313,9 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
         ('Ambiente (' if terminal == 'dumb' else 'Selecione apenas um ambiente. Nenhum esta marcado ainda.', environment_answer),
         ('Autor do documento (', 'Fixture Report Author'),
     ]
-    sequence += [('Referência da recolha [', server_answer), ('Diretoria de resultados [', str(output)), ('Opção (', roles)]
-    if not {'7', 'all-in-one'} & set(roles.replace(',', ' ').split()):
-        sequence.append(('Arquitetura (1/2;', deployment_answer))
+    sequence += [('Diretoria de resultados [', str(output)), ('Instalação (', deployment_answer)]
+    if deployment_answer != '1':
+        sequence.append(('Tier deste servidor (', roles))
     sequence += [
         ('SASHome [', str(sas_home)),
         ('Configuração SAS (raiz ou nível Lev1/Lev2) [', str(config)),
@@ -543,12 +543,13 @@ def test_metadata_prompts_detect_selected_configuration_values_and_accept_enter(
     assert_no_secret(directory, transcript)
 
 
-def test_dialogue_omits_report_details_and_enter_preserves_detected_server(tmp_path):
-    code, transcript, output, _ = interactive(tmp_path, server_answer='', environment_answer='4')
+def test_dialogue_omits_report_details_and_uses_automatically_detected_server(tmp_path):
+    code, transcript, output, _ = interactive(tmp_path, environment_answer='4')
     assert code == 0, transcript
     assert 'Detalhes opcionais' not in transcript and 'Preencher participantes' not in transcript
     assert 'Participantes do cliente:' not in transcript and 'Alterações nesta máquina:' not in transcript
-    assert 'Enter mantém o valor entre [ ]' in transcript
+    assert 'Servidor detetado automaticamente:' in transcript
+    assert 'Referência da recolha [' not in transcript and 'Nome do servidor [' not in transcript
     directory, _, bundle = package(output)
     envelope = json.loads((directory / 'collection.json').read_text())
     assert envelope['server_label'] == envelope['hostname'] == os.uname().nodename

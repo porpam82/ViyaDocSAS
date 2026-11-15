@@ -319,13 +319,18 @@ selected_role_applies() {
 
 confirm_discovered_components() {
   section 'Revisão dos componentes e confirmação'
-  say "Funções indicadas: $SELECTED_ROLES"
+  tier_labels "$SELECTED_ROLES"
+  say "Função indicada para este servidor: $TIER_LABELS"
   say 'Componentes locais encontrados (presença não comprova funcionamento):'
-  dc_extra=0
+  dc_extra=0 dc_found_roles=
   while IFS="$TAB" read -r dc_id dc_type dc_role dc_root dc_state dc_count; do
     say "  $dc_type | $dc_root | $dc_state"
+    dc_found_roles=${dc_found_roles:+$dc_found_roles,}$dc_role
     if ! selected_role_applies "$dc_role"; then dc_extra=$((dc_extra+1)); fi
   done < "$S94_PRIVATE/discovery-preview"
+  tier_labels "$dc_found_roles" observed
+  say "Funções sugeridas pela descoberta local: $TIER_LABELS"
+  say "Instalação do ambiente completo: ${DEPLOYMENT_TYPE:-por confirmar}"
   if [ -f "$OUT/collection/services/components.jsonl" ]; then
     say "Candidatos de processos/serviços sem caminho de configuração identificado: $(wc -l < "$OUT/collection/services/components.jsonl") (mantidos como parciais)."
   fi
@@ -343,7 +348,11 @@ confirm_discovered_components() {
       for dc_r in $dc_roles; do add_role "$dc_r"; case $dc_r in grid-control|grid-execution) add_role grid;; esac; done
     fi
   done < "$S94_PRIVATE/discovery-preview"
-  say "Âmbito autorizado proposto: $ROLES | Incluir adicionais: $INCLUDE_ADDITIONAL"
+  case ,$SELECTED_ROLES, in
+    *,auto,*|*,all,*) tier_labels "$ROLES" observed;;
+    *) tier_labels "$ROLES";;
+  esac
+  say "Recolha prevista neste servidor: $TIER_LABELS"
   if [ "$YES" = no ]; then
     [ "$NONINTERACTIVE" = no ] || fail 'Modo não interativo exige --yes para iniciar.'
     yes_no_prompt 'Iniciar a recolha? [s/N]: ' no

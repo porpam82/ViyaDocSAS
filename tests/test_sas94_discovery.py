@@ -331,8 +331,8 @@ def test_interactive_operator_can_decline_extra_component_collection_after_disco
     assert policy['selected_roles'] == 'metadata' and policy['include_additional'] == 'no'
 
 
-@pytest.mark.parametrize('selection,selected_role', [('9', 'auto'), ('A', 'all')])
-def test_new_interactive_menu_auto_selection_collects_workspace_without_metadata_role_hint(tmp_path, selection, selected_role):
+@pytest.mark.parametrize('selection,selected_role', [('9', 'auto'), ('2', 'compute')])
+def test_interactive_tier_selection_collects_workspace_without_metadata_role_hint(tmp_path, selection, selected_role):
     code, transcript, output, _ = interactive(tmp_path, roles=selection)
     assert code == 0, transcript
     directory, _, bundle = package(output)

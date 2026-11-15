@@ -1,3 +1,45 @@
+# Separate installation layout from this server's tier — 5.2.42, 15 November 2026
+
+The operator found the component menu confusing because it mixed the complete
+installation layout with the current server's role. The dialogue now detects
+and displays the server automatically, asks for the output directory, then asks:
+1) Complete installation: all on this machine, several machines, or unknown.
+2) This server's tier: Metadata, Compute, Middle Tier, Grid, VA, or unknown.
+
+All on this machine records Single Machine Deployment with manual attribution
+to deployment_selection:single, selects all discovered local components and
+skips the tier question. Several machines records Multi-Machine Deployment and
+asks which tier is on this machine. Unknown/Enter leaves deployment unconfirmed.
+Tier 9 is labelled "Não sei — identificar pelos ficheiros"; it discovers local
+roles and does not assert that no other SAS machines exist. Multiple known tiers
+can still be entered as 1,2. UI options 7 and A were removed; legacy --roles CLI
+mappings remain intact, including all-in-one/multi conflict rejection.
+
+The preview now separately labels the operator's chosen function, functions
+suggested by local component evidence, and complete-environment deployment.
+Friendly tier labels replace raw internal role codes in the human summary.
+The underlying discovery/parsers/SAS queries and JSONL schema are unchanged.
+The environment mouse/number selector and removal of report-detail questions
+from 5.2.41 remain. Server-name/reference questions have now been removed from
+normal dialogue; --server-label still accepts an explicit reference in automation.
+
+Archive: dist/SAS94_Collector_v5.2.42.tar.gz
+SHA-256: e496baf3655cc4e84ba1e55389972a200df1499d7af2beeff7b25510f1d73687
+Previous 5.2.37 through 5.2.41 archives/checksums remain unchanged. All 13 new
+archive members match source. 32 source regression tests passed. Extracted
+package tests passed for all three layout paths, actual menu order, automatic
+hostname, simulated SAS/Metadata with protected credentials, mouse selection
+and numeric fallback without stty. In the unknown-layout fixture, Compute was
+discovered while deployment remained unconfirmed. Each full collected package
+passed import/integrity verification. Terminal transcripts were inspected.
+No live customer SAS execution was tested.
+Evidence: diagnostics/operations/sas94-tier-scope-20261115/Validation.json;
+startup-and-menu.txt and layout-1/2/3.txt show the resulting dialogue.
+
+The broader architecture/report risks in CHECKPOINT.md remain pending. This
+change clarifies collection scope and its declarations; it does not refactor
+report generation or reapprove earlier reports. The verified backup is preserved.
+
 # Environment selection and shorter dialogue — 5.2.41, 15 November 2026
 
 The environment is now a single-choice menu with [x], selected by left mouse

@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.41
+VERSION=5.2.42
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -153,12 +153,34 @@ parse_menu_roles() {
     case $pm in
       1) pm=metadata;; 2) pm=compute;; 3) pm=middle-tier;;
       4) pm=grid-control;; 5) pm=grid-execution;; 6) pm=visual-analytics,vaar;;
-      7) pm=all-in-one;; 9) pm=auto;; a|A) pm=all;; 0) exit 0;;
-      8|10|custom) return 1;; # Removed menu option; do not fall through to legacy CLI role numbers.
+      9) pm=auto;; 0) exit 0;;
+      7|8|10|a|A|all|all-in-one|custom) return 1;; # Whole-environment layout is a separate question; preserve legacy CLI mappings only.
     esac
     pm_roles=${pm_roles:+$pm_roles,}$pm
   done
   parse_roles "$pm_roles"
+}
+tier_labels() {
+  TIER_LABELS= tl_seen=
+  for tl_role in $(printf '%s' "$1" | tr ',' ' '); do
+    case $tl_role in
+      metadata) tl_label=Metadata;;
+      compute|workspace|object-spawner|stored-process) tl_label=Compute;;
+      middle-tier|web) tl_label='Middle Tier';;
+      grid-control) tl_label='Grid Control/Management';;
+      grid-execution) tl_label='Grid Node';;
+      grid) case ,$1, in *,grid-control,*|*,grid-execution,*) continue;; esac; tl_label='SAS Grid';;
+      visual-analytics|vaar) tl_label='Visual Analytics/VAAR';;
+      lasr) tl_label=LASR;;
+      auto) [ "${2:-}" != observed ] || continue; tl_label='A identificar pelos ficheiros';;
+      all) [ "${2:-}" != observed ] || continue; tl_label='Todos os componentes deste servidor';;
+      *) continue;;
+    esac
+    case "|$tl_seen|" in *"|$tl_label|"*) continue;; esac
+    tl_seen=${tl_seen:+$tl_seen|}$tl_label
+    TIER_LABELS=${TIER_LABELS:+$TIER_LABELS, }$tl_label
+  done
+  TIER_LABELS=${TIER_LABELS:-Não identificado pelos dados disponíveis}
 }
 apply_single_machine_selection() {
   [ "$ALL_IN_ONE_SELECTED" = yes ] || return 0
@@ -329,50 +351,63 @@ if [ "$NONINTERACTIVE" = no ]; then
       say 'Indique um nome sem caracteres de controlo.'
     done
   fi
-  section 'Identificação do servidor'
-  say "Nome detetado automaticamente: $OBSERVED_HOST"
-  say 'A referência abaixo identifica a recolha. É opcional alterá-la.'
-  say 'Enter mantém o valor entre [ ]; o nome real da máquina é recolhido à parte.'
-  prompt "Referência da recolha [$SERVER_LABEL]: "; SERVER_LABEL=${ANSWER:-$SERVER_LABEL}
+  section 'Servidor a analisar'
+  say "Servidor detetado automaticamente: $OBSERVED_HOST"
   section 'Onde guardar os resultados'
   say 'Indique a pasta onde guardar o pacote; será criada se ainda não existir.'
   prompt "Diretoria de resultados [${OUTPUT_ROOT:-$(pwd -P)}]: "; OUTPUT_ROOT=${ANSWER:-${OUTPUT_ROOT:-$(pwd -P)}}
-  if [ -z "$ROLES" ]; then
-    section 'Que componentes SAS pretende recolher nesta máquina?'
-    say 'Se não souber quais estão instalados, escolha 9.'
-    say ''
-    say '1 Metadata — definições de servidores, bibliotecas e permissões'
-    say '2 Compute — execução de programas SAS'
-    say '3 Middle Tier — aplicações e serviços Web'
-    say '4 Grid Control/Management — gestão do Grid'
-    say '5 Grid Node — execução de trabalhos no Grid'
-    say '6 Visual Analytics/VAAR — análise e relatórios visuais'
-    say '7 Single Machine (All in One) — ambiente completo nesta máquina'
-    say ''
-    say '9 Deteção automática — procurar os componentes SAS nesta máquina'
-    say 'A Todos os componentes locais — mesma recolha que a opção 9'
-    say '0 Sair'
-    say ''
-    say 'A opção 9 procura nos caminhos que indicar a seguir e nos processos/serviços.'
-    say 'Depois mostra os componentes encontrados para rever antes de confirmar.'
-    say ''
-    say 'Use 7 apenas se TODO o ambiente SAS estiver nesta única máquina.'
-    say 'Com 1 a 6, também poderá incluir outros componentes encontrados.'
-    while :; do prompt 'Opção (ou várias, por exemplo 1,2): '; parse_menu_roles "$ANSWER" && break; printf '\n%s\n' 'Seleção inválida. Escolha 1 a 7, 9, A ou 0 para sair.'; done
-  fi
-  apply_single_machine_selection
   if [ -z "$DEPLOYMENT_TYPE" ]; then
-    section 'O ambiente SAS está numa ou em várias máquinas?'
-    say 'Considere todos os servidores que fazem parte deste ambiente.'
+    section '1. Como está instalado o ambiente SAS completo?'
+    say 'Considere todos os servidores deste ambiente.'
     say ''
-    say '1 Uma máquina (Single Machine Deployment)'
-    say '2 Várias máquinas (Multi-Machine Deployment)'
+    say '1 Tudo nesta máquina (All in One)'
+    say '2 Distribuído por várias máquinas'
+    say '3 Não sei confirmar'
+    say '0 Sair'
     while :; do
-      prompt 'Arquitetura (1/2; Enter se não souber): '
-      [ -n "$ANSWER" ] || break
-      deployment_type "$ANSWER" && break
-      say 'Escolha 1 ou 2; deixe vazio se a arquitetura do ambiente completo ainda não estiver confirmada.'
+      prompt 'Instalação (1/2/3; Enter=3): '
+      case $ANSWER in
+        1) deployment_type single; DEPLOYMENT_LOCATOR='deployment_selection:single; scope=complete_environment'; break;;
+        2) deployment_type multi; DEPLOYMENT_LOCATOR='deployment_selection:multi; scope=complete_environment'; break;;
+        ''|3) DEPLOYMENT_TYPE=; break;;
+        0) exit 0;;
+        *) say 'Escolha 1, 2 ou 3; 0 para sair.';;
+      esac
     done
+  fi
+  if [ "$DEPLOYMENT_TYPE" = 'Multi-Machine Deployment' ]; then
+    say ''
+    say 'Execute o collector em cada servidor desse ambiente.'
+    say 'Em cada execução, indique o tier do servidor onde o está a executar.'
+  fi
+  if [ -z "$ROLES" ]; then
+    if [ "$DEPLOYMENT_TYPE" = 'Single Machine Deployment' ]; then
+      ROLES=all
+      say ''
+      say 'Ambiente completo nesta máquina: vou recolher todos os componentes encontrados.'
+    else
+      section '2. Qual é o tier (função SAS) deste servidor?'
+      say "Esta escolha refere-se ao servidor: $OBSERVED_HOST"
+      say 'Serve para orientar a recolha das configurações desse tier.'
+      say ''
+      say '1 Metadata — definições de servidores, bibliotecas e permissões'
+      say '2 Compute — execução de programas SAS'
+      say '3 Middle Tier — aplicações e serviços Web'
+      say '4 Grid Control/Management — gestão do Grid'
+      say '5 Grid Node — execução de trabalhos no Grid'
+      say '6 Visual Analytics/VAAR — análise e relatórios visuais'
+      say '9 Não sei — identificar pelos ficheiros'
+      say '0 Sair'
+      say ''
+      say 'Se este servidor tiver vários tiers, indique-os, por exemplo 1,2.'
+      say 'Com 9, procuro indícios nos ficheiros, processos e serviços deste servidor.'
+      say 'Essa procura identifica funções locais; não confirma quantas máquinas existem.'
+      while :; do
+        prompt 'Tier deste servidor (1-6 ou 9; vários: 1,2): '
+        parse_menu_roles "$ANSWER" && break
+        say 'Seleção inválida. Escolha 1 a 6 ou 9; 0 para sair.'
+      done
+    fi
   fi
   section 'Caminhos da instalação SAS'
   say 'Enter aceita a sugestão entre [ ]; se [ ] estiver vazio, não indica um caminho.'
@@ -495,7 +530,9 @@ say "Website oficial do cliente: ${CUSTOMER_WEBSITE:-não indicado}"
 say 'O website fica registado para procurar o logótipo na estação de geração do relatório.'
 say "Autor do documento: ${DOCUMENT_AUTHOR:-ainda não confirmado}"
 say "Data sugerida para o relatório: ${STARTED%%T*} (data da recolha; sujeita a revisão)"
-say "Referência da recolha: $SERVER_LABEL | Funções: $ROLES | Saída: $OUTPUT_ROOT"
+tier_labels "$ROLES"
+say "Função indicada para este servidor: $TIER_LABELS"
+say "Saída: $OUTPUT_ROOT"
 say "SASHome: ${SAS_HOME:-não indicado} | Configuração: ${CONFIG_ROOT:-não indicada}"
 say "SAS batch: ${SAS_EXE:-indisponível} | Metadata: ${META_HOST:-omitido} | Repositório: $META_REPOSITORY"
 say 'Recolha de leitura; sem autoexec da instalação, alterações de serviços ou dados das tabelas.'
