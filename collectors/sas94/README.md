@@ -1,10 +1,10 @@
-# Copy and start instructions — collector 5.2.38
+# Copy and start instructions — collector 5.2.39
 
-Copy the single `SAS94_Collector_v5.2.38.tar.gz` archive. From its directory:
+Copy the single `SAS94_Collector_v5.2.39.tar.gz` archive. From its directory:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.38.tar.gz &&
-cd SAS94_Collector_v5.2.38 &&
+tar -xzf SAS94_Collector_v5.2.39.tar.gz &&
+cd SAS94_Collector_v5.2.39 &&
 sh collect_sas94.sh --output-root /tmp/sas94-resultados
 ```
 
@@ -13,9 +13,21 @@ collector failure. The command sequence stops if extraction fails. At the
 `Cliente:` prompt, answer the collector dialogue rather than pasting more shell
 commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
 
-This release corrects the startup instructions and version references. Collection
-logic and target dependencies are unchanged from 5.2.37. The distributed archive
-is tested after extraction; previous packages retain their original bytes/hashes.
+Version 5.2.39 groups the Portuguese dialogue into spaced sections and explains
+installation paths, Deployment Plan, Enter/defaults, explicit omission and missing
+Metadata queries. All yes/no questions retry invalid text instead of silently
+skipping report details or cancelling. Portuguese and English yes/no answers are
+accepted; Enter retains each question's existing default. The summary displays
+participant declarations so omissions are visible before collection confirmation.
+
+In 5.2.38, entering a team name at the optional-details yes/no prompt silently
+skipped that block. Answer `s`, then provide `Team name | Role` at the participants
+question (`Team name |` if the role is unknown). Invalid text is not converted
+into a participant declaration. See [the field guide](QUICKSTART.md#guia-dos-campos).
+
+Collection scope, CLI flags, schemas, credential safeguards and target dependencies
+are unchanged. The distributed archive is tested after extraction; previous
+packages retain their original bytes/hashes.
 
 # PAM authentication phases — collector 5.2.37
 

@@ -318,6 +318,7 @@ selected_role_applies() {
 }
 
 confirm_discovered_components() {
+  section 'Revisão dos componentes e confirmação'
   say "Funções indicadas: $SELECTED_ROLES"
   say 'Componentes locais encontrados (presença não comprova funcionamento):'
   dc_extra=0
@@ -331,10 +332,8 @@ confirm_discovered_components() {
   if [ "$dc_extra" -gt 0 ]; then
     say "Componentes adicionais relativamente à seleção: $dc_extra"
     if [ "$NONINTERACTIVE" = no ] && [ "$INCLUDE_SET" = no ]; then
-      while :; do
-        prompt 'Pretende incluir todos os componentes adicionais detetados? [S/n]: '
-        case $ANSWER in ''|s|S|sim|SIM|y|Y|yes) INCLUDE_ADDITIONAL=yes; break;; n|N|nao|não|no) INCLUDE_ADDITIONAL=no; break;; *) say 'Indique s ou n.';; esac
-      done
+      yes_no_prompt 'Pretende incluir todos os componentes adicionais detetados? [S/n]: ' yes
+      INCLUDE_ADDITIONAL=$YES_NO_RESULT
     fi
   fi
   ROLES=$SELECTED_ROLES
@@ -347,8 +346,8 @@ confirm_discovered_components() {
   say "Âmbito autorizado proposto: $ROLES | Incluir adicionais: $INCLUDE_ADDITIONAL"
   if [ "$YES" = no ]; then
     [ "$NONINTERACTIVE" = no ] || fail 'Modo não interativo exige --yes para iniciar.'
-    prompt 'Iniciar a recolha? [s/N]: '
-    case $ANSWER in s|S|sim|SIM|y|Y|yes) ;; *) CANCELLED=yes; say 'Recolha cancelada após descoberta; consultas de leitura já efetuadas não alteraram SAS.'; exit 0;; esac
+    yes_no_prompt 'Iniciar a recolha? [s/N]: ' no
+    if [ "$YES_NO_RESULT" = no ]; then CANCELLED=yes; say 'Recolha cancelada após descoberta; consultas de leitura já efetuadas não alteraram SAS.'; exit 0; fi
   fi
 }
 

@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.38
+VERSION=5.2.39
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -84,9 +84,24 @@ protect_file() {
   pf_mode=$(ls -ldn "$1" 2>/dev/null | awk 'NR==1 {print substr($1,1,10)}')
   [ "$pf_mode" = -rw------- ] || fail 'O filesystem não garante permissões privadas 0600; recolha interrompida.'
 }
-prompt() { printf '%s' "$1" >&2; IFS= read -r ANSWER || fail 'Entrada terminada antes da confirmação.'; }
+section() { printf '\n--- %s ---\n' "$*"; }
+prompt() { printf '\n%s' "$1" >&2; IFS= read -r ANSWER || fail 'Entrada terminada antes da confirmação.'; }
+yes_no_prompt() {
+  yn_label=$1 yn_default=$2
+  while :; do
+    prompt "$yn_label"
+    yn_answer=$(printf '%s' "$ANSWER" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+    case $yn_answer in
+      '') YES_NO_RESULT=$yn_default; return;;
+      [sS]|[sS][iI][mM]|[yY]|[yY][eE][sS]) YES_NO_RESULT=yes; return;;
+      [nN]|[nN][aA][oO]|não|Não|NÃO|[nN][oO]) YES_NO_RESULT=no; return;;
+      *) say 'Resposta inválida. Escreva s (sim) ou n (não); Enter aceita a opção em maiúscula.';;
+    esac
+  done
+}
 path_prompt() {
   pp_label=$1 pp_default=$2 pp_kind=$3
+  [ -z "${4:-}" ] || printf '\n%s\n' "$4"
   while :; do
     prompt "$pp_label [$pp_default] (- para omitir): "
     [ -n "$ANSWER" ] || ANSWER=$pp_default
@@ -216,14 +231,14 @@ report_changes_valid() {
 }
 engagement_prompt() {
   while :; do
-    prompt "$1 (English; Enter if unknown): "
+    prompt "$1 (descrições em inglês para o relatório; Enter se desconhecido): "
     [ -n "$ANSWER" ] || return 0
     if [ "${2:-text}" = contacts ]; then
       engagement_contacts_valid "$ANSWER" && return 0
-      say 'Use Name | Role; Name | Role. Leave the role blank if unknown.'
+      say 'Use dois campos separados por |; separe registos com ;. Pode deixar o segundo campo vazio se desconhecido.'
     else
       clean_text "$ANSWER" && return 0
-      say 'Use at most 4096 characters without control characters.'
+      say 'Use até 4096 caracteres, sem caracteres de controlo.'
     fi
   done
 }
@@ -303,45 +318,53 @@ STARTED=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 SERVER_LABEL=${SERVER_LABEL:-$OBSERVED_HOST}
 if [ "$NONINTERACTIVE" = no ]; then
   say 'SAS 9.4 — recolha técnica (Shell, sem Python)'
+  section 'Identificação do cliente e do relatório'
   [ -n "$CLIENT" ] || { prompt 'Cliente: '; CLIENT=$ANSWER; }
   if [ -z "$CUSTOMER_WEBSITE" ]; then
     while :; do
-      prompt 'Official customer website (HTTPS; Enter to skip): '
+      prompt 'Website oficial do cliente (HTTPS; Enter para omitir): '
       [ -n "$ANSWER" ] || break
       if website_url "$ANSWER"; then CUSTOMER_WEBSITE=$ANSWER; break; fi
-      say 'Use a public HTTPS website without credentials, query or fragment.'
+      say 'Use um website público HTTPS, sem credenciais, parâmetros ou fragmento.'
     done
   fi
   [ -n "$ENVIRONMENT" ] || { prompt 'Ambiente (DEV/TEST/QA/PROD/outro): '; ENVIRONMENT=$ANSWER; }
   if [ -z "$DOCUMENT_AUTHOR" ]; then
     while :; do
-      prompt 'Document author (full name; Enter if not yet confirmed): '
+      prompt 'Autor do documento (nome completo; Enter se ainda não confirmado): '
       [ -n "$ANSWER" ] || break
       if clean_text "$ANSWER"; then DOCUMENT_AUTHOR=$ANSWER; break; fi
-      say 'Enter a name without control characters.'
+      say 'Indique um nome sem caracteres de controlo.'
     done
   fi
-  prompt 'Optional report details (participants, changes, groups) [y/N]: '
-  case $ANSWER in
-    y|Y|yes|YES|s|S)
-      [ -n "$CUSTOMER_CONTACTS" ] || { engagement_prompt 'Customer participants: Name | Role; Name | Role' contacts; CUSTOMER_CONTACTS=$ANSWER; }
-      [ -n "$SAS_CONTACTS" ] || { engagement_prompt 'SAS participants: Name | Role; Name | Role' contacts; SAS_CONTACTS=$ANSWER; }
+  section 'Detalhes opcionais do relatório'
+  say 'Responda primeiro s ou n. Se escolher s, os nomes/equipas e funções são pedidos a seguir.'
+  say 'Enter omite estes detalhes nesta execução; a recolha técnica continua.'
+  yes_no_prompt 'Preencher participantes, alterações e grupos? [s/N]: ' no
+  if [ "$YES_NO_RESULT" = yes ]; then
+      say 'Formato dos participantes: Nome ou equipa | Função; Nome ou equipa | Função.'
+      say 'Se só conhece a equipa, indique Nome da equipa | e deixe a função vazia.'
+      [ -n "$CUSTOMER_CONTACTS" ] || { engagement_prompt 'Participantes do cliente: Nome ou equipa | Função; ...' contacts; CUSTOMER_CONTACTS=$ANSWER; }
+      [ -n "$SAS_CONTACTS" ] || { engagement_prompt 'Participantes SAS: Nome ou equipa | Função; ...' contacts; SAS_CONTACTS=$ANSWER; }
       while [ -z "$REPORT_CUSTOM_CHANGES" ]; do
-        say 'Optional explicit changes override report defaults: Modification; setenv.sh Performance; all other missing reasons Configuration. Current settings retain their file provenance; they do not prove change history.'
-        prompt 'Custom changes on this host: Type | Directory | Filename | Change | Reason; ... (English; Enter to skip): '
+        say 'Indique apenas alterações conhecidas. Os valores atuais dos ficheiros não comprovam o histórico de alterações.'
+        say 'Sem declaração, o relatório usa Modification; motivo Performance para setenv.sh e Configuration para os restantes.'
+        prompt 'Alterações nesta máquina: Tipo | Diretoria | Ficheiro | Alteração | Motivo; ... (em inglês; Enter para omitir): '
         [ -n "$ANSWER" ] || break
         if report_changes_valid "$ANSWER"; then REPORT_CUSTOM_CHANGES=$ANSWER; break; fi
-        say 'Use five pipe-separated fields per change; separate records with semicolons. Do not include credentials.'
+        say 'Use cinco campos separados por | em cada alteração; separe registos com ;. Não inclua credenciais.'
       done
-      [ -n "$REPORT_GROUP_PURPOSES" ] || { engagement_prompt 'OS groups and purpose: Group | Purpose; ...' contacts; REPORT_GROUP_PURPOSES=$ANSWER; }
-      ;;
-  esac
+      [ -n "$REPORT_GROUP_PURPOSES" ] || { engagement_prompt 'Grupos do sistema operativo e finalidade: Grupo | Finalidade; ...' contacts; REPORT_GROUP_PURPOSES=$ANSWER; }
+  fi
+  section 'Máquina e destino da recolha'
   prompt "Nome do servidor [$SERVER_LABEL]: "; SERVER_LABEL=${ANSWER:-$SERVER_LABEL}
   prompt "Diretoria de resultados [${OUTPUT_ROOT:-$(pwd -P)}]: "; OUTPUT_ROOT=${ANSWER:-${OUTPUT_ROOT:-$(pwd -P)}}
   if [ -z "$ROLES" ]; then
+    section 'Componentes desta máquina'
     say '1 Metadata | 2 Compute | 3 Middle Tier | 4 Grid Control/Management'
     say '5 Grid Node | 6 Visual Analytics/VAAR | 7 Single Machine (All in One)'
     say '9 Deteção automática | A Todos os componentes locais | 0 Sair'
+    say ''
     say '7: declara que o ambiente SAS completo está nesta máquina; inclui Metadata, Compute e Middle Tier.'
     say '9 Deteção automática: descobre componentes nos caminhos, processos, serviços e Metadata acessível, sem indicar funções à partida.'
     say 'A Todos os componentes locais: propõe recolher todos os componentes descobertos nesta máquina; não declara Single Machine.'
@@ -350,29 +373,46 @@ if [ "$NONINTERACTIVE" = no ]; then
   fi
   apply_single_machine_selection
   if [ -z "$DEPLOYMENT_TYPE" ]; then
-    say 'Deployment of the COMPLETE environment (independent of local server roles):'
-    say '1) Single Machine Deployment | 2) Multi-Machine Deployment'
+    section 'Arquitetura do ambiente completo'
+    say 'Indique se o ambiente SAS completo está numa máquina ou distribuído por várias.'
+    say '1) Single Machine Deployment — uma máquina'
+    say '2) Multi-Machine Deployment — várias máquinas'
     while :; do
-      prompt 'Deployment (1/2; Enter for automatic evidence analysis): '
+      prompt 'Deployment (1/2; Enter para analisar as evidências): '
       [ -n "$ANSWER" ] || break
       deployment_type "$ANSWER" && break
-      say 'Select 1 or 2; leave blank if the complete environment is not yet confirmed.'
+      say 'Escolha 1 ou 2; deixe vazio se a arquitetura do ambiente completo ainda não estiver confirmada.'
     done
   fi
-  if [ -z "$SAS_HOME" ]; then suggest "$SAS_HOME_HINT" "${SASHOME:-}" /opt/sas/SASHome /opt/sas/sashome /opt/sas/sasbin /app/sas/SASHome /app/sas/sashome /opt/SASHome; path_prompt 'SASHome' "$SUGGESTION" dir; SAS_HOME=$P_RESULT; fi
-  if [ -z "$CONFIG_ROOT" ]; then suggest "${SAS_CONFIG_ROOT:-}" /opt/sas/config /opt/sas/sascfg /app/sas/config; path_prompt 'Configuração SAS (raiz ou nível Lev1/Lev2)' "$SUGGESTION" dir; CONFIG_ROOT=$P_RESULT; fi
-  if [ -z "$SAS_EXE" ] && [ "$SKIP_SAS" = no ]; then suggest_executable "${SAS_HOME:+$SAS_HOME/SASFoundation/9.4/sas}" "$(command -v sas 2>/dev/null)"; path_prompt 'Executável SAS' "$SUGGESTION" executable; SAS_EXE=$P_RESULT; fi
-  if [ -n "$SAS_EXE" ] && [ -z "$SAS_CONFIG" ]; then suggest "${CONFIG_ROOT:+$CONFIG_ROOT/SASApp/BatchServer/sasv9.cfg}" "${CONFIG_ROOT:+$CONFIG_ROOT/SASApp/WorkspaceServer/sasv9.cfg}" "${SAS_HOME:+$SAS_HOME/SASFoundation/9.4/sasv9.cfg}"; path_prompt 'Configuração batch completa (opcional)' "$SUGGESTION" file; SAS_CONFIG=$P_RESULT; fi
-  if [ -z "$DEPOT" ]; then suggest "${SAS_DEPOT:-}" /opt/sas/depot /app/sas/depot; path_prompt 'SAS Software Depot' "$SUGGESTION" dir; DEPOT=$P_RESULT; fi
-  if [ -z "$PLAN" ]; then suggest "${DEPOT:+$DEPOT/plan.xml}" "${CONFIG_ROOT:+$CONFIG_ROOT/Utilities/plan.xml}"; path_prompt 'Deployment Plan' "$SUGGESTION" file; PLAN=$P_RESULT; fi
-  if [ -z "$LOG_ROOTS" ]; then path_prompt 'Diretoria adicional de logs' '' dir; LOG_ROOTS=$P_RESULT; fi
-  if [ -z "$ADDITIONAL_ROOTS" ]; then path_prompt 'Diretoria adicional de configurações/certificados' '' dir; ADDITIONAL_ROOTS=$P_RESULT; fi
+  section 'Caminhos da instalação SAS'
+  say 'Enter aceita a sugestão entre [ ]; se [ ] estiver vazio, não indica um caminho.'
+  say 'Escreva - para omitir mesmo quando existe uma sugestão.'
+  say 'Omitir não apaga nem altera ficheiros, mas pode reduzir a informação recolhida.'
+  say 'Outros caminhos e processos podem permitir descobrir uma origem omitida.'
+  if [ -z "$SAS_HOME" ]; then suggest "$SAS_HOME_HINT" "${SASHOME:-}" /opt/sas/SASHome /opt/sas/sashome /opt/sas/sasbin /app/sas/SASHome /app/sas/sashome /opt/SASHome; path_prompt 'SASHome' "$SUGGESTION" dir 'SASHome: diretoria dos produtos instalados, por exemplo /opt/sas/SASHome.'; SAS_HOME=$P_RESULT; fi
+  if [ -z "$CONFIG_ROOT" ]; then suggest "${SAS_CONFIG_ROOT:-}" /opt/sas/config /opt/sas/sascfg /app/sas/config; path_prompt 'Configuração SAS (raiz ou nível Lev1/Lev2)' "$SUGGESTION" dir 'Configuração SAS: diretoria que contém Lev1/Lev2, ou o próprio nível.
+Contém as configurações dos serviços.'; CONFIG_ROOT=$P_RESULT; fi
+  if [ -z "$SAS_EXE" ] && [ "$SKIP_SAS" = no ]; then suggest_executable "${SAS_HOME:+$SAS_HOME/SASFoundation/9.4/sas}" "$(command -v sas 2>/dev/null)"; path_prompt 'Executável SAS' "$SUGGESTION" executable 'Executável SAS: programa usado nas consultas SAS.
+Se omitir, recolhe ficheiros e sistema, sem sessões SAS nem consulta Metadata.'; SAS_EXE=$P_RESULT; fi
+  if [ -n "$SAS_EXE" ] && [ -z "$SAS_CONFIG" ]; then suggest "${CONFIG_ROOT:+$CONFIG_ROOT/SASApp/BatchServer/sasv9.cfg}" "${CONFIG_ROOT:+$CONFIG_ROOT/SASApp/WorkspaceServer/sasv9.cfg}" "${SAS_HOME:+$SAS_HOME/SASFoundation/9.4/sasv9.cfg}"; path_prompt 'Configuração batch completa (opcional)' "$SUGGESTION" file 'Configuração batch: sasv9.cfg completo usado ao iniciar SAS;
+não indique apenas sasv9_usermods.cfg. Se omitir, usa os defaults do executável.'; SAS_CONFIG=$P_RESULT; fi
+  section 'Fontes complementares (opcionais)'
+  if [ -z "$DEPOT" ]; then suggest "${SAS_DEPOT:-}" /opt/sas/depot /app/sas/depot; path_prompt 'SAS Software Depot' "$SUGGESTION" dir 'SAS Software Depot: diretoria dos ficheiros de instalação descarregados da SAS.
+Pode já não existir nesta máquina.'; DEPOT=$P_RESULT; fi
+  if [ -z "$PLAN" ]; then suggest "${DEPOT:+$DEPOT/plan.xml}" "${CONFIG_ROOT:+$CONFIG_ROOT/Utilities/plan.xml}"; path_prompt 'Deployment Plan' "$SUGGESTION" file 'Deployment Plan: ficheiro plan.xml usado na instalação; descreve os componentes
+e a distribuição planeada pelas máquinas. Pode não refletir alterações posteriores.
+Se não o tiver, omita; a recolha continua com as restantes fontes.'; PLAN=$P_RESULT; fi
+  if [ -z "$LOG_ROOTS" ]; then path_prompt 'Diretoria adicional de logs' '' dir 'Logs adicionais: indique apenas se há logs fora das raízes já selecionadas.'; LOG_ROOTS=$P_RESULT; fi
+  if [ -z "$ADDITIONAL_ROOTS" ]; then path_prompt 'Diretoria adicional de configurações/certificados' '' dir 'Configurações/certificados adicionais: outra diretoria relevante
+fora das raízes já indicadas.'; ADDITIONAL_ROOTS=$P_RESULT; fi
   while :; do
-    path_prompt 'Outra raiz SAS (instalação/configuração; Enter para terminar)' '' dir
+    path_prompt 'Outra raiz SAS (instalação/configuração; Enter para terminar)' '' dir 'Outra raiz SAS: acrescente outra instalação ou configuração nesta máquina.
+Enter termina esta lista.'
     [ -n "$P_RESULT" ] || break
     ADDITIONAL_ROOTS=${ADDITIONAL_ROOTS:+$ADDITIONAL_ROOTS$NL}$P_RESULT
   done
-  if [ -z "$GRID_ROOT" ]; then suggest "${LSF_ENVDIR:-}" "${LSF_CONFDIR:-}"; path_prompt 'Configuração Grid/LSF (se existente)' "$SUGGESTION" dir; GRID_ROOT=$P_RESULT; fi
+  if [ -z "$GRID_ROOT" ]; then suggest "${LSF_ENVDIR:-}" "${LSF_CONFDIR:-}"; path_prompt 'Configuração Grid/LSF (se existente)' "$SUGGESTION" dir 'Grid/LSF: diretoria de configuração do gestor de trabalhos, se usado
+neste ambiente. Sem Grid/LSF, pode omitir.'; GRID_ROOT=$P_RESULT; fi
 fi
 if [ "$NONINTERACTIVE" = yes ] && [ "$SKIP_SAS" = no ] && [ -z "$SAS_EXE" ] && [ -n "$SAS_HOME" ]; then
   # Only the selected installation in unattended mode: do not silently fall
@@ -426,6 +466,13 @@ if [ "$NONINTERACTIVE" = no ] && [ -n "$SAS_EXE" ]; then
 fi
 if [ "$NONINTERACTIVE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$SAS_EXE" ]; then
   metadata_suggestions
+  section 'Consulta ao servidor Metadata (opcional)'
+  say 'Metadata guarda definições SAS como servidores, bibliotecas e ligações.'
+  say 'A consulta precisa de uma conta com acesso de leitura.'
+  say 'Indique o hostname/IP de ligação Metadata; pode ser um alias de serviço.'
+  say 'Enter aceita o servidor sugerido; sem sugestão, omite.'
+  say 'Escreva - para omitir mesmo com sugestão. Se omitir, não há consulta ao Metadata;'
+  say 'a recolha local e a sessão SAS continuam.'
   prompt "Metadata Server [$META_HOST] (- para omitir): "; META_HOST=${ANSWER:-$META_HOST}; [ "$META_HOST" != - ] || META_HOST=
   if [ -n "$META_HOST" ]; then
     case $META_HOST in *[!A-Za-z0-9_.:-]*) fail 'Hostname/IP Metadata inválido.';; esac
@@ -436,7 +483,8 @@ if [ "$NONINTERACTIVE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$SAS_EXE" ]; then
     prompt "Tipo de conta (administrativa/técnica/outra) [$ACCOUNT_TYPE]: "; ACCOUNT_TYPE=${ANSWER:-$ACCOUNT_TYPE}
     prompt "Utilizador Metadata [$META_USER]: "; META_USER=${ANSWER:-$META_USER}
     clean_text "$META_REPOSITORY" && clean_text "$META_USER" && clean_text "$ACCOUNT_TYPE" || fail 'Ligação Metadata incompleta.'
-    if [ -z "$TLS_CA" ]; then path_prompt 'Ficheiro CA para a configuração TLS existente (opcional)' '' file; TLS_CA=$P_RESULT; fi
+    if [ -z "$TLS_CA" ]; then path_prompt 'Ficheiro CA para a configuração TLS existente (opcional)' '' file 'CA: ficheiro de certificados das entidades certificadoras usado
+pela ligação TLS existente, se necessário.'; TLS_CA=$P_RESULT; fi
     has stty && [ -t 0 ] || fail 'A password exige um terminal com stty; não foi lida.'
     TTY_STATE=$(stty -g) || fail 'Não foi possível proteger a entrada.'
     stty -echo || fail 'Não foi possível ocultar a password.'
@@ -445,17 +493,29 @@ if [ "$NONINTERACTIVE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$SAS_EXE" ]; then
     if stty "$TTY_STATE"; then TTY_STATE=; else fail 'Não foi possível restaurar o terminal.'; fi
     printf '\n' >&2
     clean_text "$S94_PASSWORD" || fail 'Password vazia, excessiva ou com caracteres de controlo.'
+  else
+    say 'Consulta Metadata omitida nesta execução.'
+    say 'As definições acessíveis apenas por esta consulta ficarão em falta.'
   fi
 fi
+section 'Resumo das opções'
 say "Cliente: $CLIENT | Ambiente: $ENVIRONMENT | Servidor observado: $OBSERVED_HOST"
-say "Deployment (complete environment): ${DEPLOYMENT_TYPE:-not yet confirmed}"
-say "Official customer website: ${CUSTOMER_WEBSITE:-not supplied} (stored for logo lookup at the report workstation)"
-say "Document author: ${DOCUMENT_AUTHOR:-not yet confirmed} | Report date default: ${STARTED%%T*} (collection date; visual review required)"
+say "Arquitetura do ambiente completo: ${DEPLOYMENT_TYPE:-ainda não confirmada}"
+say "Website oficial do cliente: ${CUSTOMER_WEBSITE:-não indicado}"
+say 'O website fica registado para procurar o logótipo na estação de geração do relatório.'
+say "Autor do documento: ${DOCUMENT_AUTHOR:-ainda não confirmado}"
+say "Data sugerida para o relatório: ${STARTED%%T*} (data da recolha; sujeita a revisão)"
 say "Nome indicado: $SERVER_LABEL | Funções: $ROLES | Saída: $OUTPUT_ROOT"
 say "SASHome: ${SAS_HOME:-não indicado} | Configuração: ${CONFIG_ROOT:-não indicada}"
 say "SAS batch: ${SAS_EXE:-indisponível} | Metadata: ${META_HOST:-omitido} | Repositório: $META_REPOSITORY"
+if [ "$NONINTERACTIVE" = no ]; then
+  say "Participantes do cliente: ${CUSTOMER_CONTACTS:-não indicados}"
+  say "Participantes SAS: ${SAS_CONTACTS:-não indicados}"
+fi
 say 'Recolha de leitura; sem autoexec da instalação, alterações de serviços ou dados das tabelas.'
-say 'A descobrir componentes locais antes da confirmação; Metadata será consultado se autorizado pela ligação indicada.'
+say 'A descobrir componentes locais antes da confirmação. Esta etapa pode demorar alguns minutos.'
+if [ -n "$META_HOST" ]; then say 'A consulta Metadata usa a ligação indicada durante esta descoberta.'
+else say 'Sem consulta Metadata nesta execução.'; fi
 [ -d "$OUTPUT_ROOT" ] || OUTPUT_ROOT_CREATED=yes
 mkdir -p "$OUTPUT_ROOT" || fail 'Não foi possível criar a diretoria de saída.'
 readable_dir "$OUTPUT_ROOT" && [ -w "$OUTPUT_ROOT" ] || fail 'Saída sem permissão de escrita.'

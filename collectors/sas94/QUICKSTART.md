@@ -1,19 +1,19 @@
-# SAS 9.4 technical collector — 5.2.38
+# SAS 9.4 technical collector — 5.2.39
 
-Copy **SAS94_Collector_v5.2.38.tar.gz** to the Linux SAS server. This one archive
+Copy **SAS94_Collector_v5.2.39.tar.gz** to the Linux SAS server. This one archive
 contains all required companion files. In the directory containing the archive,
 paste the following block; `&&` stops the sequence if extraction or directory
 selection fails:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.38.tar.gz &&
-cd SAS94_Collector_v5.2.38 &&
+tar -xzf SAS94_Collector_v5.2.39.tar.gz &&
+cd SAS94_Collector_v5.2.39 &&
 sh collect_sas94.sh --output-root /tmp/sas94-resultados
 ```
 
 The optional `.tar.gz.sha256` file is not required to start collection. If you
 copied it too and `sha256sum` is available, you can check the archive separately
-with `sha256sum -c SAS94_Collector_v5.2.38.tar.gz.sha256` in the archive's directory.
+with `sha256sum -c SAS94_Collector_v5.2.39.tar.gz.sha256` in the archive's directory.
 Do not run that optional command when the checksum file has not been copied.
 
 The collector starts with `SAS 9.4 — recolha técnica (Shell, sem Python)` and the
@@ -32,6 +32,46 @@ No Python, jq or additional software installation is required. Keep the shell,
 AWK, TSV and SAS companion files together. Use an account authorised to read
 the installation and, if applicable, execute SAS batch and read Metadata.
 
+## Guia dos campos
+
+O diálogo está dividido em secções. Nas perguntas de sim/não, responda `s` ou `n`;
+Enter escolhe a letra em maiúscula (`[s/N]` = não; `[S/n]` = sim). Também são aceites
+`sim`, `não`, `nao`, `y`, `yes` e `no`. Texto inválido faz repetir a pergunta.
+
+Para registar uma equipa, responda primeiro `s` aos detalhes opcionais. Na pergunta
+**Participantes do cliente**, use `Nome da equipa | Função` ou `Nome da equipa |`
+se a função não estiver confirmada. Não escreva o nome na pergunta de sim/não.
+Os nomes introduzidos aparecem no resumo; uma resposta omitida fica como
+“não indicados”. As descrições destinadas ao relatório devem ser em inglês.
+
+Nos campos de caminhos e no servidor Metadata:
+
+- **Enter com sugestão entre `[ ]`** aceita essa sugestão.
+- **Enter com `[ ]` vazio** não fornece um valor.
+- **`-`** omite o valor, mesmo quando há uma sugestão.
+
+Omitir não apaga nem altera ficheiros. Pode reduzir a informação recolhida;
+a descoberta através de outras raízes/processos pode ainda encontrar essa origem.
+
+| Campo | O que indicar / efeito de omitir |
+| --- | --- |
+| SASHome | Diretoria dos produtos SAS instalados. |
+| Configuração SAS | Diretoria que contém Lev1/Lev2, ou o próprio nível. |
+| Executável SAS | Ficheiro `SASFoundation/9.4/sas`. Se omitir, não são iniciadas sessões SAS nem consultas Metadata; mantém-se a recolha de ficheiros/sistema. |
+| Configuração batch completa | `sasv9.cfg` completo usado ao iniciar SAS, não apenas `sasv9_usermods.cfg`. Enter aceita a sugestão; `-` usa os defaults do executável. |
+| SAS Software Depot | Diretoria dos ficheiros de instalação descarregados da SAS; pode já não estar presente. |
+| Deployment Plan | Ficheiro `plan.xml` usado na instalação, com componentes e distribuição planeada pelas máquinas. Pode não refletir alterações posteriores. É opcional; se omitido, usam-se as restantes fontes. |
+| Logs/configurações/certificados adicionais | Outras diretorias relevantes fora das raízes já indicadas. |
+| Outra raiz SAS | Outra instalação/configuração na mesma máquina; Enter termina a lista. |
+| Grid/LSF | Diretoria de configuração do gestor de trabalhos, se usado no ambiente. |
+| Metadata Server | Hostname/IP usado na ligação Metadata (pode ser um alias de serviço), não um caminho. Omitir impede a consulta Metadata nesta execução; ficheiros locais e sessão SAS continuam. As definições acessíveis apenas por essa consulta ficam em falta. |
+
+Selecionar funções locais ou fornecer `plan.xml` não substitui a ligação Metadata.
+Quando indicada, a consulta Metadata de leitura decorre durante a descoberta,
+antes da confirmação final; a password continua oculta e não é pedida se omitir.
+
+## Report information
+
 The dialogue asks for customer/project, official customer website, environment, **deployment of the complete
 environment**, server label, output directory, local roles and actual SAS paths.
 The SAS executable is suggested from the selected SASHome. If available, supply
@@ -39,7 +79,7 @@ Metadata connection details; its password is entered without terminal echo.
 Review discovered local components and confirm collection. Local roles guide
 discovery and never establish the environment-wide deployment type.
 
-The dialogue now asks **Document author (full name; Enter if not yet confirmed)**
+The dialogue now asks **Autor do documento (nome completo; Enter se ainda não confirmado)**
 after the environment question. You can provide it with `--document-author 'Name'`.
 It is recorded as a manual declaration, not inferred from the login account.
 The report uses that same author name in Reviewed By; no second name is requested.
@@ -51,8 +91,8 @@ SAS® 9.4 CustomerName - Environment - Post-Engagement Implementation Report v1.
 These defaults do not assert a completed human review or distribution.
 
 For **Engagement Summary**, the optional question is
-`Optional report details (participants, changes, groups) [y/N]:`.
-Choose `y` to enter customer and SAS participant names/roles in English, using
+`Preencher participantes, alterações e grupos? [s/N]:`.
+Choose `s` (or `y`) to enter customer and SAS participant names/roles in English, using
 `Name | Role; Name | Role`. Leave unknown values blank; unresolved names or
 roles remain yellow. Do not use `;` or `|` within a name/role. Names and roles
 are not inferred from accounts or document authorship.

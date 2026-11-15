@@ -290,7 +290,8 @@ exit 0
 def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, interrupt_after=None,
                 metadata_defaults=None, tools=None, output=None, include_additional='',
                 expect_early_failure=False, config_setup=None, roles='metadata,workspace,object-spawner',
-                sas_home_setup=None, executable_answer=None, deployment_answer='2', engagement_answers=None):
+                sas_home_setup=None, executable_answer=None, deployment_answer='2', engagement_answers=None,
+                report_details_answers=None, metadata_answer=None, batch_config_answer=None):
     tools = tools or tools_path(tmp_path, optional=('sha256sum', 'gzip', 'stty', 'setsid', 'basename'))
     config = fixture_config(tmp_path)
     if config_setup:
@@ -306,13 +307,14 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
         sas_home_setup(sas_home)
     output = output or tmp_path / "operator's results"
     sequence = [
-        ('Cliente: ', 'Fixture Shell'), ('Official customer website (', 'https://www.example.com/'), ('Ambiente (', 'TEST'),
-        ('Document author (', 'Fixture Report Author'),
-        ('Optional report details (', 'y' if engagement_answers else ''),
+        ('Cliente: ', 'Fixture Shell'), ('Website oficial do cliente (', 'https://www.example.com/'), ('Ambiente (', 'TEST'),
+        ('Autor do documento (', 'Fixture Report Author'),
     ]
+    details_answers = report_details_answers if report_details_answers is not None else ['y' if engagement_answers else '']
+    sequence += [('Preencher participantes, alterações e grupos?', answer) for answer in details_answers]
     if engagement_answers:
-        sequence += list(zip(('Customer participants:', 'SAS participants:'), engagement_answers))
-        sequence += [('Custom changes on this host:', ''), ('OS groups and purpose:', '')]
+        sequence += list(zip(('Participantes do cliente:', 'Participantes SAS:'), engagement_answers))
+        sequence += [('Alterações nesta máquina:', ''), ('Grupos do sistema operativo e finalidade:', '')]
     sequence += [('Nome do servidor [', 'Friendly display alias'), ('Diretoria de resultados [', str(output)), ('Funções (', roles)]
     if not {'7', 'all-in-one'} & set(roles.replace(',', ' ').split()):
         sequence.append(('Deployment (1/2;', deployment_answer))
@@ -322,16 +324,20 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
         ('Executável SAS [', executable_answer if executable_answer is not None else str(fake) if fake else '-'),
     ]
     if fake:
-        sequence.append(('Configuração batch completa (opcional) [', str(config / 'SASApp/WorkspaceServer/sasv9.cfg')))
+        sequence.append(('Configuração batch completa (opcional) [', batch_config_answer if batch_config_answer is not None
+                         else str(config / 'SASApp/WorkspaceServer/sasv9.cfg')))
     sequence += [('SAS Software Depot [', '-'), ('Deployment Plan [', '-'),
                  ('Diretoria adicional de logs [', '-'), ('Diretoria adicional de configurações/certificados [', '-')]
     if fake:
-        sequence += [('Metadata Server [', '' if metadata_defaults else 'metadata.fixture.example'),
-                     ('Porta Metadata [', '' if metadata_defaults else '8561'),
+        sequence += [('Metadata Server [', metadata_answer if metadata_answer is not None
+                      else '' if metadata_defaults else 'metadata.fixture.example')]
+    if fake and metadata_answer != '-' and not (metadata_answer == '' and not metadata_defaults):
+        sequence += [('Porta Metadata [', '' if metadata_defaults else '8561'),
                      ('Repositório Metadata [', '' if metadata_defaults else 'Foundation'), ('Tipo de conta (', 'technical'),
                      ('Utilizador Metadata [', 'fixture_tech'), ('Ficheiro CA ', '-'),
                      ('Password Metadata (oculta): ', PASSWORD)]
-    sequence.append(('Iniciar a recolha? [s/N]: ', confirm))
+    sequence += [('Iniciar a recolha? [s/N]: ', answer)
+                 for answer in (confirm if isinstance(confirm, (list, tuple)) else [confirm])]
     optional_dialogue = {
         'Outra raiz SAS (instalação/configuração; Enter para terminar)': '',
         'Configuração Grid/LSF': '-',
@@ -534,6 +540,76 @@ def test_metadata_prompts_detect_selected_configuration_values_and_accept_enter(
     assert 'Metadata: {} | Repositório: {}'.format(values[0], values[2]) in transcript
     directory, _, _ = package(output)
     assert_no_secret(directory, transcript)
+
+
+def test_report_details_reprompts_invalid_text_and_records_team_with_unknown_role(tmp_path):
+    code, transcript, output, _ = interactive(
+        tmp_path, report_details_answers=['BCP Team', ' Sim '],
+        engagement_answers=('BCP Team |', ''))
+    assert code == 0, transcript
+    assert transcript.count('Preencher participantes, alterações e grupos?') == 2
+    assert 'Resposta inválida. Escreva s (sim) ou n (não)' in transcript
+    _, _, bundle = package(output)
+    contact = next(f for f in bundle['facts'] if f['key'] == 'engagement.customer_contacts')
+    assert contact['value'] == 'BCP Team |'
+    assert not any(f['key'] == 'engagement.sas_contacts' for f in bundle['facts'])
+    assert 'Participantes do cliente: BCP Team |' in transcript
+
+
+@pytest.mark.parametrize('answer', ['', 'Não'])
+def test_report_details_no_or_enter_omits_only_optional_declarations(tmp_path, answer):
+    code, transcript, output, _ = interactive(tmp_path, report_details_answers=[answer])
+    assert code == 0, transcript
+    _, _, bundle = package(output)
+    assert not any(f['key'] == 'engagement.customer_contacts' for f in bundle['facts'])
+    assert 'Participantes do cliente: Nome ou equipa' not in transcript
+    assert 'Participantes do cliente: não indicados' in transcript
+
+
+def test_invalid_final_confirmation_reprompts_before_accepting_explicit_no(tmp_path):
+    code, transcript, output, _ = interactive(tmp_path, confirm=['maybe', 'NÃO'])
+    assert code == 0, transcript
+    assert transcript.count('Iniciar a recolha? [s/N]:') == 2
+    assert 'Resposta inválida.' in transcript and 'Recolha cancelada' in transcript
+    assert not list(output.glob('*.tar*'))
+    assert not list(output.glob('.sas94-private-*'))
+
+
+@pytest.mark.parametrize('batch_answer', ['', '-'])
+def test_batch_enter_accepts_default_and_dash_omits_without_disabling_sas(tmp_path, batch_answer):
+    executable, trace = make_fake_sas(tmp_path)
+    code, transcript, output, _ = interactive(
+        tmp_path, fake=executable, batch_config_answer=batch_answer, metadata_answer='-')
+    assert code == 0, transcript
+    args = (trace / 'runtime-argv.txt').read_text().splitlines()
+    default_config = str(tmp_path / 'configuration/SASApp/WorkspaceServer/sasv9.cfg')
+    if batch_answer == '':
+        assert args[args.index('-config') + 1] == default_config
+        assert 'Metadata Server [metadata.fixture.example]' in transcript
+    else:
+        assert '-config' not in args
+    assert 'Consulta Metadata omitida nesta execução.' in transcript
+    assert 'Password Metadata (oculta):' not in transcript
+    assert not (trace / 'metadata-argv.txt').exists()
+    _, _, bundle = package(output)
+    assert bundle['package_verification']['verified']
+    assert ('sas.paths.batch_config' in {f['key'] for f in bundle['facts']}) == (batch_answer == '')
+
+
+def test_enter_without_metadata_suggestion_skips_query_and_keeps_local_evidence(tmp_path):
+    executable, trace = make_fake_sas(tmp_path)
+    def without_metadata(config):
+        (config / 'SASApp/WorkspaceServer/sasv9.cfg').write_text('-MEMSIZE 4G\n')
+    code, transcript, output, hidden = interactive(
+        tmp_path, fake=executable, config_setup=without_metadata, metadata_answer='')
+    assert code == 0, transcript
+    assert 'Metadata Server []' in transcript
+    assert 'Consulta Metadata omitida nesta execução.' in transcript
+    assert hidden is None and 'Password Metadata (oculta):' not in transcript
+    assert not (trace / 'metadata-argv.txt').exists()
+    assert (trace / 'runtime-argv.txt').exists()
+    _, _, bundle = package(output)
+    assert any(f['key'] == 'system.hostname' for f in bundle['facts'])
 
 
 def test_referenced_public_pem_chain_and_der_outside_config_omit_private_material(tmp_path):

@@ -1,3 +1,44 @@
+# Collector dialogue and input validation — 5.2.39, 15 November 2026
+
+The operator's 5.2.38 run entered `BCP Team` at the optional-details yes/no
+question. The old case statement silently skipped the details block. All three
+yes/no questions now retry invalid input, accept Portuguese/English answers and
+preserve their Enter defaults. To record a team, answer s, then provide
+`Team name | Role` at the participant question (`Team name |` for an unknown role).
+The summary shows recorded participant declarations or their absence.
+
+The Portuguese dialogue now has blank lines, section headings and contextual
+help for the installation paths, optional plan.xml/Depot, extra roots, Grid/LSF,
+Metadata and CA file. Help distinguishes Enter accepting a suggestion from `-`
+omitting it, and explains that omission can reduce evidence without changing
+source files. Omitting Metadata explicitly skips that query while keeping local
+collection and the SAS runtime session. The plan describes intended installation
+layout and may not represent subsequent changes. Roles/plan input do not replace
+Metadata access. An indicated Metadata connection is queried during discovery,
+before final collection confirmation, as in previous versions.
+
+Archive: dist/SAS94_Collector_v5.2.39.tar.gz
+SHA-256: 43b8d82c6d64599ff4e52e9a59e75653fd73c6ac8e9eaaafb5571e2387494006
+Copy that single archive to the SAS machine and follow the packaged QUICKSTART.
+The separate checksum file is optional. The previous 5.2.37/5.2.38 archive hashes
+were verified unchanged. All 12 new package files match their source files.
+
+The exact Quickstart commands reached Cliente: from a directory with only the
+archive. Extracted-package PTY tests passed for both simulated SAS queries with
+protected credentials, invalid team input followed by a valid declaration,
+empty Metadata omission, and automatic discovery without SAS. Result archive
+integrity passed; the spaced transcript and field help were inspected. Child
+PATHs contain no Python/jq/XML tools. Source regressions also exercise Enter vs
+explicit omission of batch config, Metadata suggestions, final cancellation,
+local component selection and symlinked SAS launchers (183 source regression
+tests passed). No live customer SAS
+execution or connectivity was tested.
+Evidence: diagnostics/operations/sas94-dialogue-20261115/Validation.json.
+
+Collection schemas, CLI flags, parsers and query programs are unchanged. The
+architecture/consolidation/report risks recorded in CHECKPOINT.md remain pending.
+The earlier verified project backup is preserved.
+
 # Collector startup instructions — 5.2.38, 15 November 2026
 
 The user received a missing .sha256 error before the collector started. The
