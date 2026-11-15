@@ -1,3 +1,43 @@
+# Inline environment menu and internal results folder — 5.2.43, 15 November 2026
+
+The environment selector now stays in the current terminal dialogue. It neither
+switches to an alternate screen nor clears previous questions. Its 15-line block
+is redrawn in place; mouse coordinates account for the cursor position and
+natural scrolling. Numbers, arrows, Space/x, Enter and the Confirmar button keep
+their existing single-selection behavior. No environment is preselected.
+If cursor-position reporting is unavailable, the inline menu accepts keyboard
+selection without enabling the mouse. Unsupported/small terminals, missing stty
+or a terminal resize use the plain numbered menu. Input typed during cursor
+negotiation is preserved; cancellation and signals restore terminal attributes.
+
+The default output is SAS94-RESULTADOS inside the collector's own directory,
+independent of the launch working directory, including unattended runs. Enter
+accepts the displayed folder. An explicit --output-root overrides the default
+suggestion; a path entered at the prompt overrides either. README, QUICKSTART
+and --help now start with sh collect_sas94.sh without the previous /tmp override.
+The website prompt explains its purpose for obtaining the report logo; the
+author prompt explains that it fills the report's author field.
+
+Archive: dist/SAS94_Collector_v5.2.43.tar.gz
+SHA-256: 07214643ff50c6c81a67ff59a7782696924544c3e66f1f122fe9cb8a70412141
+Previous 5.2.37 through 5.2.42 archives/checksums remain unchanged. All 13 archive
+members match the sources. 43 distinct source regression cases passed, covering
+inline mouse/keyboard selection, cursor-report fallback, scrolling coordinates,
+resize/interruption, default/custom paths, credentials and installation scope.
+Shell syntax and whitespace checks passed. Extracted-package checks passed for
+the exact archive-only Quickstart commands, internal default output from another
+working directory, explicit CLI and interactive output paths, all three layout
+choices, mouse selection, numeric fallback without stty, and simulated SAS and
+Metadata queries with protected credentials. All full result packages passed
+import/integrity verification. Saved terminal transcripts were inspected.
+No live customer SAS or physical SSH mouse session was tested.
+Evidence: diagnostics/operations/sas94-inline-menu-20261115/Validation.json,
+startup-and-menu.txt, environment-menu.txt and layout-1/2/3.txt.
+
+The architecture/report risks in CHECKPOINT.md remain pending; this release
+addresses collector usability. The previously verified project backup remains
+preserved. Collection parsers, SAS programs and JSONL schemas are unchanged.
+
 # Separate installation layout from this server's tier — 5.2.42, 15 November 2026
 
 The operator found the component menu confusing because it mixed the complete

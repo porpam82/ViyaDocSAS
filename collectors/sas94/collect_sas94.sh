@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.42
+VERSION=5.2.43
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -20,6 +20,7 @@ COMPONENTS_AWK=$SCRIPT_DIR/classify_sas94_components.awk
 DISCOVERY_LIB=$SCRIPT_DIR/discovery_sas94.sh
 ENVIRONMENT_LIB=$SCRIPT_DIR/select_environment.sh
 CLIENT= ENVIRONMENT= SERVER_LABEL= ROLES= OUTPUT_ROOT= SAS_HOME= CONFIG_ROOT= SAS_EXE= SAS_CONFIG=
+OUTPUT_ROOT=$SCRIPT_DIR/SAS94-RESULTADOS
 DEPLOYMENT_TYPE=
 ALL_IN_ONE_SELECTED=no
 DEPLOYMENT_LOCATOR='deployment_type; scope=complete_environment'
@@ -258,7 +259,8 @@ usage() {
   cat <<'EOF'
 SAS 9.4 — coletor POSIX Shell
   sh collect_sas94.sh
-  sh collect_sas94.sh --output-root /var/tmp/sas94-resultados-sessao
+Saída por defeito: SAS94-RESULTADOS dentro da pasta do collector.
+Para mudar a pasta: --output-root /caminho/absoluto/resultados
 Opções: --client --environment --server-label --roles --output-root
         --deployment-type auto|single|multi (complete environment, not local roles)
         --customer-website https://www.example.com/ (stored only; no network request)
@@ -335,7 +337,7 @@ if [ "$NONINTERACTIVE" = no ]; then
   [ -n "$CLIENT" ] || { prompt 'Cliente: '; CLIENT=$ANSWER; }
   if [ -z "$CUSTOMER_WEBSITE" ]; then
     while :; do
-      prompt 'Website oficial do cliente (HTTPS; Enter para omitir): '
+      prompt 'Website oficial do cliente (para obter o logótipo; HTTPS; Enter para omitir): '
       [ -n "$ANSWER" ] || break
       if website_url "$ANSWER"; then CUSTOMER_WEBSITE=$ANSWER; break; fi
       printf '\n%s\n' 'Endereço inválido. Exemplo: https://www.exemplo.pt/'
@@ -345,7 +347,7 @@ if [ "$NONINTERACTIVE" = no ]; then
   [ -n "$ENVIRONMENT" ] || select_environment
   if [ -z "$DOCUMENT_AUTHOR" ]; then
     while :; do
-      prompt 'Autor do documento (nome completo; Enter se ainda não confirmado): '
+      prompt 'Autor do documento (preenche o campo de autor no relatório; Enter para omitir): '
       [ -n "$ANSWER" ] || break
       if clean_text "$ANSWER"; then DOCUMENT_AUTHOR=$ANSWER; break; fi
       say 'Indique um nome sem caracteres de controlo.'
@@ -354,8 +356,9 @@ if [ "$NONINTERACTIVE" = no ]; then
   section 'Servidor a analisar'
   say "Servidor detetado automaticamente: $OBSERVED_HOST"
   section 'Onde guardar os resultados'
-  say 'Indique a pasta onde guardar o pacote; será criada se ainda não existir.'
-  prompt "Diretoria de resultados [${OUTPUT_ROOT:-$(pwd -P)}]: "; OUTPUT_ROOT=${ANSWER:-${OUTPUT_ROOT:-$(pwd -P)}}
+  say 'Enter guarda na pasta indicada abaixo. Para mudar, escreva outro caminho.'
+  say 'A pasta será criada automaticamente se ainda não existir.'
+  prompt "Diretoria de resultados [$OUTPUT_ROOT]: "; OUTPUT_ROOT=${ANSWER:-$OUTPUT_ROOT}
   if [ -z "$DEPLOYMENT_TYPE" ]; then
     section '1. Como está instalado o ambiente SAS completo?'
     say 'Considere todos os servidores deste ambiente.'

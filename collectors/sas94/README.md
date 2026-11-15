@@ -1,11 +1,11 @@
-# Copy and start instructions — collector 5.2.42
+# Copy and start instructions — collector 5.2.43
 
-Copy the single `SAS94_Collector_v5.2.42.tar.gz` archive. From its directory:
+Copy the single `SAS94_Collector_v5.2.43.tar.gz` archive. From its directory:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.42.tar.gz &&
-cd SAS94_Collector_v5.2.42 &&
-sh collect_sas94.sh --output-root /tmp/sas94-resultados
+tar -xzf SAS94_Collector_v5.2.43.tar.gz &&
+cd SAS94_Collector_v5.2.43 &&
+sh collect_sas94.sh
 ```
 
 The separate checksum file is optional; its absence does not indicate a
@@ -13,7 +13,15 @@ collector failure. The command sequence stops if extraction fails. At the
 `Cliente:` prompt, answer the collector dialogue rather than pasting more shell
 commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
 
-Version 5.2.42 first asks whether the complete SAS environment is on this
+Version 5.2.43 keeps the environment menu inline in the existing terminal
+dialogue, without switching screens or clearing previous questions. The default
+output is `SAS94-RESULTADOS` inside the collector directory, even when launched
+from elsewhere. Enter accepts that folder; type another absolute path to change
+it. An explicit `--output-root /path/to/results` overrides the default suggestion.
+The website prompt explains its use for the report logo; the author prompt
+explains that it fills the report author field.
+
+The dialogue first asks whether the complete SAS environment is on this
 machine, distributed across machines, or not yet confirmed. All in One collects
 all discovered local components without a tier question. Otherwise, the tier
 menu refers explicitly to the observed server: Metadata, Compute, Middle Tier,
@@ -33,9 +41,11 @@ number: [x] marks the selection and Enter/Confirmar accepts it. Arrow keys plus
 Space/x also work. No environment is selected by default. Other accepts an
 organisation-specific name. The bundled select_environment.sh implements the
 menu with POSIX shell, dd and optional stty; no dialog, whiptail or Python is
-required. Compatible xterm-style terminals use mouse reporting; a plain numbered
-menu is used for unsupported/small terminals or missing stty. Press 0 or Escape
-to use that numbered menu explicitly. Existing --environment values bypass it.
+required. Compatible xterm-style terminals use mouse reporting after reporting
+the cursor position; otherwise the inline menu still accepts keyboard selection.
+A plain numbered menu is used for unsupported/small terminals, missing stty or
+a resize during selection. Press 0 or Escape to use that numbered menu
+explicitly. Existing --environment values bypass it.
 
 The optional participants/custom-changes/group-purpose questions have been
 removed from the collector dialogue. They can be completed at the report

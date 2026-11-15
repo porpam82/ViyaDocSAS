@@ -293,7 +293,7 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                 metadata_defaults=None, tools=None, output=None, include_additional='',
                 expect_early_failure=False, config_setup=None, roles='metadata,workspace,object-spawner',
                 sas_home_setup=None, executable_answer=None, deployment_answer='2', metadata_answer=None, batch_config_answer=None,
-                environment_answer='TEST', terminal='dumb'):
+                environment_answer='TEST', terminal='dumb', output_answer=None, cli_args=()):
     tools = tools or tools_path(tmp_path, optional=('sha256sum', 'gzip', 'stty', 'setsid', 'basename'))
     config = fixture_config(tmp_path)
     if config_setup:
@@ -313,7 +313,7 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
         ('Ambiente (' if terminal == 'dumb' else 'Selecione apenas um ambiente. Nenhum esta marcado ainda.', environment_answer),
         ('Autor do documento (', 'Fixture Report Author'),
     ]
-    sequence += [('Diretoria de resultados [', str(output)), ('Instalação (', deployment_answer)]
+    sequence += [('Diretoria de resultados [', str(output) if output_answer is None else output_answer), ('Instalação (', deployment_answer)]
     if deployment_answer != '1':
         sequence.append(('Tier deste servidor (', roles))
     sequence += [
@@ -348,11 +348,11 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
     process_env = environment(tools, tmp_path)
     process_env['TERM'] = terminal
     proc = subprocess.Popen(['/bin/sh', str(SCRIPT), '--command-timeout', '1', '--scan-seconds', '5',
-                             '--sas-timeout', '2' if mode == 'timeout' else '8'],
+                             '--sas-timeout', '2' if mode == 'timeout' else '8', *map(str, cli_args)],
                             stdin=slave, stdout=slave, stderr=slave, cwd=tmp_path,
                             env=process_env, start_new_session=True)
     received = bytearray()
-    position, cursor = 0, 0
+    position, cursor, query_position = 0, 0, 0
     deadline = time.monotonic() + timeout
     password_was_hidden = None
     interrupted = False
@@ -366,6 +366,10 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                     chunk = b''
                 received.extend(chunk)
             text = received.decode('utf-8', errors='replace')
+            query = text.find('\x1b[6n', query_position)
+            if query >= 0:
+                os.write(master, b'\x1b[24;1R')
+                query_position = query + len('\x1b[6n')
             optional_answered = False
             for prompt, answer in optional_dialogue.items():
                 found = text.find(prompt, optional_positions[prompt])
@@ -409,6 +413,47 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
     assert position == len(sequence) or early_expected, (position, sequence[position:], received.decode(errors='replace')[-1000:])
     assert bool(original[3] & termios.ECHO) == bool(restored[3] & termios.ECHO)
     return proc.returncode, received.decode('utf-8', errors='replace'), output, password_was_hidden
+
+
+@pytest.mark.parametrize('destination_choice', ['default', 'cli', 'prompt'])
+def test_output_directory_default_is_next_to_script_and_overrides_remain_optional(tmp_path, monkeypatch, destination_choice):
+    copied = tmp_path / 'Collector with spaces'
+    shutil.copytree(SCRIPT.parent, copied)
+    monkeypatch.setitem(globals(), 'SCRIPT', copied / 'collect_sas94.sh')
+    default = copied / 'SAS94-RESULTADOS'
+    cli_output = tmp_path / 'CLI results'
+    prompt_output = tmp_path / 'Chosen results'
+    expected = {'default': default, 'cli': cli_output, 'prompt': prompt_output}[destination_choice]
+    args = () if destination_choice == 'default' else ('--output-root', cli_output)
+    answer = str(prompt_output) if destination_choice == 'prompt' else ''
+    code, transcript, _, _ = interactive(tmp_path, output=expected, output_answer=answer, cli_args=args)
+    assert code == 0, transcript
+    suggested = default if destination_choice == 'default' else cli_output
+    assert f'Diretoria de resultados [{suggested}]' in transcript
+    assert f'Saída: {expected}' in transcript
+    directory, archives, bundle = package(expected)
+    assert archives and bundle['package_verification']['verified']
+    assert_no_secret(directory, transcript)
+    assert_restricted_modes(expected)
+    assert not (tmp_path / 'SAS94-RESULTADOS').exists(), 'The default must not depend on cwd'
+    for unused in {default, cli_output, prompt_output} - {expected}:
+        assert not unused.exists()
+
+
+def test_unattended_collection_also_defaults_to_directory_next_to_script(tmp_path, monkeypatch):
+    copied = tmp_path / 'Collector with spaces'
+    shutil.copytree(SCRIPT.parent, copied)
+    monkeypatch.setitem(globals(), 'SCRIPT', copied / 'collect_sas94.sh')
+    path = tools_path(tmp_path, optional=('sha256sum', 'gzip'))
+    result = subprocess.run(
+        ['/bin/sh', str(SCRIPT), '--non-interactive', '--yes', '--client', 'Default fixture',
+         '--environment', 'TEST', '--roles', '2', '--config-root', str(fixture_config(tmp_path)),
+         '--offline', '--command-timeout', '1', '--scan-seconds', '5'],
+        cwd=tmp_path, env=environment(path, tmp_path), capture_output=True, text=True, timeout=45)
+    assert result.returncode == 0, result.stderr
+    _, archives, bundle = package(copied / 'SAS94-RESULTADOS')
+    assert archives and bundle['package_verification']['verified']
+    assert not (tmp_path / 'SAS94-RESULTADOS').exists()
 
 
 def test_default_interactive_dialog_launches_both_sas_programs_and_hides_credentials(tmp_path):

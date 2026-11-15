@@ -15,7 +15,12 @@ from tests import test_sas94_shell_entry as entry
 
 
 READY = 'Selecione apenas um ambiente. Nenhum esta marcado ainda.'
-RESTORE = '\x1b[?1000l\x1b[?1006l\x1b[?1049l'
+RESTORE = '\x1b[?1000l\x1b[?1006l'
+
+
+def click(row, *, top=5, column=7):
+    absolute_row = top + row - 1
+    return f'\x1b[<0;{column};{absolute_row}M\x1b[<0;{column};{absolute_row}m'.encode()
 
 
 def finish_steps(value):
@@ -23,7 +28,8 @@ def finish_steps(value):
             ('Diretoria de resultados [', b'\n'), ('Instalação (', b'0\n')]
 
 
-def environment_dialogue(tmp_path, steps, *, term='xterm-256color', size=(24, 80), stty=True):
+def environment_dialogue(tmp_path, steps, *, term='xterm-256color', size=(24, 80), stty=True,
+                         cursor_row=5, cursor_reply=None):
     path = entry.tools_path(tmp_path, optional=('stty',) if stty else ())
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', *size, 0, 0))
@@ -36,13 +42,20 @@ def environment_dialogue(tmp_path, steps, *, term='xterm-256color', size=(24, 80
          '--output-root', str(tmp_path / 'results')],
         stdin=slave, stdout=slave, stderr=slave, cwd=tmp_path, env=env, start_new_session=True)
     received = bytearray()
-    cursor = position = 0
+    cursor = position = query_position = 0
     try:
         deadline = time.monotonic() + 12
         while time.monotonic() < deadline:
             if select.select([master], [], [], 0.05)[0]:
                 received.extend(os.read(master, 65536))
             text = received.decode(errors='replace')
+            query = text.find('\x1b[6n', query_position)
+            if query >= 0:
+                if cursor_reply is not None:
+                    os.write(master, cursor_reply)
+                elif cursor_row is not None:
+                    os.write(master, f'\x1b[{cursor_row};1R'.encode())
+                query_position = query + len('\x1b[6n')
             if position < len(steps):
                 prompt, action = steps[position]
                 found = text.find(prompt, cursor)
@@ -58,6 +71,7 @@ def environment_dialogue(tmp_path, steps, *, term='xterm-256color', size=(24, 80
         assert proc.poll() is not None, 'Environment dialogue blocked:\n' + text[-1800:]
         assert position == len(steps), (position, text[-1800:])
         assert termios.tcgetattr(slave) == original, 'Terminal attributes were not restored'
+        assert '\x1b[?1049' not in text and '\x1b[2J' not in text, 'The menu must stay inline'
         assert not (tmp_path / 'results').exists(), 'Exit from the menu must not publish a collection'
         return proc.returncode, received.decode(errors='replace')
     finally:
@@ -74,12 +88,12 @@ def environment_dialogue(tmp_path, steps, *, term='xterm-256color', size=(24, 80
 
 def test_mouse_click_marks_one_environment_and_confirmation_returns_to_prompts(tmp_path):
     code, text = environment_dialogue(tmp_path, [
-        (READY, b'\x1b[<0;7;9M\x1b[<0;7;9m'),  # Production checkbox.
-        ('4 [x] Production', b'\x1b[<0;7;6M\x1b[<0;7;6m'),  # Change to Development.
-        ('1 [x] Development', b'\x1b[<0;7;12M\x1b[<0;7;12m'),  # Complete Confirm click.
+        (READY, click(9)),  # Production checkbox.
+        ('4 [x] Production', click(6)),  # Change to Development.
+        ('1 [x] Development', click(12)),  # Complete Confirm click.
         *finish_steps('Development')])
     assert code == 0
-    screen = text.split('\x1b[H\x1b[2J')[-1].split(RESTORE)[0]
+    screen = text.split('\x1b[14A\r')[-1].split(RESTORE)[0]
     assert screen.count('[x] ') == 1
     assert '4 [ ] Production' in screen
     assert RESTORE in text
@@ -126,13 +140,13 @@ def test_other_allows_existing_environment_name_after_restoring_terminal(tmp_pat
 
 
 def test_invalid_mouse_events_do_not_choose_an_environment(tmp_path):
-    packets = (b'\x1b[<0;7;9m'  # Release, not a press.
-               b'\x1b[<2;7;9M'  # Right button.
-               b'\x1b[<64;7;9M'  # Wheel.
-               b'\x1b[<0;7;09M'  # Noncanonical number must not break shell arithmetic.
-               b'\x1b[<0;999999;9M'
+    packets = (b'\x1b[<0;7;13m'  # Release, not a press.
+               b'\x1b[<2;7;13M'  # Right button.
+               b'\x1b[<64;7;13M'  # Wheel.
+               b'\x1b[<0;7;013M'  # Noncanonical number must not break shell arithmetic.
+               b'\x1b[<0;999999;13M'
                b'\x1b[<0;7;1M'  # Outside choices.
-               b'\x1b[<0;7;12M\x1b[<0;7;12m')  # Confirm with nothing selected.
+               + click(12))  # Confirm with nothing selected.
     code, text = environment_dialogue(tmp_path, [
         (READY, packets), ('Escolha primeiro um ambiente', b'1'),
         ('1 [x] Development', b'\r'), *finish_steps('Development')])
@@ -150,9 +164,10 @@ def test_interruption_restores_mouse_screen_and_terminal_modes(tmp_path, which):
     assert code == 130 and RESTORE in text
 
 
-def test_window_becoming_too_small_returns_to_numeric_menu(tmp_path):
+@pytest.mark.parametrize('new_size', [(10, 40), (30, 100)])
+def test_terminal_resize_returns_to_numeric_menu(tmp_path, new_size):
     def resize(proc, slave):
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 10, 40, 0, 0))
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', *new_size, 0, 0))
     # A key wakes the blocking input after the terminal size has changed.
     code, text = environment_dialogue(tmp_path, [
         (READY, resize), ('', b'4'), ('Ambiente (1-5 ou nome):', b'4\n'),
@@ -170,3 +185,26 @@ def test_mouse_capable_menu_restores_terminal_before_metadata_password_and_queri
     directory, _, bundle = entry.package(output)
     assert bundle['package_verification']['verified']
     entry.assert_no_secret(directory, text)
+
+
+@pytest.mark.parametrize('cursor_row,top', [(1, 1), (8, 8), (20, 10), (24, 10)])
+def test_inline_mouse_tracks_menu_position_and_natural_scrolling(tmp_path, cursor_row, top):
+    code, text = environment_dialogue(tmp_path, [
+        (READY, click(9, top=top)), ('4 [x] Production', click(12, top=top)),
+        *finish_steps('Production')], cursor_row=cursor_row)
+    assert code == 0
+    assert 'Identificação do cliente e do relatório' in text
+    assert text.index('Identificação do cliente e do relatório') < text.index('--- Escolher o ambiente ---')
+
+
+@pytest.mark.parametrize('reply', [b'', b'\x1b[1:2;3R', b'\x1b[999999;1R'])
+def test_missing_or_invalid_cursor_report_keeps_inline_keyboard_selection(tmp_path, reply):
+    code, text = environment_dialogue(tmp_path, [
+        (READY, b'4'), ('4 [x] Production', b'\r'), *finish_steps('Production')], cursor_reply=reply)
+    assert code == 0 and '\x1b[?1000h' not in text
+
+
+def test_input_typed_during_cursor_probe_is_not_lost(tmp_path):
+    code, text = environment_dialogue(tmp_path, finish_steps('Production'),
+                                    cursor_reply=b'4\r\x1b[5;1R')
+    assert code == 0 and '4 [x] Production' in text

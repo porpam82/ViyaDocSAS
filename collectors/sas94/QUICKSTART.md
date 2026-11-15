@@ -1,26 +1,30 @@
-# SAS 9.4 technical collector — 5.2.42
+# SAS 9.4 technical collector — 5.2.43
 
-Copy **SAS94_Collector_v5.2.42.tar.gz** to the Linux SAS server. This one archive
+Copy **SAS94_Collector_v5.2.43.tar.gz** to the Linux SAS server. This one archive
 contains all required companion files. In the directory containing the archive,
 paste the following block; `&&` stops the sequence if extraction or directory
 selection fails:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.42.tar.gz &&
-cd SAS94_Collector_v5.2.42 &&
-sh collect_sas94.sh --output-root /tmp/sas94-resultados
+tar -xzf SAS94_Collector_v5.2.43.tar.gz &&
+cd SAS94_Collector_v5.2.43 &&
+sh collect_sas94.sh
 ```
 
 The optional `.tar.gz.sha256` file is not required to start collection. If you
 copied it too and `sha256sum` is available, you can check the archive separately
-with `sha256sum -c SAS94_Collector_v5.2.42.tar.gz.sha256` in the archive's directory.
+with `sha256sum -c SAS94_Collector_v5.2.43.tar.gz.sha256` in the archive's directory.
 Do not run that optional command when the checksum file has not been copied.
 
-The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.42` and the
+The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.43` and the
 `Cliente:` prompt. Answer the dialogue in the same terminal. If it is already
 showing this prompt, collection setup has started; do not paste shell commands
-into that prompt. The selected output directory is suggested during the dialogue
-and is created by the collector when needed.
+into that prompt. Results default to `SAS94_Collector_v5.2.43/SAS94-RESULTADOS`,
+inside the extracted collector folder. Enter accepts this location; type another
+absolute path at the output prompt to change it. The collector creates the folder
+when needed. This default also applies when started from another directory or
+without interaction. An explicit `--output-root /path/to/results` replaces the
+default suggestion; omit that option to use the internal folder.
 
 Run the package on every SAS machine in a multi-machine environment. Keep the
 same customer/environment spelling across those machines. At Instalação choose
@@ -37,9 +41,10 @@ the installation and, if applicable, execute SAS batch and read Metadata.
 
 O arranque mostra a versão em execução. Se ainda aparecer 5.2.38 no nome da
 pasta, copie e extraia o novo arquivo e execute o script dentro de
-`SAS94_Collector_v5.2.42`. Uma cópia antiga não se atualiza automaticamente.
+`SAS94_Collector_v5.2.43`. Uma cópia antiga não se atualiza automaticamente.
 
-Na escolha do ambiente, marque **uma** opção:
+Na escolha do ambiente, a lista aparece no próprio diálogo, sem mudar de ecrã
+nem apagar as perguntas anteriores. Marque **uma** opção:
 
 ```text
 1 [ ] Development
@@ -58,6 +63,8 @@ Na escolha do ambiente, marque **uma** opção:
   o menu simples aparece automaticamente. Também aceita nomes como `QA` ou `TEST`.
 
 O rato depende do suporte do terminal SSH a eventos de rato do tipo xterm/SGR.
+Se o terminal não indicar a posição do cursor, a mesma lista continua a aceitar
+teclado. Se a janela for redimensionada durante a escolha, surge o menu simples.
 Não exige instalação de Python, dialog ou whiptail no servidor. O modo do
 terminal e do rato é reposto ao sair do menu, incluindo em caso de interrupção.
 `--environment 'Nome'` continua a aceitar valores explícitos sem abrir o menu.
@@ -67,7 +74,13 @@ Esses detalhes ficam para a preparação do relatório.
 
 Em **Servidor a analisar**, o nome é detetado e mostrado automaticamente;
 já não é pedido ao utilizador. A pasta de resultados é pedida a seguir,
-em **Onde guardar os resultados**.
+em **Onde guardar os resultados**. Enter aceita `SAS94-RESULTADOS` dentro da
+pasta do collector; para mudar, escreva outro caminho absoluto.
+
+O **website oficial do cliente** serve para procurar o logótipo na preparação
+do relatório, no posto de trabalho. O collector apenas guarda o endereço.
+O **autor do documento** preenche o campo de autor no relatório. Enter omite
+qualquer um destes campos para ser completado mais tarde.
 
 O diálogo está dividido em secções. Nas perguntas de sim/não, responda `s` ou `n`;
 Enter escolhe a letra em maiúscula (`[s/N]` = não; `[S/n]` = sim). Também são aceites
@@ -108,7 +121,7 @@ Metadata connection details; its password is entered without terminal echo.
 Review discovered local components and confirm collection. Local roles guide
 discovery and never establish the environment-wide deployment type.
 
-The dialogue now asks **Autor do documento (nome completo; Enter se ainda não confirmado)**
+The dialogue asks **Autor do documento (preenche o campo de autor no relatório; Enter para omitir)**
 after the environment question. You can provide it with `--document-author 'Name'`.
 It is recorded as a manual declaration, not inferred from the login account.
 The report uses that same author name in Reviewed By; no second name is requested.
