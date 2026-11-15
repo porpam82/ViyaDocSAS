@@ -1,0 +1,152 @@
+# SAS 9.4 technical collector — 5.2.34
+
+Copy this complete package to the Linux SAS server. Extract it and run:
+
+```sh
+tar -xzf SAS94_Collector_v5.2.34.tar.gz
+cd SAS94_Collector_v5.2.34
+sh collect_sas94.sh
+```
+
+No Python, jq or additional software installation is required. Keep the shell,
+AWK, TSV and SAS companion files together. Use an account authorised to read
+the installation and, if applicable, execute SAS batch and read Metadata.
+
+The dialogue asks for customer/project, official customer website, environment, **deployment of the complete
+environment**, server label, output directory, local roles and actual SAS paths.
+The SAS executable is suggested from the selected SASHome. If available, supply
+Metadata connection details; its password is entered without terminal echo.
+Review discovered local components and confirm collection. Local roles guide
+discovery and never establish the environment-wide deployment type.
+
+The dialogue now asks **Document author (full name; Enter if not yet confirmed)**
+after the environment question. You can provide it with `--document-author 'Name'`.
+It is recorded as a manual declaration, not inferred from the login account.
+The report uses that same author name in Reviewed By; no second name is requested.
+The UTC extraction date is recorded automatically. At report generation, its
+month/year becomes a yellow default for visual review. Document History uses
+version 1.00 and the standard distribution rows SAS Project Team and
+(Customer) Project Team. The report's Document Name and published filename use
+SAS® 9.4 CustomerName - Environment - Post-Engagement Implementation Report v1.00.
+These defaults do not assert a completed human review or distribution.
+
+For **Engagement Summary**, the optional question is
+`Optional report details (participants, changes, groups) [y/N]:`.
+Choose `y` to enter customer and SAS participant names/roles in English, using
+`Name | Role; Name | Role`. Leave unknown values blank; unresolved names or
+roles remain yellow. Do not use `;` or `|` within a name/role. Names and roles
+are not inferred from accounts or document authorship.
+
+The same optional block asks for this host's confirmed custom changes
+(`Type | Directory | Filename | Change | Reason; ...`), group purposes
+(`Group | Purpose; ...`). Leave anything unknown blank. These are owner declarations, never
+automatic observations. Do not enter credentials or include `;`/`|` inside a field.
+For unattended use, supply `--report-custom-changes`, `--report-group-purposes`
+as needed. The support-inclusion sentence is owner-approved standard template
+text and needs no confirmation prompt. Legacy `--support-entitlement` remains
+available to record an optional observation; it does not control that sentence.
+No questions are added after collection starts.
+
+For section 4.1.9, report defaults are Modification; Performance for setenv.sh;
+Configuration for all other missing reasons. Xmx/Xms keep source units and
+remain yellow for user review. Current file values retain source provenance
+and do not prove a historical change. Optional explicit declarations override
+the defaults. Send the intact output archive: evidence/files.jsonl links every
+original path to its sanitized extract, including same-named files from different
+instances. See reports/configuration-input.txt inside the collected package.
+
+Version 5.2.17 also reads selected Metadata application context roots, web-server
+assignments, backup retention and VA properties. It includes deployed/service
+component associations for endpoint ownership. Raw Notes and command operands
+are not exported. Metadata queries remain bounded; truncated/inaccessible Notes
+stay partial. The revised SAS query requires validation on a real SAS engine;
+the release tests use simulated Metadata results and local Shell fixtures.
+
+The report owner designated section 3.3 as standard text. The generator retains
+its original wording and substitutes only customer, environment and installed
+SAS version. The engagement date reuses the month/year in Document History and
+stays yellow for visual verification. No separate questions about engagement
+dates, preparation, collaboration/migration or scope are needed.
+
+Participant declarations are environment-wide and need only be collected once.
+Use `--customer-contacts` and `--sas-contacts` for unattended collection. Facts
+are saved in `collection/system/facts.jsonl` with operator provenance. Conflicting
+participant lists require resolution at the report workstation. The legacy
+`--engagement-dates`, `--engagement-preparation`, `--engagement-collaboration`
+and `--engagement-scope` options still record supplied observations for backwards
+compatibility; the approved report rules no longer consume them.
+
+The role menu now includes:
+
+```text
+1 Metadata | 2 Compute | 3 Middle Tier | 4 Grid Control/Management
+5 Grid Node | 6 Visual Analytics/VAAR | 7 Single Machine (All in One)
+9 Deteção automática | A Todos os componentes locais | 0 Sair
+```
+
+- **7 Single Machine (All in One):** declares that this machine contains the complete SAS environment. Selects Metadata, Compute, Workspace/Object Spawner, Stored Process, Middle Tier and Web collection, while retaining discovery of additional components. Records `Single Machine Deployment` as an operator declaration and skips the separate deployment question. Installed component presence is still determined by discovery, not assumed from the selection.
+- **9 Automatic detection:** starts without operator-selected roles; inspects the supplied installation roots, available process/service evidence and authorised Metadata results, then proposes collection of discovered local components.
+- **A All local components:** explicitly requests all discovered local components. Currently 9 and A have the same inclusive local collection scope; the recorded operator intent differs. Neither declares that the whole environment has only one machine.
+
+The Other option has been removed; the remaining menu numbers are unchanged. All choices preserve discovery of additional components, including custom or unclassified components. LASR still has catalogue/discovery support and the named `--roles lasr` option; it no longer occupies menu position 7. Menu 5 uses the existing `grid-execution` collection internally.
+
+For other menu choices, the optional deployment question remains: enter 1 for Single Machine Deployment, 2 for Multi-Machine Deployment, or leave blank for automatic evidence analysis at the report workstation. The legacy numeric `--roles` CLI mapping is preserved and differs from the interactive menu; use named roles in automation. `--roles all-in-one` declares Single Machine, and `--roles grid-node` is accepted. A contradictory `--deployment-type multi` with All in One is rejected.
+
+You select the output directory. To suggest it while keeping the dialogue:
+
+```sh
+sh collect_sas94.sh --output-root /var/tmp/sas94-resultados-sessao
+```
+
+Each run creates a new result directory and TAR (gzip when available).
+`reports/collected-files.txt` links original files to the selected, sanitised
+technical evidence delivered under `evidence/configuration/`. Inspect
+`validation/report.json` and `validation/events.jsonl` even when a package is
+produced. Missing tools, inaccessible sources and limits are recorded; archive
+creation does not mean all probes succeeded. `--help` lists the collection limits.
+
+For report page 01, this package collects the customer/environment declaration,
+deployment declaration, Linux release from `/etc/os-release`, SID `tletter.txt`
+product summaries and named registry components. Provide the actual Depot or
+an additional directory containing the relevant SID. SID names describe
+licensing; they do not prove installation or active use. Report version/date
+are generated later. The new `--customer-website` option or website prompt records the official HTTPS site with manual provenance; no website is contacted from the SAS server. The site is used later at the report workstation to obtain a logo with its source URL and hashes. Word templates are never installation evidence.
+
+The collector does not install software, restart services, modify Metadata or
+execute arbitrary configuration/autoexec code. It extracts selected fields,
+not unrestricted original configuration files or credentials. Optional SAS
+batch/Metadata queries remain subject to availability and access. Linux,
+configuration and evidence export continue when these queries fail.
+
+For Software Order Information (original template page 7), version 5.2.5 also reads selected safe attributes from
+`order_data/*/order.xml` in the selected depot and `order.xml` copies under the
+additional input root. Existing SID/registry evidence remains available. Order
+numbers, site identifiers and media metadata retain their source/hash/line;
+installation keys are excluded. `order_ext.xml` and `platreq.xml` are inventoried
+only. Media timestamps are not treated as the commercial Order Date. Commercial
+order date and commercial/contract site identifiers still require the relevant
+order e-mail or an attributed customer answer.
+
+Version 5.2.7 runs `du -sh` against the selected **full SAS Software Depot**
+directory and retains `du -sk` for precise allocated KiB and portable fallback
+when `-h` is unavailable. Both probes use the configured command timeout; neither
+follows directory symlinks. The two observations are separate scans, so an active
+Depot can change between them. No additional operator question is required.
+`collection/sas_installation/facts.jsonl` records `sas.paths.depot_size_human`
+and `sas.paths.depot_size_bytes`, with host, source command, time and status.
+Missing commands, access failures and timeouts are recorded without losing the
+rest of the package. Offline copies are not measurements of the client host.
+
+By report-owner instruction, Software Order's customer representative field
+uses the existing customer/project answer. Its depot-space field can use the
+measured value labelled **occupied**; the original template label is preserved,
+but this does not claim a vendor minimum. A case-specific provisional value is
+highlighted for review. There is no built-in 20GB value for other installations.
+
+Return each machine's result TAR/TAR.GZ for consolidation. The role menu, Single Machine declarations, website provenance and automatic discovery are unchanged in 5.2.7.
+Local tests exercise the real shell, importer and synthetic SAS responses;
+they are not evidence of successful SAS/Metadata access in your environment.
+
+OS group collection defaults to sas,sasdemo,sassrv. For different account names,
+add `--os-accounts installer,demo,service`. The report uses observed Linux/NSS
+groups; Metadata groups are inventoried separately.

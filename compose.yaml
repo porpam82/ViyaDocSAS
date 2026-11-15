@@ -1,0 +1,17 @@
+services:
+  viya-reports:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      DATA_DIR: /data
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-250}
+      MAX_EXPANDED_MB: ${MAX_EXPANDED_MB:-2048}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+    volumes:
+      - viya-reports-data:/data
+    stop_grace_period: 30s
+volumes:
+  viya-reports-data:

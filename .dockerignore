@@ -1,0 +1,9 @@
+# Admit only the files needed by the runtime image.
+**
+!Dockerfile
+!requirements/runtime.lock
+!app/**
+!report-templates/viya4/SAS_Viya_Platform_Installation_Report_Template_v2.docx
+!report-templates/sas94/SAS94_Installation_Report_Template.docx
+app/**/__pycache__/
+app/**/*.pyc

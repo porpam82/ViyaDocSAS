@@ -1,0 +1,546 @@
+"""Bounded reader for the portable shell collector's JSONL/tar envelope.
+
+This runs on the analysis machine, never on the SAS collection host. It reads
+archives without extracting them, checks every declared payload and preserves
+the distinction between reported source hashes and locally computed package
+hashes. The existing evidence adapter owns fact/report normalization.
+"""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import stat
+import tarfile
+
+from .parsers import safe_value
+
+
+SCHEMA = 'sas94-shell-collection-v1'
+MAX_FILES = 10000
+MAX_FILE_BYTES = 16 * 1024 * 1024
+MAX_TOTAL_BYTES = 512 * 1024 * 1024
+MAX_RECORDS = 100000
+MAX_LINE_BYTES = 1024 * 1024
+MANIFEST = 'manifest/files.jsonl'
+CHECKSUMS = 'manifest/SHA256SUMS'
+DOMAINS = {'system', 'hardware', 'network', 'services', 'sas_installation',
+           'sas_configuration', 'sas_session', 'metadata', 'grid', 'logs', 'security'}
+FACT_STATES = {'confirmed', 'inferred', 'not_found', 'not_applicable', 'error', 'conflict'}
+STATE_MAP = {'completed': 'confirmed', 'partial': 'inferred', 'failed': 'error',
+             'not_available': 'not_found', 'not_applicable': 'not_applicable'}
+ROW_KEYS = {'sas.endpoints': 'inventory.shell_endpoints',
+            'collection.file_parse': 'inventory.file_parse',
+            'collection.parser': 'inventory.result_parser',
+            'security.tls': 'inventory.tls_configuration',
+            'security.authentication': 'inventory.authentication_configuration',
+            'sas.grid': 'inventory.grid_observations',
+            'sas.jvm.options': 'inventory.jvm_options',
+            'sas.configuration.expressions': 'inventory.configuration_expressions',
+            'sas.configuration.source_text': 'inventory.configuration_source_text',
+            'sas.configuration.unresolved': 'inventory.configuration_gaps'}
+
+
+def _hash(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _json(raw):
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            if key in result:
+                raise ValueError('Duplicate JSON property in shell collection')
+            result[key] = value
+        return result
+
+    def constant(value):
+        raise ValueError('Non-finite JSON number in shell collection')
+
+    try:
+        value = json.loads(raw.decode('utf-8-sig'), object_pairs_hook=pairs,
+                           parse_constant=constant)
+    except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+        raise ValueError('Invalid UTF-8 JSON in shell collection') from exc
+    pending = [(value, 0)]
+    while pending:
+        item, depth = pending.pop()
+        if depth > 20:
+            raise ValueError('Shell JSON nesting limit')
+        if isinstance(item, dict):
+            pending.extend((v, depth + 1) for v in item.values())
+        elif isinstance(item, list):
+            pending.extend((v, depth + 1) for v in item)
+    return value
+
+
+def _records(raw):
+    rows = []
+    for number, line in enumerate(raw.splitlines(), 1):
+        if len(line) > MAX_LINE_BYTES:
+            raise ValueError('Shell JSONL line byte limit')
+        if not line.strip():
+            continue
+        row = _json(line)
+        if not isinstance(row, dict):
+            raise ValueError('Shell JSONL records must be objects')
+        rows.append((number, row))
+        if len(rows) > MAX_RECORDS:
+            raise ValueError('Shell JSONL record limit')
+    return rows
+
+
+def _relative_name(name, *, directory=False):
+    if not isinstance(name, str) or not name or re.search(r'[\x00-\x1f\x7f\\]', name):
+        raise ValueError('Unsafe shell collection member path')
+    stripped = name.rstrip('/') if directory else name
+    path = PurePosixPath(stripped)
+    if (not path.parts or path.is_absolute() or '..' in path.parts
+            or ':' in path.parts[0] or str(path) != stripped):
+        raise ValueError('Unsafe shell collection member path')
+    return stripped
+
+
+def _projection_name(name):
+    if not isinstance(name, str):
+        return False
+    match = re.fullmatch(r'evidence/configuration/([0-9]{6})-[A-Za-z0-9_.-]{1,80}\.jsonl', name)
+    return bool(match and 1 <= int(match[1]) <= 5000)
+
+
+def _payload_name(name):
+    _relative_name(name)
+    if name in {'collection.json', MANIFEST, CHECKSUMS, 'evidence/files.jsonl',
+                'validation/events.jsonl', 'validation/report.json', 'README.txt'}:
+        return True
+    if _projection_name(name):
+        return True
+    parts = PurePosixPath(name).parts
+    if len(parts) == 3 and parts[0] == 'collection' and parts[1] in DOMAINS:
+        return bool(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*\.jsonl', parts[2]))
+    if len(parts) == 2 and parts[0] == 'reports':
+        return bool(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:txt|md|json)', parts[1]))
+    return False
+
+
+def _file_bytes(path, maximum):
+    before = path.lstat()
+    if not stat.S_ISREG(before.st_mode):
+        raise ValueError('Shell collection requires regular files')
+    if before.st_size > maximum:
+        raise ValueError('Shell collection file byte limit')
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+    with os.fdopen(descriptor, 'rb') as stream:
+        opened = os.fstat(stream.fileno())
+        if (before.st_dev, before.st_ino) != (opened.st_dev, opened.st_ino):
+            raise ValueError('Shell collection changed while opening')
+        raw = stream.read(maximum + 1)
+        after = os.fstat(stream.fileno())
+    named = path.lstat()
+    signature = lambda info: (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+    if (signature(before) != signature(after) or signature(after) != signature(named)
+            or len(raw) != after.st_size):
+        raise ValueError('Shell collection changed while reading')
+    if len(raw) > maximum:
+        raise ValueError('Shell collection file byte limit')
+    return raw
+
+
+def is_shell_collection(path):
+    """Recognize only the explicit shell envelope or its tar file suffixes."""
+    path = Path(path)
+    if path.is_file() and path.name.lower().endswith(('.tar', '.tar.gz', '.tgz')):
+        return True
+    envelope = path / 'collection.json' if path.is_dir() else path
+    if envelope.name != 'collection.json' or not envelope.exists():
+        return False
+    value = _json(_file_bytes(envelope, MAX_FILE_BYTES))
+    return isinstance(value, dict) and value.get('schema') == SCHEMA
+
+
+class _BoundedStream:
+    """Bound expanded tar headers as well as the members exposed by tarfile."""
+    def __init__(self, source, maximum):
+        self.source, self.remaining = source, maximum
+
+    def read(self, size=-1):
+        size = self.remaining + 1 if size < 0 else min(size, self.remaining + 1)
+        raw = self.source.read(size)
+        self.remaining -= len(raw)
+        if self.remaining < 0:
+            raise ValueError('Shell archive expanded stream byte limit')
+        return raw
+
+
+def _read_payloads(path):
+    payloads, total, count = {}, 0, 0
+    if path.is_dir():
+        for parent, directories, files in os.walk(path, followlinks=False):
+            for name in directories + files:
+                count += 1
+                if count > MAX_FILES:
+                    raise ValueError('Shell collection member count limit')
+                item = Path(parent) / name
+                info = item.lstat()
+                relative = item.relative_to(path).as_posix()
+                _relative_name(relative)
+                if stat.S_ISDIR(info.st_mode):
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError('Links and special shell collection files are forbidden')
+                if not _payload_name(relative):
+                    raise ValueError('Unsupported shell collection payload')
+                raw = _file_bytes(item, min(MAX_FILE_BYTES, MAX_TOTAL_BYTES - total))
+                total += len(raw)
+                payloads[relative] = raw
+        return payloads
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_TOTAL_BYTES:
+        raise ValueError('Invalid or oversized shell archive')
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0))
+    with os.fdopen(descriptor, 'rb') as raw_stream:
+        opened = os.fstat(raw_stream.fileno())
+        if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+            raise ValueError('Shell archive changed while opening')
+        magic = raw_stream.read(2)
+        raw_stream.seek(0)
+        source = gzip.GzipFile(fileobj=raw_stream, mode='rb') if magic == b'\x1f\x8b' else raw_stream
+        expanded = _BoundedStream(source, MAX_TOTAL_BYTES + MAX_FILES * 8192)
+        names, roots = set(), set()
+        try:
+            with tarfile.open(fileobj=expanded, mode='r|') as archive:
+                for entry in archive:
+                    count += 1
+                    if count > MAX_FILES:
+                        raise ValueError('Shell collection member count limit')
+                    name = _relative_name(entry.name, directory=entry.isdir())
+                    if name in names:
+                        raise ValueError('Duplicate shell archive member')
+                    names.add(name)
+                    roots.add(PurePosixPath(name).parts[0])
+                    if len(roots) != 1:
+                        raise ValueError('Shell archive must have one top directory')
+                    if entry.isdir():
+                        continue
+                    if not entry.isfile() or getattr(entry, 'sparse', None) is not None:
+                        raise ValueError('Links and special shell archive members are forbidden')
+                    parts = PurePosixPath(name).parts
+                    if len(parts) < 2:
+                        raise ValueError('Shell archive payloads need a top directory')
+                    relative = '/'.join(parts[1:])
+                    if not _payload_name(relative):
+                        raise ValueError('Unsupported shell collection payload')
+                    if entry.size > MAX_FILE_BYTES or total + entry.size > MAX_TOTAL_BYTES:
+                        raise ValueError('Shell collection expanded member byte limit')
+                    stream = archive.extractfile(entry)
+                    if stream is None:
+                        raise ValueError('Unreadable shell archive member')
+                    with stream:
+                        data = stream.read(min(MAX_FILE_BYTES, MAX_TOTAL_BYTES - total) + 1)
+                    if len(data) != entry.size or len(data) > MAX_FILE_BYTES:
+                        raise ValueError('Incomplete shell archive member')
+                    total += len(data)
+                    payloads[relative] = data
+        except (tarfile.TarError, OSError, EOFError) as exc:
+            raise ValueError('Invalid shell tar archive') from exc
+        finally:
+            if source is not raw_stream:
+                source.close()
+        after = os.fstat(raw_stream.fileno())
+        named = path.lstat()
+        fields = lambda st: (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+        if fields(info) != fields(after) or fields(after) != fields(named):
+            raise ValueError('Shell archive changed while reading')
+    return payloads
+
+
+def _safe_object(value, label):
+    if safe_value(value) != value:
+        raise ValueError('Unsafe ' + label + ' in shell collection')
+
+
+def _digest_value(value):
+    if value is not None and (not isinstance(value, str) or not re.fullmatch(r'[0-9a-fA-F]{64}', value)):
+        raise ValueError('Invalid declared SHA-256 in shell collection')
+    return value.lower() if value else None
+
+
+def _verify(payloads):
+    required = {'collection.json', MANIFEST, 'evidence/files.jsonl', 'validation/events.jsonl'}
+    if not required <= payloads.keys():
+        raise ValueError('Shell package is missing required envelope files')
+    envelope = _json(payloads['collection.json'])
+    if not isinstance(envelope, dict) or envelope.get('schema') != SCHEMA:
+        raise ValueError('Unsupported shell collection schema')
+    _safe_object(envelope, 'envelope')
+    for field in ('client', 'environment', 'hostname', 'collection_id', 'collector_version', 'collected_utc'):
+        if (not isinstance(envelope.get(field), str) or not envelope[field].strip()
+                or re.search(r'[\x00-\x1f\x7f]', envelope[field])):
+            raise ValueError('Shell collection has an invalid identity field')
+    roles = envelope.get('roles')
+    if not isinstance(roles, list) or not roles or any(not isinstance(r, str) or not r for r in roles):
+        raise ValueError('Shell collection roles must be a nonempty string list')
+    if envelope.get('hash_algorithm') == 'sha256' and envelope.get('hash_status') == 'completed':
+        hash_available = True
+    elif envelope.get('hash_algorithm') is None and envelope.get('hash_status') == 'not_available':
+        hash_available = False
+    else:
+        raise ValueError('Shell package has inconsistent hash availability')
+    declared = set()
+    for _, row in _records(payloads[MANIFEST]):
+        name = row.get('path')
+        if not isinstance(name, str) or not _payload_name(name) or name in declared:
+            raise ValueError('Invalid or duplicate shell manifest member')
+        declared.add(name)
+        size = row.get('bytes')
+        if type(size) is not int or size < 0 or name not in payloads or len(payloads[name]) != size:
+            raise ValueError('Shell manifest size mismatch')
+        digest = _digest_value(row.get('sha256'))
+        if hash_available:
+            if digest is None or digest != _hash(payloads[name]):
+                raise ValueError('Shell manifest hash mismatch')
+        elif digest is not None:
+            raise ValueError('Shell manifest claims an unavailable hash')
+    if declared != payloads.keys() - {MANIFEST, CHECKSUMS}:
+        raise ValueError('Shell manifest does not cover exactly the payloads')
+    if hash_available:
+        if CHECKSUMS not in payloads:
+            raise ValueError('Shell package is missing SHA256SUMS')
+        names = set()
+        try:
+            lines = payloads[CHECKSUMS].decode('utf-8').splitlines()
+        except UnicodeError as exc:
+            raise ValueError('Invalid shell checksum text') from exc
+        for line in lines:
+            digest, separator, name = line.partition('  ')
+            if (not separator or name in names or name not in payloads
+                    or _digest_value(digest) != _hash(payloads[name])):
+                raise ValueError('Shell checksum mismatch')
+            names.add(name)
+        if names != payloads.keys() - {CHECKSUMS}:
+            raise ValueError('Shell checksums do not cover exactly the payloads')
+    elif CHECKSUMS in payloads:
+        raise ValueError('Shell package supplies checksums while hashing is unavailable')
+    verification = {'verified': hash_available, 'structure_verified': True,
+                    'declared_sizes_verified': True,
+                    'hash_verification': 'completed' if hash_available else 'not_available',
+                    'manifest_sha256': _hash(payloads[MANIFEST]),
+                    'manifest_hash_basis': 'computed_on_analysis_machine',
+                    'authentication': 'No source-host identity or authenticity claim; manifest is not a signature.'}
+    return envelope, verification
+
+
+def _fact(record, envelope, *, payload, line, source_hashes):
+    _safe_object(record, 'fact')
+    fact = dict(record)
+    if not isinstance(fact.get('key'), str) or not fact['key'] or 'value' not in fact:
+        raise ValueError('Shell fact requires key and value')
+    state = fact.get('status')
+    if not isinstance(state, str):
+        raise ValueError('Invalid shell fact state')
+    normalized = STATE_MAP.get(state, state)
+    if normalized not in FACT_STATES:
+        raise ValueError('Invalid shell fact state')
+    fact['status'] = normalized
+    if not isinstance(fact.get('method', 'automatic'), str) or fact.get('method', 'automatic') not in {'automatic', 'manual'}:
+        raise ValueError('Invalid shell fact collection method')
+    fact.setdefault('method', 'automatic')
+    if fact.get('evidence_class') is not None and not isinstance(fact['evidence_class'], str):
+        raise ValueError('Invalid shell fact evidence class')
+    if fact.get('host') is not None and not isinstance(fact['host'], str):
+        raise ValueError('Invalid shell fact host')
+    src = fact.get('source')
+    if not isinstance(src, dict):
+        raise ValueError('Shell fact requires a source object')
+    src = dict(src)
+    if fact.get('value') is not None and not (src.get('locator') or src.get('line') or src.get('command')):
+        raise ValueError('Populated shell fact has no field or command locator')
+    if src.get('line') is not None and (type(src['line']) is not int or src['line'] < 1):
+        raise ValueError('Invalid shell source line')
+    if src.get('locator') is not None and not isinstance(src['locator'], str):
+        raise ValueError('Invalid shell source locator')
+    command = src.get('command')
+    if command is not None and not (isinstance(command, str) or isinstance(command, list)
+                                    and all(isinstance(item, str) for item in command)):
+        raise ValueError('Invalid shell source command')
+    if not (src.get('file') or src.get('path') or src.get('command') or src.get('input')):
+        raise ValueError('Shell fact has no source identity')
+    original_path = src.get('file') or src.get('path')
+    if original_path is not None and (not isinstance(original_path, str) or re.search(r'[\x00-\x1f\x7f]', original_path)):
+        raise ValueError('Invalid shell source path')
+    digest = _digest_value(src.get('sha256'))
+    declared = source_hashes.get(original_path)
+    if digest and declared and digest != declared:
+        raise ValueError('Shell fact and source inventory hash mismatch')
+    src['sha256'] = digest or declared
+    src.setdefault('collection_host', envelope['hostname'])
+    src.setdefault('collected_utc', envelope['collected_utc'])
+    fact['source'] = src
+    validation = fact.get('validation', {})
+    if not isinstance(validation, dict):
+        raise ValueError('Invalid shell fact validation')
+    fact['validation'] = {**validation, 'shell_payload': payload, 'shell_payload_line': line,
+                          'reported_status': state,
+                          'original_source_hash': 'reported' if src['sha256'] else 'not_available'}
+    if fact['key'] in ROW_KEYS and isinstance(fact['value'], (dict, list)):
+        # These are multiple independent rows, not contradictory scalar values.
+        # Original Metadata CSV rows still derive the report endpoint inventory.
+        original_key = fact['key']
+        fact['key'] = ROW_KEYS[original_key]
+        fact['validation']['collector_key'] = original_key
+    return fact
+
+
+def _fact_identity(fact):
+    return json.dumps({key: value for key, value in fact.items() if key != 'validation'},
+                      sort_keys=True, ensure_ascii=True, separators=(',', ':'))
+
+
+def _verify_projections(payloads, inventory, envelope, source_hashes, known_facts):
+    """Verify downloadable selected-field extracts without importing facts twice.
+
+    Source hashes describe the files read on the collection host; payload hashes
+    describe these deliberately different, sanitized projections. Old packages
+    have neither projection files nor links and remain valid.
+    """
+    linked, originals = set(), set()
+    for _, entry in inventory:
+        reference = entry.get('collected_content')
+        content_status = entry.get('content_status')
+        if content_status is not None and (not isinstance(content_status, str)
+                                          or content_status not in {'not_exported', 'sanitized_fields'}):
+            raise ValueError('Invalid shell file content status')
+        if reference is None:
+            if content_status == 'sanitized_fields':
+                raise ValueError('Shell content status has no collected projection')
+            continue
+        if (not isinstance(reference, dict)
+                or reference.get('format') != 'sanitized_projection'
+                or reference.get('original_copy') is not False
+                or not _projection_name(reference.get('path'))):
+            raise ValueError('Invalid shell collected-content reference')
+        if content_status == 'not_exported':
+            raise ValueError('Shell collected projection marked as not exported')
+        if not isinstance(entry.get('status'), str) or entry['status'] not in {'completed', 'partial'}:
+            raise ValueError('Shell collected projection has an unavailable inventory status')
+        if 'status' in reference and reference['status'] != entry['status']:
+            raise ValueError('Shell collected-content status differs from inventory')
+        name, original = reference['path'], entry['path']
+        if name not in payloads or name in linked or original in originals:
+            raise ValueError('Missing or duplicate shell collected projection')
+        linked.add(name)
+        originals.add(original)
+        rows = _records(payloads[name])
+        if not rows:
+            raise ValueError('Empty shell collected projection')
+        parser_rows = 0
+        for number, row in rows:
+            fact = _fact(row, envelope, payload=name, line=number, source_hashes=source_hashes)
+            source = row['source']
+            if source.get('file') != original:
+                raise ValueError('Shell collected projection refers to another source')
+            if _digest_value(source.get('sha256')) != _digest_value(entry.get('sha256')):
+                raise ValueError('Shell collected projection source hash differs from inventory')
+            if _fact_identity(fact) not in known_facts:
+                raise ValueError('Shell collected projection differs from collected facts')
+            parser_rows += row['key'] == 'collection.file_parse'
+        if parser_rows != 1:
+            raise ValueError('Shell collected projection needs exactly one parser result')
+    if linked != {name for name in payloads if _projection_name(name)}:
+        raise ValueError('Unreferenced shell collected projection')
+
+
+def read_shell_collection(path):
+    """Return old collector-shaped facts plus honest shell package provenance."""
+    path = Path(path).absolute()
+    if any(item.is_symlink() for item in (path, *path.parents)):
+        raise ValueError('Symbolic links are not accepted as shell collection roots')
+    root = path.parent if path.name == 'collection.json' else path
+    payloads = _read_payloads(root)
+    envelope, verification = _verify(payloads)
+    operator_host = envelope['hostname'] if envelope.get('mode') != 'offline_files_only' else None
+    inventory = _records(payloads['evidence/files.jsonl'])
+    source_hashes = {}
+    for _, row in inventory:
+        _safe_object(row, 'file inventory')
+        original = row.get('path')
+        if not isinstance(original, str) or not original:
+            raise ValueError('Shell file inventory requires an original path')
+        if re.search(r'[\x00-\x1f\x7f]', original):
+            raise ValueError('Invalid shell file inventory path')
+        size = row.get('bytes')
+        if size is not None and (type(size) is not int or size < 0):
+            raise ValueError('Invalid shell file inventory size')
+        digest = _digest_value(row.get('sha256'))
+        if digest:
+            if original in source_hashes and source_hashes[original] != digest:
+                raise ValueError('Contradictory shell source inventory hashes')
+            source_hashes[original] = digest
+    facts, seen_facts, duplicate_count = [], {}, 0
+    for name, raw in sorted(payloads.items()):
+        if name.startswith('collection/') and name.endswith('.jsonl'):
+            for line, row in _records(raw):
+                fact = _fact(row, envelope, payload=name, line=line, source_hashes=source_hashes)
+                identity = _fact_identity(fact)
+                if identity in seen_facts:
+                    previous = seen_facts[identity]
+                    previous['validation'].setdefault('duplicate_payload_coordinates', []).append(
+                        {'payload': name, 'line': line})
+                    duplicate_count += 1
+                    continue
+                seen_facts[identity] = fact
+                facts.append(fact)
+                if len(facts) > MAX_RECORDS:
+                    raise ValueError('Shell fact count limit')
+    _verify_projections(payloads, inventory, envelope, source_hashes, seen_facts)
+    for line, row in inventory:
+        reported_state = row.get('status')
+        if not isinstance(reported_state, str):
+            raise ValueError('Invalid shell file inventory state')
+        state = STATE_MAP.get(reported_state, reported_state)
+        state = state if state in FACT_STATES else 'inferred'
+        facts.append({'key': 'inventory.collection_files', 'value': row,
+                      'host': operator_host, 'status': state, 'method': 'automatic',
+                      'evidence_class': 'collection_inventory',
+                      'source': {'file': 'evidence/files.jsonl', 'sha256': _hash(payloads['evidence/files.jsonl']),
+                                 'locator': 'file-inventory:line:' + str(line), 'line': line,
+                                 'collection_host': envelope['hostname'],
+                                 'collected_utc': envelope['collected_utc']}})
+    for key, field in [('identity.roles', 'roles'), ('identity.server_label', 'server_label')]:
+        if envelope.get(field) and not any(row['key'] == key for row in facts):
+            facts.append({'key': key, 'value': envelope[field], 'host': operator_host,
+                          'status': 'confirmed', 'method': 'manual', 'evidence_class': 'operator_context',
+                          'source': {'file': 'collection.json', 'sha256': _hash(payloads['collection.json']),
+                                     'locator': '/' + field, 'collection_host': envelope['hostname'],
+                                     'collected_utc': envelope['collected_utc']}})
+    events = []
+    for _, event in _records(payloads['validation/events.jsonl']):
+        _safe_object(event, 'validation event')
+        if not isinstance(event.get('status'), str) or event['status'] not in STATE_MAP:
+            raise ValueError('Invalid shell validation event state')
+        events.append(event)
+    report = _json(payloads['validation/report.json']) if 'validation/report.json' in payloads else {}
+    if not isinstance(report, dict):
+        raise ValueError('Shell validation report must be an object')
+    _safe_object(report, 'validation report')
+    if not verification['verified']:
+        events.append({'kind': 'package_hash_verification', 'status': 'not_available',
+                       'reason': 'Collector had no SHA-256 tool; membership and sizes checked, source authenticity not established.'})
+    if duplicate_count:
+        events.append({'kind': 'duplicate_shell_observations', 'status': 'completed',
+                       'count': duplicate_count,
+                       'reason': 'Exact observations merged; all payload coordinates retained in fact validation.'})
+    fingerprint = _hash(json.dumps([(name, _hash(raw)) for name, raw in sorted(payloads.items())],
+                                   separators=(',', ':'), ensure_ascii=True).encode('utf-8'))
+    package_source = {'path': str(path), 'sha256': fingerprint,
+                      'hash_basis': 'received_payload_set_computed_on_analysis_machine',
+                      'manifest_sha256': _hash(payloads[MANIFEST]),
+                      'integrity_verified': verification['verified'], 'verification': verification,
+                      'operator_roles': envelope['roles'], 'server_label': envelope.get('server_label')}
+    collection = {**envelope, 'schema': 'sas94-collection-v1',
+                  'mode': envelope.get('mode', 'live_linux_host'), 'facts': facts, 'events': events,
+                  'validation': {**report, 'events': events, 'shell_package': verification}}
+    return collection, package_source

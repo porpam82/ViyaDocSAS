@@ -1,0 +1,87 @@
+{
+  "schema": "sas94-page-source-mapping-v1",
+  "page": 1,
+  "name": "Cover",
+  "language": "en",
+  "fields": [
+    {
+      "element": "Title and subtitle",
+      "field": "cover.title",
+      "static": true,
+      "value": "SAS® 9.4 Post-Engagement Implementation Report / Installation and Configuration Service",
+      "rule": "Preserve the original template text and typography.",
+      "collector": "No collection: fixed report text; never installation evidence."
+    },
+    {
+      "element": "SAS branding, separator and slogan",
+      "field": "cover.branding",
+      "static": true,
+      "value": "Original SAS logos, vertical separator and THE POWER TO KNOW.",
+      "rule": "Retain the original template resources and positions.",
+      "collector": "No collection: reusable presentation assets."
+    },
+    {
+      "element": "Environment",
+      "field": "deployment.environment",
+      "index": 9,
+      "rule": "Use identity.environment; expand recognised labels into English and retain the Environment suffix.",
+      "collector": "Ask for the environment name; --environment. Project/operator assertion, not a hostname inference."
+    },
+    {
+      "element": "Deployment",
+      "field": "deployment.topology",
+      "index": 11,
+      "rule": "Automatically confirm Multi-Machine Deployment from at least two observed Linux machine identities with host-bound SAS evidence in the same environment; merge explicit aliases. One observed machine or a plan yields a suggestion only. Retain manual overrides, but flag contradictory single-machine declarations.",
+      "collector": "Default to automatic analysis of the consolidated package. Collect Linux identities and host-bound SAS evidence; Metadata and plans provide context, not physical machine counts. Optional --deployment-type single|multi declares the complete environment when automatic evidence is insufficient. Menu option 7 / --roles all-in-one is an explicit Single Machine declaration, with locator role_selection:all-in-one; it skips the separate deployment question."
+    },
+    {
+      "element": "Operating system",
+      "field": "deployment.operating_systems",
+      "index": 11,
+      "rule": "Use system.os from Linux evidence. Retain distribution/version and source text; remove only RHEL release/codename in the display. A platform code or SID is not Linux evidence.",
+      "collector": "collect_linux reads /etc/os-release PRETTY_NAME using the bundled AWK parser without sourcing shell code; retain host, locator and timestamp. Existing supplied release text can also be parsed."
+    },
+    {
+      "element": "SAS products and solutions",
+      "field": "cover.products[].name",
+      "index": 13,
+      "rule": "Prefer an attributed cover catalogue; otherwise supplied licensed_products names, then named registry products. Preserve order and deduplicate exact names. Licensing is not installation/activation proof. Never copy template products or treat planned products as installed.",
+      "collector": "file_catalog.tsv: depot_sid, depot_sid_extension, depot_root_sid, additional_sid and additional_sid_extension. Parse SID tletter.txt product names and absolute lines; omit authorisation secrets. Also collect deploymntreg/registry.xml and DeploymentRegistry.txt; SAS batch PROC PRODUCT_STATUS provides session-visible corroboration. Keep these evidence classes separate."
+    },
+    {
+      "element": "Prepared for",
+      "field": "customer.name",
+      "index": 28,
+      "rule": "Use cover.prepared_for, identity.report_name or identity.client in that order; preserve the original label and bold customer run. Never use an example customer or silently substitute a licence site name.",
+      "collector": "Ask for the customer/project name; --client. A report-specific name can be supplied separately as attributed cover.prepared_for."
+    },
+    {
+      "element": "Customer logo",
+      "field": "customer.logo",
+      "rule": "Use the official website recorded as identity.customer_website to obtain a logo at the report workstation. Retain the source URL, page/asset hashes, selector, retrieval time and conversion details. Insert the validated PNG into the original image slot without changing geometry.",
+      "collector": "Ask Official customer website; --customer-website https://www.example.com/. Store a manual environment-wide fact; do not fetch from the SAS server. At report generation, supply a sourced --logo-manifest matching the recorded website; keep a yellow marker if lookup fails."
+    },
+    {
+      "element": "Version",
+      "field": "document.version",
+      "index": 44,
+      "rule": "Use the current report revision, original v1.00 format and tab position.",
+      "collector": "No server collection: report-generation parameter --version."
+    },
+    {
+      "element": "Date",
+      "field": "document.date",
+      "index": 45,
+      "rule": "Use the report generation UTC month/year in English, retaining original tabs.",
+      "collector": "No server collection: report-generation clock, not installation time or template example date."
+    },
+    {
+      "element": "Page geometry and formatting",
+      "field": "cover.layout",
+      "static": true,
+      "value": "Original margins, dimensions, alignment, styles, colours, spacing and 13 product paragraphs",
+      "rule": "Reuse the controlled template. Do not create new styles, boxes or rows. Fail explicitly if products exceed the 13 existing lines.",
+      "collector": "No collection: validate OOXML properties and unchanged content beyond the cover; physical pagination is a separate render check."
+    }
+  ]
+}

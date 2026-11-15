@@ -1,0 +1,313 @@
+{
+  "source_template_sha256": "67a4b0abafe7a0109850bf8dc0713c24e09b5d9f9d1b897e12bf2f18ed22d2b5",
+  "intro_origin": 350,
+  "intro_xml": "<w:p xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:wpc=\"http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas\" xmlns:cx=\"http://schemas.microsoft.com/office/drawing/2014/chartex\" xmlns:cx1=\"http://schemas.microsoft.com/office/drawing/2015/9/8/chartex\" xmlns:cx2=\"http://schemas.microsoft.com/office/drawing/2015/10/21/chartex\" xmlns:cx3=\"http://schemas.microsoft.com/office/drawing/2016/5/9/chartex\" xmlns:cx4=\"http://schemas.microsoft.com/office/drawing/2016/5/10/chartex\" xmlns:cx5=\"http://schemas.microsoft.com/office/drawing/2016/5/11/chartex\" xmlns:cx6=\"http://schemas.microsoft.com/office/drawing/2016/5/12/chartex\" xmlns:cx7=\"http://schemas.microsoft.com/office/drawing/2016/5/13/chartex\" xmlns:cx8=\"http://schemas.microsoft.com/office/drawing/2016/5/14/chartex\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:aink=\"http://schemas.microsoft.com/office/drawing/2016/ink\" xmlns:am3d=\"http://schemas.microsoft.com/office/drawing/2017/model3d\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:oel=\"http://schemas.microsoft.com/office/2019/extlst\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:wp14=\"http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:w10=\"urn:schemas-microsoft-com:office:word\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\" xmlns:w16cex=\"http://schemas.microsoft.com/office/word/2018/wordml/cex\" xmlns:w16cid=\"http://schemas.microsoft.com/office/word/2016/wordml/cid\" xmlns:w16=\"http://schemas.microsoft.com/office/word/2018/wordml\" xmlns:w16du=\"http://schemas.microsoft.com/office/word/2023/wordml/word16du\" xmlns:w16sdtdh=\"http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash\" xmlns:w16sdtfl=\"http://schemas.microsoft.com/office/word/2024/wordml/sdtformatlock\" xmlns:w16se=\"http://schemas.microsoft.com/office/word/2015/wordml/symex\" xmlns:wpg=\"http://schemas.microsoft.com/office/word/2010/wordprocessingGroup\" xmlns:wpi=\"http://schemas.microsoft.com/office/word/2010/wordprocessingInk\" xmlns:wne=\"http://schemas.microsoft.com/office/word/2006/wordml\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\" w14:paraId=\"6C8DEBFF\" w14:textId=\"77777777\" w:rsidR=\"00DF560A\" w:rsidRDefault=\"00E6695D\"><w:pPr><w:pStyle w:val=\"BodyText\"/></w:pPr><w:r><w:t>The following is a list of key configuration files on the logical machine. The configuration files are sorted by SAS Product Name.</w:t></w:r></w:p>",
+  "groups": {
+    "SAS Application Server": {
+      "heading_origin": 396,
+      "heading_xml": "<w:p xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:wpc=\"http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas\" xmlns:cx=\"http://schemas.microsoft.com/office/drawing/2014/chartex\" xmlns:cx1=\"http://schemas.microsoft.com/office/drawing/2015/9/8/chartex\" xmlns:cx2=\"http://schemas.microsoft.com/office/drawing/2015/10/21/chartex\" xmlns:cx3=\"http://schemas.microsoft.com/office/drawing/2016/5/9/chartex\" xmlns:cx4=\"http://schemas.microsoft.com/office/drawing/2016/5/10/chartex\" xmlns:cx5=\"http://schemas.microsoft.com/office/drawing/2016/5/11/chartex\" xmlns:cx6=\"http://schemas.microsoft.com/office/drawing/2016/5/12/chartex\" xmlns:cx7=\"http://schemas.microsoft.com/office/drawing/2016/5/13/chartex\" xmlns:cx8=\"http://schemas.microsoft.com/office/drawing/2016/5/14/chartex\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:aink=\"http://schemas.microsoft.com/office/drawing/2016/ink\" xmlns:am3d=\"http://schemas.microsoft.com/office/drawing/2017/model3d\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:oel=\"http://schemas.microsoft.com/office/2019/extlst\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:wp14=\"http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:w10=\"urn:schemas-microsoft-com:office:word\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\" xmlns:w16cex=\"http://schemas.microsoft.com/office/word/2018/wordml/cex\" xmlns:w16cid=\"http://schemas.microsoft.com/office/word/2016/wordml/cid\" xmlns:w16=\"http://schemas.microsoft.com/office/word/2018/wordml\" xmlns:w16du=\"http://schemas.microsoft.com/office/word/2023/wordml/word16du\" xmlns:w16sdtdh=\"http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash\" xmlns:w16sdtfl=\"http://schemas.microsoft.com/office/word/2024/wordml/sdtformatlock\" xmlns:w16se=\"http://schemas.microsoft.com/office/word/2015/wordml/symex\" xmlns:wpg=\"http://schemas.microsoft.com/office/word/2010/wordprocessingGroup\" xmlns:wpi=\"http://schemas.microsoft.com/office/word/2010/wordprocessingInk\" xmlns:wne=\"http://schemas.microsoft.com/office/word/2006/wordml\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\" w14:paraId=\"753C0994\" w14:textId=\"77777777\" w:rsidR=\"00DF560A\" w:rsidRDefault=\"00E6695D\"><w:r><w:lastRenderedPageBreak/><w:t>SAS Application Server</w:t></w:r></w:p>",
+      "table_origin": 397
+    },
+    "SAS Foundation": {
+      "heading_origin": 398,
+      "heading_xml": "<w:p xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:wpc=\"http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas\" xmlns:cx=\"http://schemas.microsoft.com/office/drawing/2014/chartex\" xmlns:cx1=\"http://schemas.microsoft.com/office/drawing/2015/9/8/chartex\" xmlns:cx2=\"http://schemas.microsoft.com/office/drawing/2015/10/21/chartex\" xmlns:cx3=\"http://schemas.microsoft.com/office/drawing/2016/5/9/chartex\" xmlns:cx4=\"http://schemas.microsoft.com/office/drawing/2016/5/10/chartex\" xmlns:cx5=\"http://schemas.microsoft.com/office/drawing/2016/5/11/chartex\" xmlns:cx6=\"http://schemas.microsoft.com/office/drawing/2016/5/12/chartex\" xmlns:cx7=\"http://schemas.microsoft.com/office/drawing/2016/5/13/chartex\" xmlns:cx8=\"http://schemas.microsoft.com/office/drawing/2016/5/14/chartex\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:aink=\"http://schemas.microsoft.com/office/drawing/2016/ink\" xmlns:am3d=\"http://schemas.microsoft.com/office/drawing/2017/model3d\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:oel=\"http://schemas.microsoft.com/office/2019/extlst\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:wp14=\"http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:w10=\"urn:schemas-microsoft-com:office:word\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\" xmlns:w16cex=\"http://schemas.microsoft.com/office/word/2018/wordml/cex\" xmlns:w16cid=\"http://schemas.microsoft.com/office/word/2016/wordml/cid\" xmlns:w16=\"http://schemas.microsoft.com/office/word/2018/wordml\" xmlns:w16du=\"http://schemas.microsoft.com/office/word/2023/wordml/word16du\" xmlns:w16sdtdh=\"http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash\" xmlns:w16sdtfl=\"http://schemas.microsoft.com/office/word/2024/wordml/sdtformatlock\" xmlns:w16se=\"http://schemas.microsoft.com/office/word/2015/wordml/symex\" xmlns:wpg=\"http://schemas.microsoft.com/office/word/2010/wordprocessingGroup\" xmlns:wpi=\"http://schemas.microsoft.com/office/word/2010/wordprocessingInk\" xmlns:wne=\"http://schemas.microsoft.com/office/word/2006/wordml\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\" w14:paraId=\"60D6B61C\" w14:textId=\"77777777\" w:rsidR=\"00DF560A\" w:rsidRDefault=\"00E6695D\"><w:r><w:t>SAS Foundation</w:t></w:r></w:p>",
+      "table_origin": 399
+    },
+    "SAS Intelligence Platform": {
+      "heading_origin": 446,
+      "heading_xml": "<w:p xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:wpc=\"http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas\" xmlns:cx=\"http://schemas.microsoft.com/office/drawing/2014/chartex\" xmlns:cx1=\"http://schemas.microsoft.com/office/drawing/2015/9/8/chartex\" xmlns:cx2=\"http://schemas.microsoft.com/office/drawing/2015/10/21/chartex\" xmlns:cx3=\"http://schemas.microsoft.com/office/drawing/2016/5/9/chartex\" xmlns:cx4=\"http://schemas.microsoft.com/office/drawing/2016/5/10/chartex\" xmlns:cx5=\"http://schemas.microsoft.com/office/drawing/2016/5/11/chartex\" xmlns:cx6=\"http://schemas.microsoft.com/office/drawing/2016/5/12/chartex\" xmlns:cx7=\"http://schemas.microsoft.com/office/drawing/2016/5/13/chartex\" xmlns:cx8=\"http://schemas.microsoft.com/office/drawing/2016/5/14/chartex\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:aink=\"http://schemas.microsoft.com/office/drawing/2016/ink\" xmlns:am3d=\"http://schemas.microsoft.com/office/drawing/2017/model3d\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:oel=\"http://schemas.microsoft.com/office/2019/extlst\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:wp14=\"http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:w10=\"urn:schemas-microsoft-com:office:word\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\" xmlns:w16cex=\"http://schemas.microsoft.com/office/word/2018/wordml/cex\" xmlns:w16cid=\"http://schemas.microsoft.com/office/word/2016/wordml/cid\" xmlns:w16=\"http://schemas.microsoft.com/office/word/2018/wordml\" xmlns:w16du=\"http://schemas.microsoft.com/office/word/2023/wordml/word16du\" xmlns:w16sdtdh=\"http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash\" xmlns:w16sdtfl=\"http://schemas.microsoft.com/office/word/2024/wordml/sdtformatlock\" xmlns:w16se=\"http://schemas.microsoft.com/office/word/2015/wordml/symex\" xmlns:wpg=\"http://schemas.microsoft.com/office/word/2010/wordprocessingGroup\" xmlns:wpi=\"http://schemas.microsoft.com/office/word/2010/wordprocessingInk\" xmlns:wne=\"http://schemas.microsoft.com/office/word/2006/wordml\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\" w14:paraId=\"7A8A972F\" w14:textId=\"77777777\" w:rsidR=\"00DF560A\" w:rsidRDefault=\"00E6695D\"><w:r><w:t>SAS Intelligence Platform</w:t></w:r></w:p>",
+      "table_origin": 447
+    },
+    "SAS Web Services": {
+      "heading_origin": 351,
+      "heading_xml": "<w:p xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:wpc=\"http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas\" xmlns:cx=\"http://schemas.microsoft.com/office/drawing/2014/chartex\" xmlns:cx1=\"http://schemas.microsoft.com/office/drawing/2015/9/8/chartex\" xmlns:cx2=\"http://schemas.microsoft.com/office/drawing/2015/10/21/chartex\" xmlns:cx3=\"http://schemas.microsoft.com/office/drawing/2016/5/9/chartex\" xmlns:cx4=\"http://schemas.microsoft.com/office/drawing/2016/5/10/chartex\" xmlns:cx5=\"http://schemas.microsoft.com/office/drawing/2016/5/11/chartex\" xmlns:cx6=\"http://schemas.microsoft.com/office/drawing/2016/5/12/chartex\" xmlns:cx7=\"http://schemas.microsoft.com/office/drawing/2016/5/13/chartex\" xmlns:cx8=\"http://schemas.microsoft.com/office/drawing/2016/5/14/chartex\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:aink=\"http://schemas.microsoft.com/office/drawing/2016/ink\" xmlns:am3d=\"http://schemas.microsoft.com/office/drawing/2017/model3d\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:oel=\"http://schemas.microsoft.com/office/2019/extlst\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:wp14=\"http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:w10=\"urn:schemas-microsoft-com:office:word\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\" xmlns:w16cex=\"http://schemas.microsoft.com/office/word/2018/wordml/cex\" xmlns:w16cid=\"http://schemas.microsoft.com/office/word/2016/wordml/cid\" xmlns:w16=\"http://schemas.microsoft.com/office/word/2018/wordml\" xmlns:w16du=\"http://schemas.microsoft.com/office/word/2023/wordml/word16du\" xmlns:w16sdtdh=\"http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash\" xmlns:w16sdtfl=\"http://schemas.microsoft.com/office/word/2024/wordml/sdtformatlock\" xmlns:w16se=\"http://schemas.microsoft.com/office/word/2015/wordml/symex\" xmlns:wpg=\"http://schemas.microsoft.com/office/word/2010/wordprocessingGroup\" xmlns:wpi=\"http://schemas.microsoft.com/office/word/2010/wordprocessingInk\" xmlns:wne=\"http://schemas.microsoft.com/office/word/2006/wordml\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\" w14:paraId=\"1BA3800A\" w14:textId=\"77777777\" w:rsidR=\"00DF560A\" w:rsidRDefault=\"00E6695D\"><w:r><w:t>SAS Web Services</w:t></w:r></w:p>",
+      "table_origin": 352
+    },
+    "SAS/Connect Server": {
+      "heading_origin": 450,
+      "heading_xml": "<w:p xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:wpc=\"http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas\" xmlns:cx=\"http://schemas.microsoft.com/office/drawing/2014/chartex\" xmlns:cx1=\"http://schemas.microsoft.com/office/drawing/2015/9/8/chartex\" xmlns:cx2=\"http://schemas.microsoft.com/office/drawing/2015/10/21/chartex\" xmlns:cx3=\"http://schemas.microsoft.com/office/drawing/2016/5/9/chartex\" xmlns:cx4=\"http://schemas.microsoft.com/office/drawing/2016/5/10/chartex\" xmlns:cx5=\"http://schemas.microsoft.com/office/drawing/2016/5/11/chartex\" xmlns:cx6=\"http://schemas.microsoft.com/office/drawing/2016/5/12/chartex\" xmlns:cx7=\"http://schemas.microsoft.com/office/drawing/2016/5/13/chartex\" xmlns:cx8=\"http://schemas.microsoft.com/office/drawing/2016/5/14/chartex\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:aink=\"http://schemas.microsoft.com/office/drawing/2016/ink\" xmlns:am3d=\"http://schemas.microsoft.com/office/drawing/2017/model3d\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:oel=\"http://schemas.microsoft.com/office/2019/extlst\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:wp14=\"http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:w10=\"urn:schemas-microsoft-com:office:word\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\" xmlns:w16cex=\"http://schemas.microsoft.com/office/word/2018/wordml/cex\" xmlns:w16cid=\"http://schemas.microsoft.com/office/word/2016/wordml/cid\" xmlns:w16=\"http://schemas.microsoft.com/office/word/2018/wordml\" xmlns:w16du=\"http://schemas.microsoft.com/office/word/2023/wordml/word16du\" xmlns:w16sdtdh=\"http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash\" xmlns:w16sdtfl=\"http://schemas.microsoft.com/office/word/2024/wordml/sdtformatlock\" xmlns:w16se=\"http://schemas.microsoft.com/office/word/2015/wordml/symex\" xmlns:wpg=\"http://schemas.microsoft.com/office/word/2010/wordprocessingGroup\" xmlns:wpi=\"http://schemas.microsoft.com/office/word/2010/wordprocessingInk\" xmlns:wne=\"http://schemas.microsoft.com/office/word/2006/wordml\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\" w14:paraId=\"41AB03FA\" w14:textId=\"77777777\" w:rsidR=\"00DF560A\" w:rsidRDefault=\"00E6695D\"><w:r><w:t>SAS/Connect Server</w:t></w:r></w:p>",
+      "table_origin": 451
+    },
+    "SAS/Connect Spawner": {
+      "heading_origin": 452,
+      "heading_xml": "<w:p xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:wpc=\"http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas\" xmlns:cx=\"http://schemas.microsoft.com/office/drawing/2014/chartex\" xmlns:cx1=\"http://schemas.microsoft.com/office/drawing/2015/9/8/chartex\" xmlns:cx2=\"http://schemas.microsoft.com/office/drawing/2015/10/21/chartex\" xmlns:cx3=\"http://schemas.microsoft.com/office/drawing/2016/5/9/chartex\" xmlns:cx4=\"http://schemas.microsoft.com/office/drawing/2016/5/10/chartex\" xmlns:cx5=\"http://schemas.microsoft.com/office/drawing/2016/5/11/chartex\" xmlns:cx6=\"http://schemas.microsoft.com/office/drawing/2016/5/12/chartex\" xmlns:cx7=\"http://schemas.microsoft.com/office/drawing/2016/5/13/chartex\" xmlns:cx8=\"http://schemas.microsoft.com/office/drawing/2016/5/14/chartex\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:aink=\"http://schemas.microsoft.com/office/drawing/2016/ink\" xmlns:am3d=\"http://schemas.microsoft.com/office/drawing/2017/model3d\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:oel=\"http://schemas.microsoft.com/office/2019/extlst\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:wp14=\"http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:w10=\"urn:schemas-microsoft-com:office:word\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\" xmlns:w16cex=\"http://schemas.microsoft.com/office/word/2018/wordml/cex\" xmlns:w16cid=\"http://schemas.microsoft.com/office/word/2016/wordml/cid\" xmlns:w16=\"http://schemas.microsoft.com/office/word/2018/wordml\" xmlns:w16du=\"http://schemas.microsoft.com/office/word/2023/wordml/word16du\" xmlns:w16sdtdh=\"http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash\" xmlns:w16sdtfl=\"http://schemas.microsoft.com/office/word/2024/wordml/sdtformatlock\" xmlns:w16se=\"http://schemas.microsoft.com/office/word/2015/wordml/symex\" xmlns:wpg=\"http://schemas.microsoft.com/office/word/2010/wordprocessingGroup\" xmlns:wpi=\"http://schemas.microsoft.com/office/word/2010/wordprocessingInk\" xmlns:wne=\"http://schemas.microsoft.com/office/word/2006/wordml\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\" w14:paraId=\"77C79EE0\" w14:textId=\"77777777\" w:rsidR=\"00DF560A\" w:rsidRDefault=\"00E6695D\"><w:r><w:t>SAS/Connect Spawner</w:t></w:r></w:p>",
+      "table_origin": 453
+    },
+    "Additional Configuration files": {
+      "heading_origin": 454,
+      "heading_xml": "<w:p xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:wpc=\"http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas\" xmlns:cx=\"http://schemas.microsoft.com/office/drawing/2014/chartex\" xmlns:cx1=\"http://schemas.microsoft.com/office/drawing/2015/9/8/chartex\" xmlns:cx2=\"http://schemas.microsoft.com/office/drawing/2015/10/21/chartex\" xmlns:cx3=\"http://schemas.microsoft.com/office/drawing/2016/5/9/chartex\" xmlns:cx4=\"http://schemas.microsoft.com/office/drawing/2016/5/10/chartex\" xmlns:cx5=\"http://schemas.microsoft.com/office/drawing/2016/5/11/chartex\" xmlns:cx6=\"http://schemas.microsoft.com/office/drawing/2016/5/12/chartex\" xmlns:cx7=\"http://schemas.microsoft.com/office/drawing/2016/5/13/chartex\" xmlns:cx8=\"http://schemas.microsoft.com/office/drawing/2016/5/14/chartex\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:aink=\"http://schemas.microsoft.com/office/drawing/2016/ink\" xmlns:am3d=\"http://schemas.microsoft.com/office/drawing/2017/model3d\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:oel=\"http://schemas.microsoft.com/office/2019/extlst\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:wp14=\"http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:w10=\"urn:schemas-microsoft-com:office:word\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\" xmlns:w16cex=\"http://schemas.microsoft.com/office/word/2018/wordml/cex\" xmlns:w16cid=\"http://schemas.microsoft.com/office/word/2016/wordml/cid\" xmlns:w16=\"http://schemas.microsoft.com/office/word/2018/wordml\" xmlns:w16du=\"http://schemas.microsoft.com/office/word/2023/wordml/word16du\" xmlns:w16sdtdh=\"http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash\" xmlns:w16sdtfl=\"http://schemas.microsoft.com/office/word/2024/wordml/sdtformatlock\" xmlns:w16se=\"http://schemas.microsoft.com/office/word/2015/wordml/symex\" xmlns:wpg=\"http://schemas.microsoft.com/office/word/2010/wordprocessingGroup\" xmlns:wpi=\"http://schemas.microsoft.com/office/word/2010/wordprocessingInk\" xmlns:wne=\"http://schemas.microsoft.com/office/word/2006/wordml\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\" w14:paraId=\"05B2DA81\" w14:textId=\"77777777\" w:rsidR=\"00DF560A\" w:rsidRDefault=\"00E6695D\"><w:r><w:t>Additional Configuration files</w:t></w:r></w:p>",
+      "table_origin": 455
+    }
+  },
+  "group_order": [
+    "SAS Application Server",
+    "SAS Foundation",
+    "SAS Intelligence Platform",
+    "SAS Web Services",
+    "SAS/Connect Server",
+    "SAS/Connect Spawner",
+    "Additional Configuration files"
+  ],
+  "table_xml": "<w:tbl xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:wpc=\"http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas\" xmlns:cx=\"http://schemas.microsoft.com/office/drawing/2014/chartex\" xmlns:cx1=\"http://schemas.microsoft.com/office/drawing/2015/9/8/chartex\" xmlns:cx2=\"http://schemas.microsoft.com/office/drawing/2015/10/21/chartex\" xmlns:cx3=\"http://schemas.microsoft.com/office/drawing/2016/5/9/chartex\" xmlns:cx4=\"http://schemas.microsoft.com/office/drawing/2016/5/10/chartex\" xmlns:cx5=\"http://schemas.microsoft.com/office/drawing/2016/5/11/chartex\" xmlns:cx6=\"http://schemas.microsoft.com/office/drawing/2016/5/12/chartex\" xmlns:cx7=\"http://schemas.microsoft.com/office/drawing/2016/5/13/chartex\" xmlns:cx8=\"http://schemas.microsoft.com/office/drawing/2016/5/14/chartex\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:aink=\"http://schemas.microsoft.com/office/drawing/2016/ink\" xmlns:am3d=\"http://schemas.microsoft.com/office/drawing/2017/model3d\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:oel=\"http://schemas.microsoft.com/office/2019/extlst\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:wp14=\"http://schemas.microsoft.com/office/word/2010/wordprocessingDrawing\" xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" xmlns:w10=\"urn:schemas-microsoft-com:office:word\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\" xmlns:w16cex=\"http://schemas.microsoft.com/office/word/2018/wordml/cex\" xmlns:w16cid=\"http://schemas.microsoft.com/office/word/2016/wordml/cid\" xmlns:w16=\"http://schemas.microsoft.com/office/word/2018/wordml\" xmlns:w16du=\"http://schemas.microsoft.com/office/word/2023/wordml/word16du\" xmlns:w16sdtdh=\"http://schemas.microsoft.com/office/word/2020/wordml/sdtdatahash\" xmlns:w16sdtfl=\"http://schemas.microsoft.com/office/word/2024/wordml/sdtformatlock\" xmlns:w16se=\"http://schemas.microsoft.com/office/word/2015/wordml/symex\" xmlns:wpg=\"http://schemas.microsoft.com/office/word/2010/wordprocessingGroup\" xmlns:wpi=\"http://schemas.microsoft.com/office/word/2010/wordprocessingInk\" xmlns:wne=\"http://schemas.microsoft.com/office/word/2006/wordml\" xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><w:tblPr><w:tblStyle w:val=\"TableGrid\"/><w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblInd w:w=\"-5\" w:type=\"dxa\"/><w:tblBorders><w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/><w:right w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"auto\"/></w:tblBorders><w:tblLayout w:type=\"fixed\"/><w:tblLook w:val=\"0000\" w:firstRow=\"0\" w:lastRow=\"0\" w:firstColumn=\"0\" w:lastColumn=\"0\" w:noHBand=\"0\" w:noVBand=\"0\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3175\"/><w:gridCol w:w=\"7409\"/></w:tblGrid><w:tr w:rsidR=\"00DF560A\" w14:paraId=\"01E4F5CC\" w14:textId=\"77777777\" w:rsidTr=\"00DF560A\"><w:tc><w:tcPr><w:tcW w:w=\"30\" w:type=\"pct\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"233E6F\"/></w:tcPr><w:p w14:paraId=\"6A73B069\" w14:textId=\"77777777\" w:rsidR=\"00DF560A\" w:rsidRDefault=\"00E6695D\"><w:pPr><w:pStyle w:val=\"TableHeadingWhite\"/><w:rPr><w:rFonts w:cs=\"Arial\"/></w:rPr></w:pPr><w:r><w:rPr><w:rFonts w:cs=\"Arial\"/></w:rPr><w:t>SAS Product</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"70\" w:type=\"pct\"/><w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"233E6F\"/></w:tcPr><w:p w14:paraId=\"73438F7F\" w14:textId=\"77777777\" w:rsidR=\"00DF560A\" w:rsidRDefault=\"00E6695D\"><w:pPr><w:pStyle w:val=\"TableHeadingWhite\"/><w:rPr><w:rFonts w:cs=\"Arial\"/></w:rPr></w:pPr><w:r><w:rPr><w:rFonts w:cs=\"Arial\"/></w:rPr><w:t>Configuration files/folder</w:t></w:r></w:p></w:tc></w:tr><w:tr w:rsidR=\"00DF560A\" w14:paraId=\"7AEE6E2F\" w14:textId=\"77777777\" w:rsidTr=\"00DF560A\"><w:tc><w:tcPr><w:tcW w:w=\"30\" w:type=\"pct\"/></w:tcPr><w:p w14:paraId=\"47B653EC\" w14:textId=\"77777777\" w:rsidR=\"00DF560A\" w:rsidRDefault=\"00E6695D\"><w:pPr><w:pStyle w:val=\"PSDTabletext\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{{product}}</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w=\"70\" w:type=\"pct\"/></w:tcPr><w:p w14:paraId=\"38BE6326\" w14:textId=\"77777777\" w:rsidR=\"00DF560A\" w:rsidRDefault=\"00E6695D\"><w:pPr><w:pStyle w:val=\"PSDTabletext\"/></w:pPr><w:r><w:t xml:space=\"preserve\">{{path}}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>",
+  "specifications": [
+    {
+      "group": "SAS Application Server",
+      "product": "SAS Application Server Context (Meta)",
+      "kind": "metadata_context",
+      "relative_file": "sasv9_meta.cfg",
+      "origin_table": 397
+    },
+    {
+      "group": "SAS Foundation",
+      "product": "SAS Foundation",
+      "kind": "sas_foundation",
+      "relative_file": "sasv9.cfg",
+      "origin_table": 399
+    },
+    {
+      "group": "SAS Application Server",
+      "product": "SAS Application Server Context",
+      "kind": "application_context",
+      "relative_file": "sasv9.cfg",
+      "origin_table": 443
+    },
+    {
+      "group": "SAS Application Server",
+      "product": "SAS Application Server Context",
+      "kind": "application_context",
+      "relative_file": "appserver_autoexec_usermods.sas",
+      "origin_table": 443
+    },
+    {
+      "group": "SAS Application Server",
+      "product": "SAS Application Server Context",
+      "kind": "application_context",
+      "relative_file": "appserver_autoexec.sas",
+      "origin_table": 443
+    },
+    {
+      "group": "SAS Application Server",
+      "product": "SAS Application Server Context",
+      "kind": "application_context",
+      "relative_file": "sasv9_usermods.cfg",
+      "origin_table": 443
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Object Spawner",
+      "kind": "object_spawner",
+      "relative_file": "metadataConfig.xml",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Object Spawner",
+      "kind": "object_spawner",
+      "relative_file": "logconfig.xml",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Pooled Workspace Server",
+      "kind": "pooled_workspace_server",
+      "relative_file": "autoexec.sas",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Pooled Workspace Server",
+      "kind": "pooled_workspace_server",
+      "relative_file": "logconfig.xml",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Pooled Workspace Server",
+      "kind": "pooled_workspace_server",
+      "relative_file": "autoexec_usermods.sas",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Pooled Workspace Server",
+      "kind": "pooled_workspace_server",
+      "relative_file": "sasv9.cfg",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Pooled Workspace Server",
+      "kind": "pooled_workspace_server",
+      "relative_file": "sasv9_usermods.cfg",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Stored Process Server",
+      "kind": "stored_process_server",
+      "relative_file": "autoexec_usermods.sas",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Stored Process Server",
+      "kind": "stored_process_server",
+      "relative_file": "sasv9_usermods.cfg",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Stored Process Server",
+      "kind": "stored_process_server",
+      "relative_file": "sasv9.cfg",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Stored Process Server",
+      "kind": "stored_process_server",
+      "relative_file": "logconfig.xml",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Stored Process Server",
+      "kind": "stored_process_server",
+      "relative_file": "autoexec.sas",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Workspace Server",
+      "kind": "workspace_server",
+      "relative_file": "logconfig.xml",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Workspace Server",
+      "kind": "workspace_server",
+      "relative_file": "sasv9.cfg",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Workspace Server",
+      "kind": "workspace_server",
+      "relative_file": "sasv9_usermods.cfg",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Workspace Server",
+      "kind": "workspace_server",
+      "relative_file": "autoexec_usermods.sas",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Intelligence Platform",
+      "product": "SAS Workspace Server",
+      "kind": "workspace_server",
+      "relative_file": "autoexec.sas",
+      "origin_table": 447
+    },
+    {
+      "group": "SAS Web Services",
+      "product": "SAS Remote Services",
+      "kind": "remote_services",
+      "relative_file": "wrapper.conf",
+      "origin_table": 352
+    },
+    {
+      "group": "SAS Web Services",
+      "product": "SAS Web Application Server ({{instance}})",
+      "kind": "web_app_server",
+      "relative_file": "bin/setenv.sh",
+      "origin_table": 352
+    },
+    {
+      "group": "SAS Web Services",
+      "product": "SAS Web Application Server ({{instance}})",
+      "kind": "web_app_server",
+      "relative_file": "conf",
+      "origin_table": 352
+    },
+    {
+      "group": "SAS Web Services",
+      "product": "SAS Web Server Configuration",
+      "kind": "web_server",
+      "relative_file": "conf",
+      "origin_table": 352
+    },
+    {
+      "group": "SAS Web Services",
+      "product": "SAS Web Infrastructure Platform Data Server Configuration",
+      "kind": "web_database",
+      "relative_file": "data/pg_hba.conf",
+      "origin_table": 449
+    },
+    {
+      "group": "SAS Web Services",
+      "product": "SAS Web Infrastructure Platform Data Server Configuration",
+      "kind": "web_database",
+      "relative_file": "data/postgresql.conf",
+      "origin_table": 449
+    },
+    {
+      "group": "SAS/Connect Server",
+      "product": "SAS/CONNECT Server Configuration",
+      "kind": "connect_server",
+      "relative_file": "sasv9_usermods.cfg",
+      "origin_table": 451
+    },
+    {
+      "group": "SAS/Connect Server",
+      "product": "SAS/CONNECT Server Configuration",
+      "kind": "connect_server",
+      "relative_file": "sasv9.cfg",
+      "origin_table": 451
+    },
+    {
+      "group": "SAS/Connect Server",
+      "product": "SAS/CONNECT Server Configuration",
+      "kind": "connect_server",
+      "relative_file": "autoexec_usermods.sas",
+      "origin_table": 451
+    },
+    {
+      "group": "SAS/Connect Server",
+      "product": "SAS/CONNECT Server Configuration",
+      "kind": "connect_server",
+      "relative_file": "autoexec.sas",
+      "origin_table": 451
+    },
+    {
+      "group": "SAS/Connect Server",
+      "product": "SAS/CONNECT Server Configuration",
+      "kind": "connect_server",
+      "relative_file": "logconfig.xml",
+      "origin_table": 451
+    },
+    {
+      "group": "SAS/Connect Spawner",
+      "product": "SAS/CONNECT Spawner Configuration",
+      "kind": "connect_spawner",
+      "relative_file": "metadataConfig.xml",
+      "origin_table": 453
+    },
+    {
+      "group": "SAS/Connect Spawner",
+      "product": "SAS/CONNECT Spawner Configuration",
+      "kind": "connect_spawner",
+      "relative_file": "logconfig.xml",
+      "origin_table": 453
+    },
+    {
+      "group": "Additional Configuration files",
+      "product": "DataFlux Data Management Server for SAS Configuration",
+      "kind": "dataflux_server",
+      "relative_file": "etc/app.cfg",
+      "origin_table": 455
+    }
+  ]
+}

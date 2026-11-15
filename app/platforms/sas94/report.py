@@ -1,0 +1,1116 @@
+"""Evidence-driven experimental SAS 9.4 report rendering.
+
+The controlled Word resource supplies presentation and generic guidance only.
+Every populated installation value is recorded with its evidence. Repeated
+server/license blocks adapt to the available, explicitly identified contexts.
+"""
+from collections import Counter, defaultdict
+from copy import deepcopy
+from datetime import datetime, timezone
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+import hashlib
+import json
+import re
+
+from lxml import etree
+
+from ...documents.text_ranges import text_of, replace_range, highlight_phrases
+from .template import DEFAULT_TEMPLATE, load_contract, normalize_field, section_for, requirement
+from .parsers import safe_value, SECRET_KEY
+from .document_history import FIELDS as HISTORY_FIELDS
+from .engagement import FIELDS as ENGAGEMENT_FIELDS
+from .installation import FIELDS as INSTALLATION_FIELDS
+
+W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+NS = {'w': W, 'r': R, 'wp': 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing'}
+TAG = re.compile(r'\{\{([^{}]+)\}\}')
+MISSING = 'To be confirmed'
+ACCEPTED = {'confirmed', 'observed', 'provided', 'manual', 'collected', 'validated', 'configured', 'recorded', 'ok'}
+
+
+def _printable(value):
+    if value is None:
+        return MISSING
+    if isinstance(value, (list, tuple)):
+        return '\n'.join(_printable(x) for x in value)
+    if isinstance(value, dict):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return str(value)
+
+
+def _missing(reason='Não existe evidência suficiente para este campo.'):
+    return {'value': None, 'status': 'not_found', 'sources': [], 'fact_ids': [], 'method': 'unresolved', 'reason': reason}
+
+
+def _source_record(value, items, *, derivation=None):
+    if value is None or value == '' or value == []:
+        return _missing()
+    items = items if isinstance(items, list) else [items]
+    if any(item.get('status', 'confirmed') not in ACCEPTED | {'not_applicable'} for item in items):
+        return _missing('O registo de origem está em conflito, inferido ou por validar.')
+    if safe_value(value) != value:
+        return _missing('Valor omitido por conter um padrão sensível ou não suportado.')
+    sources, ids, classes = [], [], set()
+    for item in items:
+        source = item.get('source')
+        if source and source not in sources:
+            sources.append(source)
+        for source in item.get('sources', []):
+            if source not in sources:
+                sources.append(source)
+        ident = item.get('fact_id', item.get('id'))
+        if ident and ident not in ids:
+            ids.append(ident)
+        if item.get('evidence_class'):
+            classes.add(item['evidence_class'])
+    if not sources:
+        return _missing('O valor candidato não tem uma fonte identificada.')
+    statuses = {item.get('status', 'confirmed') for item in items}
+    manually_supplied = any(item.get('method') == 'manual' or item.get('evidence_class') == 'operator_assertion'
+                            for item in items)
+    state = ('not_applicable' if statuses == {'not_applicable'} else
+             'provided' if statuses & {'provided', 'manual'} or manually_supplied else 'confirmed')
+    return {'value': value, 'status': state, 'sources': sources, 'fact_ids': ids,
+            'method': 'derived' if derivation else 'manual' if state == 'provided' else 'automatic', 'derivation': derivation,
+            'evidence_classes': sorted(classes)}
+
+
+def _generated(value, reason):
+    return {'value': value, 'status': 'generated', 'sources': [{'type': 'report_generation', 'description': reason}],
+            'fact_ids': [], 'method': 'generated', 'reason': reason}
+
+
+def _host(row):
+    return row.get('scope', {}).get('host') or row.get('hostname')
+
+
+def _derived(record, value, reason):
+    return dict(record, value=value, raw_value=record.get('value'), method='derived', derivation=reason)
+
+
+def _gib(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        return None
+    amount = value / 1024**3
+    return '<0.01 GiB' if 0 < amount < 0.01 else f'{amount:.2f} GiB'
+
+
+def _storage_text(value):
+    if not isinstance(value, list) or not value:
+        return None
+    lines = []
+    for row in value:
+        if not isinstance(row, dict) or not row.get('mount_point') or not row.get('source'):
+            return None
+        sizes = [_gib(row.get(name)) for name in ['size_bytes', 'used_bytes', 'available_bytes']]
+        if any(size is None for size in sizes):
+            return None
+        kind = '; ' + str(row['filesystem_type']) if row.get('filesystem_type') else ''
+        lines.append(f"{row['mount_point']} ({row['source']}{kind}): total {sizes[0]}; usado {sizes[1]}; disponível {sizes[2]}")
+    return '\n'.join(lines)
+
+
+def _network_text(value):
+    if not isinstance(value, list) or not value:
+        return None
+    lines = []
+    for row in value:
+        if not isinstance(row, dict) or not row.get('interface') or not isinstance(row.get('addresses'), list):
+            return None
+        addresses = []
+        for address in row['addresses']:
+            if not isinstance(address, dict) or not address.get('local'):
+                return None
+            prefix = address.get('prefixlen')
+            if prefix is not None and (isinstance(prefix, bool) or not isinstance(prefix, int) or not 0 <= prefix <= 128):
+                return None
+            addresses.append(str(address['local']) + (f'/{prefix}' if prefix is not None else ''))
+        lines.append(str(row['interface']) + ': ' + (', '.join(addresses) if addresses else 'sem endereço IP observado'))
+    return '\n'.join(lines)
+
+
+def _configuration_path_kind(name, value):
+    """Classify pathname properties, not flags or labels about those paths."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if (not value or '\n' in value or '\r' in value
+            or value.casefold() in {'yes', 'no', 'true', 'false', 'on', 'off', 'none', 'null',
+                                   'enabled', 'disabled', 'default', 'auto', 'not applicable'}
+            or re.fullmatch(r'[+-]?\d+(?:\.\d+)?', value)
+            or re.match(r'^[A-Za-z][A-Za-z0-9+.-]*://', value)):
+        return None
+    name = name.lstrip('-')
+    path_property = re.search(r'(?:^|[._-])(?:dir|directory|path|file|filename|location)$|'
+                              r'(?:^|[._-])file[._-](?:name|pattern)$', name, re.I)
+    if not path_property and name.casefold() not in {'config', 'autoexec', 'logconfigloc', 'log', 'work', 'utilloc', 'sasroot'}:
+        return None
+    # Logging configuration is a configuration file, even though its name
+    # contains "log". Output destinations/patterns belong only in the log table.
+    if (re.search(r'log[._-]?config|log4j|logging[._-]?(?:config|configuration)', name, re.I)
+            or re.search(r'(?:^|[/\\])(?:logconfig[^/\\]*\.xml|log4j[^/\\]*\.(?:xml|properties)|logging\.properties)$', value, re.I)):
+        return 'configuration_files'
+    if (re.search(r'(?:^|[._-])(?:log|logs|logfile|logdir)(?:$|[._-])', name, re.I)
+            or re.search(r'\.log$|(?:^|[/\\])logs?[/\\]?$', value, re.I)):
+        return 'logs'
+    return 'configuration_files'
+
+
+class Resolver:
+    def __init__(self, bundle, manual):
+        self.bundle = bundle
+        self.facts = bundle.get('facts', [])
+        self.inventory = bundle.get('inventories', bundle.get('inventory', {}))
+        self.hosts = bundle.get('hosts', [])
+        self.manual = manual or {}
+        self.now = datetime.now(timezone.utc).isoformat()
+
+    def same_host(self, candidate, expected):
+        """Match only exact names or aliases explicitly paired by the input."""
+        if not candidate or not expected:
+            return False
+        canonical = lambda value: str(value).rstrip('.').casefold()
+        candidate, expected = canonical(candidate), canonical(expected)
+        if candidate == expected:
+            return True
+        groups = [{canonical(value) for value in (host.get('hostname'), host.get('fqdn')) if value}
+                  for host in self.hosts]
+        matches = [names for names in groups if expected in names]
+        # A reused short hostname is ambiguous; do not merge separate machines.
+        return len(matches) == 1 and candidate in matches[0]
+
+    def rows(self, family, host=None):
+        rows = self.inventory.get(family, [])
+        return [r for r in rows if host is None or self.same_host(_host(r), host)]
+
+    def pick(self, keys, host=None):
+        keys = {keys} if isinstance(keys, str) else set(keys)
+        candidates = [f for f in self.facts if f.get('key') in keys and (host is None or self.same_host(_host(f), host))]
+        valid = [f for f in candidates if f.get('status', 'confirmed') in ACCEPTED and f.get('value') not in (None, '', [])]
+        values = {_printable(f['value']) for f in valid}
+        if len(values) > 1:
+            record = _missing('Fontes com valores diferentes; confirmar o âmbito ou resolver o conflito.')
+            record.update(status='conflict', candidates=[{'value': f['value'], 'source': f.get('source')} for f in valid])
+            return record
+        if valid:
+            return _source_record(valid[0]['value'], valid)
+        if any(f.get('status') == 'not_applicable' for f in candidates):
+            evidence = [f for f in candidates if f.get('status') == 'not_applicable']
+            record = _source_record('Não aplicável', evidence)
+            if record['status'] == 'confirmed':
+                record['status'] = 'not_applicable'
+            return record
+        record = _missing()
+        if candidates:
+            record['reason'] = 'A recolha assinalou ausência, erro, inferência ou dados por validar.'
+            record['candidate_statuses'] = sorted({f.get('status', 'unknown') for f in candidates})
+        return record
+
+    def _row_value(self, row, column):
+        value = row.get(column)
+        field_source = row.get('field_sources', {}).get(column)
+        item = dict(row)
+        if field_source:
+            item['source'] = field_source
+        return _source_record(value, item)
+
+    def _first_row_value(self, row, columns):
+        column = next((name for name in columns if row.get(name) not in (None, '', [])), columns[0])
+        return self._row_value(row, column)
+
+    def config(self, keys, host=None):
+        return self.pick(['configuration.' + k for k in keys], host)
+
+    def cpu_summary(self, host, fallback):
+        rows = []
+        for key, locator, label in [('system.cpu.count', 'physical id', 'Sockets'),
+                                    ('system.cpu.cores', 'physical id/core id', 'cores'),
+                                    ('system.cpu.logical', 'processor records', 'CPUs lógicas')]:
+            record = self.pick(key, host)
+            if record['status'] == 'conflict':
+                return record
+            value = record.get('value')
+            if (record['status'] not in ACCEPTED or isinstance(value, bool)
+                    or not isinstance(value, int) or value < 1):
+                continue
+            if not record['sources'] or any(s.get('path') != '/proc/cpuinfo' or s.get('locator') != locator
+                                             for s in record['sources']):
+                continue
+            rows.append((record, label))
+        if not rows:
+            return fallback
+        facts = [fact for record, _ in rows for fact in self.facts_for(record)]
+        text = '; '.join(f"{label}: {record['value']}" for record, label in rows) + ' (recursos visíveis ao SO)'
+        return _source_record(text, facts, derivation='Contagens distintas de sockets, cores e CPUs lógicas observadas em /proc/cpuinfo; não representam o hardware físico do hipervisor.')
+
+    def resolve(self, field, context, row_values=None):
+        key = normalize_field(field)
+        if context.get('cover') and hasattr(self, 'cover_data'):
+            result = self.cover_data.resolve(field, context['cover_index'])
+            if result is not None:
+                return result
+        if key.startswith('software_order.'):
+            from .software_order import SoftwareOrderData
+            return SoftwareOrderData(self).resolve(key)
+        from .document_history import resolve_history
+        if key in HISTORY_FIELDS:
+            return row_values[key] if row_values and key in row_values else resolve_history(self, key)
+        if key in ENGAGEMENT_FIELDS:
+            from .engagement import EngagementData
+            return row_values[key] if row_values and key in row_values else EngagementData(self).resolve(key)
+        if key in INSTALLATION_FIELDS:
+            from .installation import InstallationData
+            return InstallationData(self).resolve(key)
+        answer_key = field + '@row:' + context['row_id'] if context.get('row_id') else field
+        if answer_key in self.manual:
+            answer = self.manual[answer_key]
+            if SECRET_KEY.search(field) or safe_value(answer) != answer:
+                return _missing('Resposta omitida: contém material sensível ou não suportado no valor ou na sua proveniência.')
+            if isinstance(answer, dict):
+                value = answer.get('value')
+                by = answer.get('provided_by', 'operator')
+                at = answer.get('provided_at', self.now)
+                reason = answer.get('reason') or answer.get('note') or 'Resposta explícita do técnico.'
+            else:
+                value, by, at, reason = answer, 'operator', self.now, 'Resposta explícita do técnico.'
+            if value not in (None, ''):
+                if SECRET_KEY.search(field) or safe_value(value) != value:
+                    return _missing('Resposta omitida: contém material sensível ou não suportado.')
+                supplied = self.manual.pop(answer_key)
+                try:
+                    previous = self.resolve(field, context, row_values)
+                finally:
+                    self.manual[answer_key] = supplied
+                source = {'type': 'manual_answer', 'field': field, 'answer_key': answer_key,
+                          'provided_by': by, 'provided_at': at, 'description': reason}
+                if isinstance(answer, dict) and isinstance(answer.get('source'), dict):
+                    source.update(answer['source'])
+                result = {'value': value, 'status': 'provided', 'sources': [source], 'fact_ids': [], 'method': 'manual'}
+                if previous.get('value') not in (None, value) or previous.get('status') == 'conflict':
+                    result['resolution'] = {'type': 'explicit_manual_resolution', 'previous': previous,
+                                            'reason': reason, 'provided_by': by, 'provided_at': at}
+                return result
+        if row_values and key in row_values:
+            return row_values[key]
+        host = context.get('host')
+        if key.startswith('servers[].summary.'):
+            from .general_summary import SummaryData
+            return SummaryData(self).resolve(key.removeprefix('servers[].summary.'),host)
+        if key.startswith('servers[].'):
+            suffix = key[len('servers[].'):]
+            mapping = {
+                'summary.machine_name': ['system.hostname', 'system.fqdn'],
+                'fqdn': ['system.fqdn'], 'role': ['identity.roles', 'system.roles'],
+                'summary.manufacturer_model': ['system.model'], 'summary.operating_system': ['system.os'],
+                'summary.cpu_count': ['system.cpu.count'], 'summary.processor_speed': ['system.cpu.speed'],
+                'summary.memory_ram': ['system.memory.bytes'], 'summary.disk_storage': ['system.storage'],
+                'summary.ip_addresses': ['system.network'], 'summary.network_domain': ['system.domain'],
+                'summary.sas_root_directory': ['sas.root', 'sas.root_directory'],
+                'paths.installation_root': ['sas.home'], 'paths.product_root': ['sas.foundation_root'],
+                'paths.configuration_root': ['sas.config_root'],
+                'summary.sas_configuration_file': ['sas.config_file'], 'summary.sas_executable': ['sas.executable'],
+                'summary.sas_hotfix_directory': ['sas.hotfix_directory'], 'summary.sas_release': ['sas.release'],
+                'summary.sas_operating_system': ['sas.platform'], 'summary.sas_order_numbers': ['sas.order_number'],
+                'installation.media_location': ['sas.depot'], 'installation.plan_file': ['sas.plan_file'],
+                'installation.sid_file': ['sas.sid_file'],
+            }
+            if suffix in mapping:
+                rec = self.pick(mapping[suffix], host)
+                if suffix == 'summary.machine_name' and rec['status'] == 'conflict':
+                    rec = self.pick('system.hostname', host)
+                if suffix == 'summary.memory_ram' and isinstance(rec.get('value'), (int, float)):
+                    rec = dict(rec, value=f"{rec['value'] / (1024**3):.2f} GiB", derivation='bytes / 1024^3', method='derived')
+                if suffix == 'summary.cpu_count':
+                    rec = self.cpu_summary(host, rec)
+                if suffix == 'summary.processor_speed' and rec.get('value') is not None:
+                    sources = rec.get('sources', [])
+                    if sources and all(s.get('path') == '/proc/cpuinfo' and s.get('locator') == 'cpu MHz' for s in sources):
+                        rec = _derived(rec, str(rec['value'])+' MHz (amostra observada)',
+                                       'A unidade MHz vem do campo cpu MHz de /proc/cpuinfo; não é uma frequência fixa/nominal.')
+                formatter = {'summary.disk_storage': _storage_text, 'summary.ip_addresses': _network_text}.get(suffix)
+                if formatter and isinstance(rec.get('value'), (list, dict)):
+                    rendered = formatter(rec['value'])
+                    if rendered is not None:
+                        rec = _derived(rec, rendered, 'Apresentação das observações estruturadas: bytes / 1024^3 para armazenamento; endereço e prefixo explícitos para rede. Sem inferir configuração SAS.')
+                    else:
+                        rec = dict(_missing('Observação estruturada sem todos os campos necessários à apresentação.'), candidates=[rec])
+                    return rec
+                if rec['status'] != 'not_found':
+                    return rec
+            confmap = {
+                'paths.installation_root': ['SAS_HOME'],
+                'installation.media_location': ['SAS_SOFTWARE_DEPOT', 'SOFTWARE_DEPOT'],
+                'installation.plan_file': ['CUSTOMIZED_PLAN_PATH'], 'installation.sid_file': ['SAS_INSTALLATION_DATA'],
+                'summary.sas_executable': ['sas.exe', 'sas.executable'],
+                'summary.sas_configuration_file': ['config.lev.appservercontext.config.file'],
+            }
+            if suffix in confmap:
+                return self.config(confmap[suffix], host)
+            if suffix == 'fqdn':
+                return self.config(['os.localhost.fqdn'], host)
+            if suffix == 'role':
+                return self.pick('identity.roles', host)
+            return _missing()
+        if key.startswith('licenses[].'):
+            from .licensing import LicenseData
+            return LicenseData(self).resolve(key[len('licenses[].'):], context.get('license') or {})
+        if key == 'deployment.environment':
+            return self.pick('identity.environment')
+        if key in {'document.version', 'document.date', 'document.project_name'}:
+            if key == 'document.version':
+                return _generated('1.0', 'Versão desta geração experimental, não da instalação.')
+            if key == 'document.date':
+                return _generated(self.now[:10], 'Data UTC de geração do documento, não da intervenção.')
+            client = self.resolve('customer.name', {})
+            return dict(client, value=_printable(client['value']) + ' — SAS 9.4', method='derived',
+                        derivation='Identificação do projeto a partir do cliente fornecido.') if client['value'] else _missing()
+        if key == 'deployment.topology':
+            facts = [f for f in self.facts if f.get('key') in {'system.hostname', 'system.fqdn'} and _host(f)]
+            if self.hosts and facts:
+                return _source_record(f'{len(self.hosts)} servidores', facts,
+                                      derivation='Contagem de hosts explícitos consolidados; não é certificação da arquitetura física.')
+        if key == 'deployment.operating_systems':
+            facts = [f for f in self.facts if f.get('key') in {'system.os', 'sas.platform'} and f.get('status') in ACCEPTED]
+            if facts:
+                return _source_record(sorted({_printable(f['value']) for f in facts}), facts, derivation='União das plataformas explicitamente declaradas nas fontes.')
+        licenses = self.rows('licenses')
+        lic_columns = {'support.sites[].number': 'site_number', 'support.sites[].platform': 'platform'}
+        if key in lic_columns:
+            values = list(dict.fromkeys(r.get(lic_columns[key]) for r in licenses if r.get(lic_columns[key])))
+            if values:
+                return _source_record(values, licenses, derivation='Valores dos ficheiros de licença entregues; não comprovam aplicação nas máquinas.')
+        if key in {'visual_analytics.services_version', 'visual_analytics.data_builder_version'}:
+            expected = 'SAS Visual Analytics Services' if key.endswith('services_version') else 'SAS Visual Data Builder'
+            rows = [r for r in self.rows('products') if r.get('name') == expected]
+            versions = sorted({r.get('display_version') or r.get('version') for r in rows if r.get('display_version') or r.get('version')})
+            if len(versions) == 1:
+                return _source_record(versions[0], rows, derivation='Versão coincidente do produto nos inventários fornecidos; origem por máquina permanece no inventário.')
+        if key == 'cover.products[].name':
+            from .cover import CoverData
+            model = CoverData(self)
+            records = model.products
+            return dict(records[0], value=[r['value'] for r in records],
+                        sources=[s for r in records for s in r.get('sources', [])],
+                        fact_ids=[i for r in records for i in r.get('fact_ids', [])])
+        if key == 'licensing.summary':
+            from .licensing import LicenseData
+            return LicenseData(self).summary()
+        direct = self.pick(key)
+        if direct['status'] != 'not_found':
+            return direct
+        global_config = {
+            'visual_analytics.monitor_host': ['lasr.monitor.host'],
+            'visual_analytics.root_host': ['lasr.host', 'lasr.server.host', 'vabackend.lasr.host'],
+            'visual_analytics.data_server_type': ['bihpgrdc.lasrserver.dataserver.type'],
+            'visual_analytics.path': ['bihpgrdc.lasrserver.path'],
+            'backup.common_vault_location': ['svrbakupevm.shared.vault.dir'],
+            'backup.retention_days': ['svrbakupevm.retention.days'],
+        }
+        if key in global_config:
+            rec = self.config(global_config[key])
+            if rec.get('value') is not None and key == 'visual_analytics.data_server_type':
+                rec = dict(rec, value=str(rec['value'])+' (data provider selecionado no responsefile)',
+                           derivation='Opção de data provider; não demonstra ausência de LASR/workers.', method='derived')
+            if rec.get('value') is not None and key == 'visual_analytics.path':
+                rec = dict(rec, value='Sigfiles: '+str(rec['value']),
+                           derivation='Caminho explícito de signature files; não é um diretório de executáveis inferido.', method='derived')
+            return rec
+        return _missing()
+
+    def facts_for(self, record):
+        return [f for f in self.facts if f.get('id') in record.get('fact_ids', [])]
+
+    def row_items(self, rule, context):
+        number, kind, host = rule['table'], rule['kind'], context.get('host')
+        prefix = 'servers[].'
+        if number in {9, 10}:
+            from .licensing import LicenseData
+            return [{'licenses[].products[].name': p} for p in LicenseData(self).products(context.get('license') or {})]
+        if number == 4:
+            from .document_history import distribution_rows
+            return distribution_rows(self)
+        if number in {7, 8}:
+            from .engagement import EngagementData
+            return EngagementData(self).contacts('customer_contacts' if number == 7 else 'sas_contacts')
+        if number in {3, 59}:
+            return []
+        if number == 55:
+            return [{'libraries[].name': self._row_value(r, 'name'), 'libraries[].engine': self._row_value(r, 'engine'),
+                     'libraries[].location_or_connection': self._row_value(r, 'path')} for r in self.rows('libraries')]
+        if number == 56:
+            result = [{'identities[].sas_usage': self._row_value(r, 'usage'), 'identities[].user_id': self._row_value(r, 'user_id')}
+                      for r in self.rows('identities')]
+            usages = {'oma.person.installer.login.userid': 'Conta de instalação declarada',
+                      'oma.person.demo.login.userid': 'Conta de demonstração declarada',
+                      'oma.person.gensrvusr.login.userid': 'Conta geral de servidores declarada'}
+            seen = set()
+            for r in self.rows('configuration'):
+                if not str(r.get('key', '')).endswith('.userid') or (r['key'], r.get('value'), _host(r)) in seen:
+                    continue
+                seen.add((r['key'], r.get('value'), _host(r)))
+                usage = _source_record(usages[r['key']], r, derivation='Função explicitamente codificada pela propriedade SAS.') if r['key'] in usages else _missing('Finalidade/componente da conta necessita de associação explícita.')
+                result.append({'identities[].sas_usage': usage, 'identities[].user_id': self._row_value(r, 'value')})
+            return result
+        if number == 57:
+            result = [{'groups[].name': self._row_value(r, 'name'), 'groups[].purpose': self._row_value(r, 'purpose')}
+                      for r in self.rows('groups')]
+            for r in self.rows('configuration'):
+                if str(r.get('key', '')).endswith('.group.display.name'):
+                    description = self.config([r['key'].replace('.group.display.name', '.group.description')], _host(r))
+                    result.append({'groups[].name': self._row_value(r, 'value'), 'groups[].purpose': description})
+            return result
+        if number == 60:
+            seen, result = set(), []
+            for r in self.rows('endpoints'):
+                if not r.get('syntactically_valid', True) or not r.get('url') or r['url'] in seen:
+                    continue
+                seen.add(r['url'])
+                result.append({'product_urls[].product': self._row_value(r, 'product'), 'product_urls[].url': self._row_value(r, 'url')})
+            return result
+        if not host:
+            return []
+        if kind == 'installation_folders':
+            return [{prefix+'installation_folders.item.product_bundle': self._row_value(r, 'name'),
+                     prefix+'installation_folders.item.installation_folder': self._row_value(r, 'installation_path')}
+                    for r in sorted(self.rows('products', host),
+                                    key=lambda r: ((r.get('name') or '').casefold(),
+                                                   (r.get('installation_path') or '').casefold()))]
+        if kind == 'hotfixes':
+            from .hotfixes import HotfixData
+            return [{prefix+'hotfixes.item.'+key: value for key, value in row.items()}
+                    for row in HotfixData(self).rows(host)]
+        if kind.startswith('configuration_groups') or kind == 'logs':
+            result, seen = [], set()
+            for r in self.rows('configuration', host):
+                name, value = str(r.get('key', '')), r.get('value')
+                family = 'logs' if kind == 'logs' else 'configuration_files'
+                if _configuration_path_kind(name, value) != family:
+                    continue
+                signature = (r.get('product'), value)
+                if signature in seen:
+                    continue
+                seen.add(signature)
+                column = 'location' if kind == 'logs' else 'path'
+                result.append({prefix+family+'.item.product': self._row_value(r, 'product'),
+                               prefix+family+'.item.'+column: self._row_value(r, 'value')})
+            return result
+        if kind == 'ports':
+            result = []
+            for r in self.rows('ports', host):
+                target = r.get('target_host')
+                if target and not self.same_host(target, host):
+                    continue
+                result.append({prefix+'ports.item.product': self._row_value(r, 'product'),
+                               prefix+'ports.item.port_number': self._row_value(r, 'port')})
+            return result
+        if kind == 'services':
+            columns = {'service_type': 'name', 'script_location': 'script_location', 'operands': 'operands',
+                       'run_as': 'run_as', 'depends_on': 'depends_on'}
+            return [{prefix+'services.item.'+k: self._row_value(r, v) for k, v in columns.items()} for r in self.rows('services', host)]
+        return []
+
+
+def _clean_clone(node, suffix, bookmark_map):
+    for e in node.iter():
+        for attr in list(e.attrib):
+            if etree.QName(attr).localname in {'paraId', 'textId'}:
+                del e.attrib[attr]
+        if e.tag == f'{{{W}}}bookmarkStart':
+            old = e.get(f'{{{W}}}name')
+            if old:
+                new = (old[:25] + '_' + suffix)[:40]
+                e.set(f'{{{W}}}name', new)
+                bookmark_map[new] = old
+
+
+def _xml(root):
+    return etree.tostring(root, xml_declaration=True, encoding='UTF-8', standalone=True)
+
+
+def _format_audit(before, after):
+    """Compare every emitted formatting property against real prototypes."""
+    kinds = {'tblPr', 'tblGrid', 'trPr', 'tcPr', 'pPr', 'rPr'}
+
+    def signature(element, strip_color=False):
+        architecture_heading = (etree.QName(element).localname == 'pPr'
+                                and element.getparent() is not None
+                                and text_of(element.getparent()) == 'Deployed Physical Architecture')
+        element = deepcopy(element)
+        for e in list(element.iter()):
+            if e is element:
+                continue
+            local = etree.QName(e).localname
+            if (local == 'highlight' or (strip_color and local == 'color')
+                    or (architecture_heading and local == 'pageBreakBefore'
+                        and e.get(f'{{{W}}}val', 'true') in {'true', '1', 'on'})):
+                e.getparent().remove(e)
+        return etree.tostring(element, method='c14n', exclusive=True)
+
+    exact, missing_styles = defaultdict(set), set()
+    for root in before:
+        for e in root.iter():
+            kind = etree.QName(e).localname
+            if kind in kinds:
+                exact[kind].add(signature(e))
+                if kind == 'rPr':
+                    missing_styles.add(signature(e, True))
+    empty = etree.Element(f'{{{W}}}rPr', nsmap={'w': W})
+    missing_styles.add(signature(empty, True))
+    # The owner explicitly approved wider Change Text in Custom Configuration.
+    # Admit only its adjusted grid/cell widths, scoped to that five-column table.
+    from .remaining_sections import custom_column_widths, service_column_widths
+    custom_headers=['Type','File Directory','Filename','Change Text','Reason for Change']
+    def custom_table(table):
+        if table is None:return False
+        rows=table.findall('w:tr',NS)
+        return bool(rows) and [text_of(c) for c in rows[0].findall('w:tc',NS)]==custom_headers
+    custom_styles=defaultdict(set)
+    for root in before:
+        for table in root.iter(f'{{{W}}}tbl'):
+            if not custom_table(table):continue
+            prototype=deepcopy(table);custom_column_widths(prototype)
+            for element in prototype.iter():
+                kind=etree.QName(element).localname
+                if kind in {'tblGrid','tcPr'}:custom_styles[kind].add(signature(element))
+    service_headers=['Service Type','Script Location','Operands','Run As','Depends On']
+    def service_table(table):
+        if table is None:return False
+        rows=table.findall('w:tr',NS)
+        return bool(rows) and [text_of(c) for c in rows[0].findall('w:tc',NS)]==service_headers
+    service_styles=defaultdict(set)
+    for root in before:
+        for table in root.iter(f'{{{W}}}tbl'):
+            if not service_table(table):continue
+            prototype=deepcopy(table);service_column_widths(prototype)
+            for element in prototype.iter():
+                kind=etree.QName(element).localname
+                if kind in {'tblGrid','tcPr'}:service_styles[kind].add(signature(element))
+    counts = Counter()
+    for root in after:
+        for e in root.iter():
+            kind = etree.QName(e).localname
+            if kind not in kinds:
+                continue
+            marked = kind == 'rPr' and e.find('w:highlight[@w:val="yellow"]', NS) is not None
+            valid = signature(e, True) in missing_styles if marked else signature(e) in exact[kind]
+            if not valid and kind in custom_styles:
+                table=next(e.iterancestors(f'{{{W}}}tbl'),None)
+                valid=custom_table(table) and signature(e) in custom_styles[kind]
+            if not valid and kind in service_styles:
+                table=next(e.iterancestors(f'{{{W}}}tbl'),None)
+                valid=service_table(table) and signature(e) in service_styles[kind]
+            if not valid:
+                raise ValueError('Word formatting differs from its source prototypes: '+kind)
+            counts[kind] += 1
+    return {'status': 'passed', 'checked_property_counts': dict(counts),
+            'allowed_changes': ['Missing-only yellow highlighting and black text; dynamic row/block repetition.',
+                                'User-approved Custom Configuration widths: 12/20/15/40/13 percent; same total table width.',
+                                'User-approved Service Created widths: 22/35/13/8/22 percent; same total table width.',
+                                'Page break before the Deployed Physical Architecture heading keeps its floating image inside the page.']}
+
+
+def generate_report(bundle, output_docx, *, manual_answers=None, template_path=None, logo=None):
+    """Write an exclusive new DOCX and return traceability/coverage/validation."""
+    output = Path(output_docx)
+    if output.exists():
+        raise FileExistsError(output)
+    template = Path(template_path or DEFAULT_TEMPLATE)
+    contract = load_contract()
+    if hashlib.sha256(template.read_bytes()).hexdigest() != contract['neutral_template_sha256']:
+        raise ValueError('The Word resource does not match the supported SAS 9.4 template contract.')
+    resolver = Resolver(bundle, manual_answers)
+    with ZipFile(template) as z:
+        parts = {n: z.read(n) for n in z.namelist()}
+    original_parts = dict(parts)
+    tree = etree.fromstring(parts['word/document.xml'])
+    body = tree.find('w:body', NS)
+    original_nodes = list(body)
+    from .cover import prepare_cover, COVER_END
+    cover_model = prepare_cover(original_nodes, resolver, logo=logo)
+    metadata = {node: row for node, row in zip(original_nodes, contract['body_map'])}
+    by_origin = {row['original_index']: node for node, row in metadata.items() if row['original_index'] is not None}
+    table_rules = {r['table']: r for r in contract['table_rules']}
+    original_tables = body.findall('w:tbl', NS)
+    from .document_history import prepare_document_name
+    prepare_document_name(original_tables[1])
+    # Union the real original summary labels into the complete reusable family.
+    base_summary = original_tables[10]
+    existing = {normalize_field(k) for k in TAG.findall(text_of(base_summary))}
+    for table in [original_tables[i] for i in [20, 27, 41]]:
+        for row in table.findall('w:tr', NS):
+            fields = TAG.findall(text_of(row))
+            if not fields or all(normalize_field(k) in existing for k in fields):
+                continue
+            clone = deepcopy(row)
+            for p in clone.findall('.//w:p', NS):
+                text = text_of(p)
+                for m in reversed(list(TAG.finditer(text))):
+                    key = re.sub(r'^server_\d+', 'server_01', m.group(1))
+                    replace_range(p, m.start(), m.end(), '{{'+key+'}}')
+            base_summary.append(clone)
+            existing.update(normalize_field(k) for k in fields)
+    hosts = resolver.hosts or [{'hostname': 'unidentified', 'fqdn': None}]
+    from .licensing import LicenseData
+    licenses = LicenseData(resolver).groups or [{}]
+    output_nodes, contexts, origin_rules, bookmarks = [], {}, {}, {}
+    emitted, expansions, instances, emitted_paragraphs = [], [], [], []
+    from .remaining_data import RemainingData
+    from .remaining_sections import catalog as remaining_catalog, render as render_remaining
+    remaining_model=RemainingData(resolver)
+    remaining_specs=remaining_catalog()['sections']
+    remaining_origins={i:key for key,spec in remaining_specs.items() for i in spec['original_indices']}
+    remaining_mappings=[]
+    remaining_nodes=set()
+    paragraph_baselines = {}
+    prototypes = {
+        'installation': [node for node in original_nodes if 179 <= (metadata[node].get('original_index') or -1) < 215],
+        'server': [node for node in original_nodes if 333 <= (metadata[node].get('original_index') or -1) < 379],
+        'license': [node for node in original_nodes if metadata[node].get('original_index') in {165, 166}],
+    }
+    # Keep this original table-based server block intact. The no-registry
+    # example at origins 387–391 is a separate block, not additional prose.
+
+    def append_remaining(key,context):
+        nodes,mapping=render_remaining(key,remaining_model,context.get('host'))
+        remaining_mappings.append(mapping)
+        for node,origin in zip(nodes,remaining_specs[key]['original_indices']):
+            output_nodes.append(node);contexts[node]=context
+            origin_rules[node]={'original_index':origin,'table':None}
+            remaining_nodes.add(node)
+        for record in mapping['cells']:
+            emitted.append({**record,'source_field':record['field'],'normalized_field':normalize_field(record['field']),
+                            'section':key,'location':'remaining:'+record.get('answer_key',record['field']),
+                            'host':context.get('host'),'required':True,'rendered':record.get('value') or 'To be confirmed'})
+
+    def instantiate(kind, contexts_to_use):
+        for index, context in enumerate(contexts_to_use):
+            suffix = ('s' if kind != 'license' else 'l') + str(index + 1) + ('i' if kind == 'installation' else '')
+            if kind == 'installation':
+                from .installation_distribution import DistributionData, render_host
+                heading = deepcopy(prototypes[kind][0])
+                _clean_clone(heading, suffix, bookmarks)
+                for clone, original_index, entries in render_host(DistributionData(resolver), context['host'], heading):
+                    contexts[clone] = context
+                    origin_rules[clone] = metadata[by_origin[original_index]]
+                    output_nodes.append(clone)
+                    for key, value, record in entries:
+                        local_field = 'installed_products.item.name' if key == 'product' else 'installation.' + key
+                        field = 'servers[' + context['host'] + '].' + local_field
+                        entry = {'field': field, 'source_field': 'server_01.' + local_field,
+                                 'normalized_field': 'servers[].' + local_field, 'section': '3.5 Software Installation Distribution and Details',
+                                 'location': 'body-origin-' + str(original_index), 'host': context['host'],
+                                 'rendered': value, 'required': True, **record}
+                        emitted.append(entry)
+                        emitted_paragraphs.append((entry, clone))
+                instances.append({'kind':kind, 'context':context['host'], 'prototype':kind})
+                continue
+            for proto in prototypes[kind]:
+                origin=metadata[proto].get('original_index')
+                if kind=='server' and origin in remaining_origins:
+                    key=remaining_origins[origin]
+                    if origin==remaining_specs[key]['original_indices'][0]:append_remaining(key,context)
+                    continue
+                if kind == 'server' and metadata[proto].get('original_index') in {358,359,360}:
+                    if metadata[proto].get('original_index') == 358:
+                        from .log_locations import LogData, render as render_logs
+                        log_nodes, log_origins, log_rows = render_logs(LogData(resolver), context['host'])
+                        for log_node, log_origin in zip(log_nodes, log_origins):
+                            output_nodes.append(log_node)
+                            contexts[log_node] = context
+                            origin_rules[log_node] = metadata[by_origin[log_origin]]
+                        for number, row in enumerate(log_rows):
+                            field = 'servers[' + context['host'] + '].logs.item.path'
+                            record = row['path']
+                            emitted.append({'field': field, 'source_field': 'server_01.logs.item.path',
+                                            'normalized_field': normalize_field(field), 'section': '4 Location of SAS log files',
+                                            'location': 'log-locations:' + str(number), 'host': context['host'],
+                                            'required': True, 'rendered': record.get('value') or 'To be confirmed', **record})
+                    continue
+                if kind == 'server' and metadata[proto].get('original_index') in {354,355,356}:
+                    if metadata[proto].get('original_index') == 354:
+                        from .product_repositories import RepositoryData, render as render_repositories
+                        repo_nodes, repo_origins, repo_rows = render_repositories(RepositoryData(resolver), context['host'])
+                        for repo_node, repo_origin in zip(repo_nodes, repo_origins):
+                            output_nodes.append(repo_node)
+                            contexts[repo_node] = context
+                            origin_rules[repo_node] = metadata[by_origin[repo_origin]]
+                        for number, row in enumerate(repo_rows):
+                            field = 'servers[' + context['host'] + '].repositories.item.path'
+                            record = row['path']
+                            emitted.append({'field':field, 'source_field':'server_01.repositories.item.path',
+                                            'normalized_field':normalize_field(field), 'section':'4 SAS Product Repositories',
+                                            'location':'product-repositories:'+str(number), 'host':context['host'],
+                                            'required':True, 'rendered':record.get('value') or 'To be confirmed', **record})
+                    continue
+                if kind == 'server' and metadata[proto].get('original_index') in {350,351,352}:
+                    if metadata[proto].get('original_index') == 350:
+                        from .key_configuration import ConfigurationData, render
+                        configured_nodes, configured_origins, configured_rows = render(ConfigurationData(resolver), context['host'])
+                        for configured_node, configured_origin in zip(configured_nodes, configured_origins):
+                            output_nodes.append(configured_node)
+                            contexts[configured_node] = context
+                            origin_rules[configured_node] = metadata[by_origin[configured_origin]]
+                        for row in configured_rows:
+                            field = 'servers[' + context['host'] + '].configuration_files.item.path'
+                            row_id = hashlib.sha256((context['host']+row['group']+str(row['row'])).encode()).hexdigest()[:20]
+                            record = row['path']
+                            entry = {'field':field, 'source_field':'server_01.configuration_groups.group_01.files.item.path',
+                                     'normalized_field':normalize_field(field), 'section':'4 Key Configuration Files',
+                                     'location':'key-configuration:'+row['group']+':'+str(row['row']),
+                                     'answer_key':field+'@row:'+row_id,'host':context['host'],'required':True,
+                                     'rendered':record.get('value') or 'To be confirmed', **record}
+                            emitted.append(entry)
+                    continue
+                clone = deepcopy(proto)
+                if kind=='server' and origin==373:
+                    text=text_of(clone)
+                    replace_range(clone,0,len(text),'Service Created '+text[text.index('('):])
+                _clean_clone(clone, suffix, bookmarks)
+                contexts[clone] = context
+                origin_rules[clone] = metadata[proto]
+                output_nodes.append(clone)
+            instances.append({'kind': kind, 'context': context.get('host', context.get('license_index')), 'prototype': kind})
+
+    host_contexts = [{'host': h.get('hostname') or h.get('fqdn') or 'unidentified', 'host_info': h} for h in hosts]
+    for node in original_nodes:
+        origin = metadata[node].get('original_index')
+        if origin in remaining_origins and origin>=530:
+            key=remaining_origins[origin]
+            if origin==remaining_specs[key]['original_indices'][0]:append_remaining(key,{})
+            continue
+        if origin == 165:
+            instantiate('license', [{'license': row, 'license_index': i + 1} for i, row in enumerate(licenses)])
+        if origin is not None and 165 <= origin < 169:
+            continue
+        if origin == 179:
+            instantiate('installation', host_contexts)
+        if origin is not None and 179 <= origin < 330:
+            continue
+        if origin == 333:
+            instantiate('server', host_contexts)
+        if origin is not None and 333 <= origin < 529:
+            continue
+        output_nodes.append(node)
+        contexts[node] = {'cover': True, 'cover_index': origin} if origin is not None and origin < COVER_END else {}
+        origin_rules[node] = metadata[node]
+    for node in list(body):
+        body.remove(node)
+    for node in output_nodes:
+        body.append(node)
+
+    def actual_field(field, context):
+        if field.startswith('server_'):
+            return re.sub(r'^server_\d+', 'servers['+context.get('host', 'unidentified')+']', field)
+        if field.startswith('license_site_'):
+            return re.sub(r'^license_site_\d+', 'licenses['+str(context.get('license_index', 1))+']', field)
+        return field
+
+    def fill(node, context, location, row_values=None):
+        for p in node.iter(f'{{{W}}}p'):
+            style = p.find('w:pPr/w:pStyle', NS)
+            if style is not None and style.get(f'{{{W}}}val', '').startswith('TOC'):
+                continue
+            text = text_of(p)
+            paragraph_baselines.setdefault(p, text)
+            for m in reversed(list(TAG.finditer(text))):
+                field = actual_field(m.group(1), context)
+                rec = resolver.resolve(field, context, row_values)
+                if context.get('cover'):
+                    from .cover import cover_printable
+                    value = cover_printable(rec.get('value'))
+                elif normalize_field(field).startswith(('software_order.', 'licenses[].')) or normalize_field(field) in HISTORY_FIELDS or normalize_field(field) in ENGAGEMENT_FIELDS or normalize_field(field) in INSTALLATION_FIELDS or field in {'engagement.knowledge_transfer', 'licensing.summary'}:
+                    value = str(rec['value']) if rec['value'] is not None else 'To be confirmed'
+                elif normalize_field(field).startswith(('servers[].summary.', 'servers[].hotfixes.', 'servers[].installation_folders.')):
+                    value = str(rec['value']) if rec['value'] is not None else 'To be confirmed'
+                else:
+                    value = _printable(rec.get('value'))
+                # Input values cannot inject a template expression into the result.
+                value = value.replace('{{', '{ {').replace('}}', '} }')
+                replace_range(p, m.start(), m.end(), value)
+                if normalize_field(field) in INSTALLATION_FIELDS:
+                    from .installation import fill_standard_paragraph
+                    fill_standard_paragraph(p, normalize_field(field), rec)
+                entry = {'field': field, 'source_field': m.group(1), 'normalized_field': normalize_field(field),
+                                'section': section_for(field), 'location': location,
+                                'answer_key': field+'@row:'+context['row_id'] if context.get('row_id') else field,
+                                'row_context': context.get('row_context'),
+                                'host': context.get('host'), 'rendered': value, 'required': requirement(field)['required'], **rec}
+                emitted.append(entry)
+                emitted_paragraphs.append((entry, p))
+                if normalize_field(field).startswith(('software_order.', 'licenses[].', 'servers[].summary.', 'servers[].hotfixes.', 'servers[].installation_folders.')) or normalize_field(field) in HISTORY_FIELDS or normalize_field(field) in ENGAGEMENT_FIELDS or normalize_field(field) in INSTALLATION_FIELDS or field in {'engagement.knowledge_transfer', 'licensing.summary'}:
+                    highlight_phrases(p, 'To be confirmed')
+                if rec.get('highlight'):
+                    highlight_phrases(p, value)
+            text = text_of(p)
+            for m in reversed(list(re.finditer(r'SERVER_0[1-4]', text))):
+                field = 'servers['+context.get('host', 'unidentified')+'].summary.machine_name'
+                rec = resolver.resolve(field, context)
+                value = _printable(rec.get('value'))
+                replace_range(p, m.start(), m.end(), value)
+                entry = {'field': field, 'source_field': 'server_01.summary.machine_name',
+                                'normalized_field': normalize_field(field), 'section': section_for(field),
+                                'location': location+':server-heading', 'host': context.get('host'),
+                                'rendered': value, 'required': True, **rec}
+                emitted.append(entry)
+                emitted_paragraphs.append((entry, p))
+
+    for node in output_nodes:
+        if node in remaining_nodes:continue
+        context, origin_rule = contexts[node], origin_rules[node]
+        if node.tag == f'{{{W}}}tbl':
+            rule = table_rules[origin_rule['table']]
+            if rule['repeatable']:
+                candidates = [r for r in node.findall('w:tr', NS) if any('.item.' in key or '[].' in key for key in TAG.findall(text_of(r)))]
+                if candidates:
+                    proto = candidates[0]
+                    items = resolver.row_items(rule, context)
+                    if items:
+                        start = node.index(proto)
+                        pristine_row = deepcopy(proto)
+                        for i, values in enumerate(items):
+                            row = proto if i == 0 else deepcopy(pristine_row)
+                            if i:
+                                # Data rows carry no TOC bookmarks; ensure no duplicate IDs.
+                                for mark in list(row.xpath('.//w:bookmarkStart | .//w:bookmarkEnd', namespaces=NS)):
+                                    mark.getparent().remove(mark)
+                                node.insert(start + i, row)
+                            known = {k: v['value'] for k, v in values.items() if v.get('value') is not None}
+                            row_sources = [s for v in values.values() for s in v.get('sources', [])]
+                            coordinates = sorted({(s.get('relative_path') or s.get('path') or '',
+                                                   s.get('locator') or '', _printable(s.get('command') or '')) for s in row_sources})
+                            identity = {'template_family': rule['kind'], 'template_table': rule['table'],
+                                        'host': context.get('host'), 'license_site': context.get('license', {}).get('site_number'),
+                                        'known_values': known, 'source_coordinates': coordinates}
+                            row_id = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
+                            row_context = {**identity, 'sources': row_sources}
+                            row_scope = dict(context, row_id=row_id, row_context=row_context)
+                            fill(row, row_scope, f'template-table-{rule["table"]}:row-{i+1}', values)
+                        expansions.append({'template_table': rule['table'], 'host': context.get('host'), 'rows': len(items)})
+            fill(node, context, f'template-table-{rule["table"]}')
+        else:
+            if origin_rule.get('original_index') == 341:
+                from .product_folders import restore_intro
+                restore_intro(node)
+            if origin_rule.get('original_index') in {345, 346}:
+                from .hotfixes import restore_paragraph
+                restore_paragraph(node, origin_rule['original_index'])
+            if origin_rule.get('original_index') in {334,335,336,337}:
+                from .general_summary import SummaryData, fill_paragraph
+                fill_paragraph(node,origin_rule['original_index'],SummaryData(resolver),context.get('host'))
+            fill(node, context, f'body-origin-{origin_rule.get("original_index")}')
+            if context.get('cover'):
+                from .cover import restore_cover_typography
+                restore_cover_typography(node, context['cover_index'])
+                highlight_phrases(node, 'To be confirmed')
+    # Header fields and independent images use the same evidence policy.
+    roots = {'word/document.xml': tree}
+    for name in parts:
+        if re.fullmatch(r'word/(?:header|footer)\d+\.xml', name):
+            roots[name] = etree.fromstring(parts[name])
+            fill(roots[name], {}, name)
+    from .architecture import ArchitectureData, apply_architecture
+    architecture_mapping = ArchitectureData(resolver).mapping()
+    for key, rid in [('customer.logo', 'rId11'), ('deployment.architecture_diagram', 'rId13')]:
+        # Image replacement requires an independently supplied approved binary;
+        # manual textual answers cannot substitute an image.
+        rec = cover_model.resolve('customer.logo', None) if key == 'customer.logo' else {
+            'value': 'Evidence-backed architecture; partial', 'status': 'partial', 'method': 'derived',
+            'reason': architecture_mapping['limits'],
+            'sources': [s for f in architecture_mapping['fields'] for s in f['record'].get('sources', [])],
+            'fact_ids': list(dict.fromkeys(i for f in architecture_mapping['fields'] for i in f['record'].get('fact_ids', [])))}
+        image_missing = rec.get('value') or ('To be confirmed' if key == 'customer.logo' else MISSING)
+        for prop in tree.findall('.//wp:docPr', NS):
+            if key == prop.get('name'):
+                prop.set('descr', image_missing+' — '+rec.get('reason', 'Official website image; provenance retained.'))
+        for prop in tree.iter():
+            if prop.get('name') == key and prop.get('descr'):
+                prop.set('descr', image_missing+' — '+rec.get('reason', 'Official website image; provenance retained.'))
+        emitted.append({'field': key, 'source_field': key, 'normalized_field': key, 'section': section_for(key),
+                        'location': 'drawing:'+rid, 'required': True, 'rendered': image_missing, **rec})
+    from .cover import translate_missing_logo
+    translate_missing_logo(parts, tree, logo)
+    # Rebuild TOC cached entries from surviving/cloned bookmark headings.
+    toc_prototypes, toc_nodes = {}, []
+    for node in original_nodes:
+        if node.tag != f'{{{W}}}p':
+            continue
+        style = node.find('w:pPr/w:pStyle', NS)
+        if style is not None and style.get(f'{{{W}}}val', '').startswith('TOC'):
+            toc_nodes.append(node)
+            for link in node.findall('w:hyperlink', NS):
+                if link.get(f'{{{W}}}anchor'):
+                    toc_prototypes[link.get(f'{{{W}}}anchor')] = deepcopy(node)
+    if toc_nodes:
+        position = body.index(toc_nodes[0])
+        for node in toc_nodes:
+            if node.getparent() is body:
+                body.remove(node)
+        entries = []
+        for mark in tree.findall('.//w:bookmarkStart', NS):
+            target = mark.get(f'{{{W}}}name')
+            original = bookmarks.get(target, target)
+            if original not in toc_prototypes:
+                continue
+            heading = next((p for p in mark.iterancestors() if p.tag == f'{{{W}}}p'), None)
+            if heading is None:
+                continue
+            clone = deepcopy(toc_prototypes[original])
+            for link in clone.findall('w:hyperlink', NS):
+                link.set(f'{{{W}}}anchor', target)
+                texts = []
+                for e in link.iter():
+                    if e.tag == f'{{{W}}}fldChar':
+                        break
+                    if e.tag == f'{{{W}}}t':
+                        texts.append(e)
+                if texts:
+                    texts[0].text = text_of(heading).strip()
+                    for t in texts[1:]:
+                        t.text = ''
+                for instruction in link.findall('.//w:instrText', NS):
+                    if instruction.text:
+                        instruction.text = instruction.text.replace(original, target)
+            for mark2 in list(clone.xpath('.//w:bookmarkStart | .//w:bookmarkEnd', namespaces=NS)):
+                mark2.getparent().remove(mark2)
+            entries.append(clone)
+        for offset, node in enumerate(entries):
+            body.insert(position+offset, node)
+    # Assign unique paired bookmark IDs in document order after cloning.
+    open_ids, next_id = defaultdict(list), 0
+    for e in tree.iter():
+        if e.tag == f'{{{W}}}bookmarkStart':
+            old = e.get(f'{{{W}}}id')
+            open_ids[old].append(str(next_id))
+            e.set(f'{{{W}}}id', str(next_id)); next_id += 1
+        elif e.tag == f'{{{W}}}bookmarkEnd':
+            old = e.get(f'{{{W}}}id')
+            if open_ids[old]:
+                e.set(f'{{{W}}}id', open_ids[old].pop())
+            else:
+                e.getparent().remove(e)
+    # A boundary bookmark may have ended in a removed example block; remove its
+    # unmatched start instead of inventing a cross-section navigation target.
+    end_ids = {e.get(f'{{{W}}}id') for e in tree.findall('.//w:bookmarkEnd', NS)}
+    for e in list(tree.findall('.//w:bookmarkStart', NS)):
+        if e.get(f'{{{W}}}id') not in end_ids:
+            e.getparent().remove(e)
+    for name, root in roots.items():
+        highlight_phrases(root, MISSING)
+        parts[name] = _xml(root)
+    for entry, paragraph in emitted_paragraphs:
+        entry['document_part'] = next(name for name, root in roots.items() if paragraph.getroottree().getroot() is root)
+        entry['paragraph_xpath'] = paragraph.getroottree().getpath(paragraph)
+        value = entry['rendered'].replace('\n', '')
+        entry['matching_character_offsets'] = [m.start() for m in re.finditer(re.escape(value), text_of(paragraph))] if value else []
+        if value and not entry['matching_character_offsets']:
+            raise ValueError('A provenance value is absent from its emitted paragraph: '+entry['field'])
+    generic_count = 0
+    for paragraph, before_text in paragraph_baselines.items():
+        fragments = re.split(r'\{\{[^{}]+\}\}|SERVER_0[1-4]', before_text)
+        pattern = '^' + '.*'.join(re.escape(fragment) for fragment in fragments) + '$'
+        if not re.fullmatch(pattern, text_of(paragraph), re.DOTALL):
+            raise ValueError('Generic template text changed around a variable field.')
+        if any(fragment.strip() for fragment in fragments):
+            generic_count += 1
+    format_audit = _format_audit([etree.fromstring(original_parts[name]) for name in roots], list(roots.values()))
+    apply_architecture(parts, tree, architecture_mapping)
+    from .toc import refresh_labels
+    toc_mapping = refresh_labels(tree)
+    parts['word/document.xml'] = _xml(tree)
+    format_audit['allowed_changes'].append('Section 3.4 pageBreakBefore keeps the original floating picture within the page; original picture geometry preserved.')
+    source_map = {s['id']: s for s in bundle.get('sources', [])}
+    source_checks = 0
+    for entry in emitted:
+        if entry['status'] == 'confirmed':
+            if not entry['sources']:
+                raise ValueError('Populated installation value has no source.')
+            for source in entry['sources']:
+                source_id = source.get('source_id', source.get('id'))
+                if source_id not in source_map or source.get('sha256') != source_map[source_id].get('sha256'):
+                    raise ValueError('Populated source is absent from the input manifest.')
+                if not (source.get('locator') or source.get('command') or source.get('line')):
+                    raise ValueError('Populated source has no field/command locator.')
+                source_checks += 1
+    core = etree.fromstring(parts['docProps/core.xml'])
+    for e in core:
+        local = etree.QName(e).localname
+        if local == 'title':
+            e.text = 'SAS 9.4 — experimental installation report'
+        elif local in {'created', 'modified'}:
+            e.text = resolver.now
+    parts['docProps/core.xml'] = _xml(core)
+    for name, data in parts.items():
+        if name.endswith('.xml') and TAG.search(data.decode('utf-8', errors='ignore')):
+            raise ValueError('Unresolved template expressions remain in '+name)
+    for name, expected in contract['immutable_parts'].items():
+        if hashlib.sha256(parts[name]).hexdigest() != expected:
+            raise ValueError('Immutable Word formatting resource changed: '+name)
+    starts = tree.findall('.//w:bookmarkStart', NS)
+    ends = tree.findall('.//w:bookmarkEnd', NS)
+    if Counter(x.get(f'{{{W}}}id') for x in starts) != Counter(x.get(f'{{{W}}}id') for x in ends):
+        raise ValueError('Unbalanced report bookmarks.')
+    names = [x.get(f'{{{W}}}name') for x in starts]
+    if len(names) != len(set(names)):
+        raise ValueError('Duplicate report bookmarks.')
+    from .word_integrity import repair_paragraph_ids
+    paragraph_ids = repair_paragraph_ids(parts)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with ZipFile(output, 'x', ZIP_DEFLATED) as z:
+        for name, data in parts.items():
+            z.writestr(name, data)
+    sections = []
+    grouped = defaultdict(list)
+    for item in emitted:
+        grouped[item['section']].append(item)
+    for section, items in sorted(grouped.items()):
+        required = [x for x in items if x['required']]
+        known = [x for x in required if x['status'] in ACCEPTED | {'generated', 'not_applicable'} and not x.get('highlight')
+                 and x.get('location_scope') != 'relative_or_variable']
+        state = 'complete' if required and len(known) == len(required) else 'partial' if known else 'missing'
+        sections.append({'section': section, 'status': state, 'populated': len(known), 'required': len(required),
+                         'missing': len(required)-len(known)})
+    status_counts = dict(Counter(x['status'] for x in emitted))
+    validation = {'status': 'passed', 'template_sha256': contract['neutral_template_sha256'],
+                  'document_sha256': hashlib.sha256(output.read_bytes()).hexdigest(), 'body_tables': len(body.findall('w:tbl', NS)),
+                  'original_template_tables': 63, 'server_instances': len(hosts), 'license_instances': len(licenses),
+                  'bookmarks_balanced': True, 'unresolved_tokens': 0, 'immutable_styles_numbering_theme': True,
+                  'paragraph_identifier_repair': paragraph_ids,
+                  'formatting': format_audit, 'populated_source_references_checked': source_checks,
+                  'generic_paragraphs_or_mixed_fragments_preserved': generic_count,
+                  'private_example_fallbacks': 0, 'master_saved_by_libreoffice': False,
+                  'limits': ['Pagination/TOC page caches require Word update or independent PDF rendering.',
+                             'Preserved reference cover spacing can move the date to a second page in LibreOffice; visually review pagination in the target Word environment.',
+                             'Server and license repetitions follow actual contexts; the example table count is not a fixed output count.',
+                             'Installed products without an explicit source-host binding remain in the evidence inventory, not assigned to a guessed server.',
+                             'Successful rendering does not certify live Windows/Linux/SAS operation.']}
+    from .software_order import SoftwareOrderData
+    from .document_history import history_mapping
+    from .engagement import EngagementData
+    from .installation import InstallationData
+    from .installation_distribution import DistributionData
+    return {'document': str(output), 'toc_mapping': toc_mapping, 'coverage': {'fields': emitted, 'sections': sections,
+            'summary': {'field_occurrences': len(emitted), 'statuses': status_counts},
+            'template_sections': contract['chapters'], 'template_tables': contract['table_rules'],
+            'generic_regions': contract['generic_regions']},
+            'provenance': {'schema': 'sas94-report-provenance-v1', 'created_at': resolver.now,
+                           'template_sha256': contract['neutral_template_sha256'], 'substitutions': emitted,
+                           'block_instances': instances, 'table_expansions': expansions,
+                           'policy': 'Only explicit evidence/manual responses populate installation facts; generic template guidance is not observed configuration.'},
+            'validation': validation, 'remaining_sections_mapping':{'sections':remaining_mappings,'issues':remaining_model.issues},
+            'cover_diagnostics': cover_model.diagnostics(),
+            'page_mapping': cover_model.page_mapping(),
+            'software_order_mapping': SoftwareOrderData(resolver).page_mapping(),
+            'document_history_mapping': history_mapping(resolver),
+            'engagement_mapping': EngagementData(resolver).mapping(),
+            'licensing_mapping': LicenseData(resolver).mapping(),
+            'architecture_mapping': architecture_mapping,
+            'installation_introductions_mapping': InstallationData(resolver).mapping(),
+            'installation_distribution_mapping': DistributionData(resolver).mapping(),
+            'product_folders_mapping': __import__('app.platforms.sas94.product_folders', fromlist=['mapping']).mapping(resolver),
+            'key_configuration_mapping': __import__('app.platforms.sas94.key_configuration', fromlist=['ConfigurationData']).ConfigurationData(resolver).mapping(),
+            'log_locations_mapping': __import__('app.platforms.sas94.log_locations', fromlist=['LogData']).LogData(resolver).mapping(),
+            'product_repositories_mapping': __import__('app.platforms.sas94.product_repositories', fromlist=['RepositoryData']).RepositoryData(resolver).mapping(),
+            'hotfixes_mapping': __import__('app.platforms.sas94.hotfixes', fromlist=['HotfixData']).HotfixData(resolver).mapping(),
+            'general_summary_mapping': __import__('app.platforms.sas94.general_summary',fromlist=['SummaryData']).SummaryData(resolver).mapping()}

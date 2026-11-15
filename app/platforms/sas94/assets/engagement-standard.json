@@ -1,0 +1,33 @@
+{
+  "schema": "sas94-engagement-standard-v1",
+  "source_template_name": "SAS 9.4 Installation Report - TEMPLATE.docx",
+  "source_template_sha256": "67a4b0abafe7a0109850bf8dc0713c24e09b5d9f9d1b897e12bf2f18ed22d2b5",
+  "rule": "Report owner editorial instruction (2026-11-15): preserve the five template paragraphs, scope and contractual qualifications; correct grammar and spacing. Substitute customer, environment and evidenced installed release/media revision. Engagement date remains unchanged.",
+  "paragraphs": {
+    "engagement.deployment_summary": {
+      "text": "This implementation was for the {{deployment.environment}} Environment. The deployment was performed using {{sas.release}}, Rev. {{sas.revision}}.",
+      "source_locator": "/w:document/w:body/w:p[146]",
+      "original_body_index": 153
+    },
+    "engagement.preparation_summary": {
+      "text": "{{customer.name}} and SAS Institute have been engaged over the last several months in planning and preparation activities for deployment of the {{deployment.environment}} Environment to support the many reporting and visualization needs across their business lines.",
+      "source_locator": "/w:document/w:body/w:p[148]",
+      "original_body_index": 155
+    },
+    "engagement.collaboration_and_migration": {
+      "text": "During that time, the SAS and {{customer.name}} teams have collaborated closely to provide an initial test environment as part of the preparation activities to ensure a successful implementation, user and content migration to the {{deployment.environment}} Environment, and environment support.",
+      "source_locator": "/w:document/w:body/w:p[149]",
+      "original_body_index": 156
+    },
+    "engagement.scope": {
+      "text": "The mission for this engagement was to assist {{customer.name}} with the installation, configuration and testing of {{sas.release}}, Rev. {{sas.revision}}.",
+      "source_locator": "/w:document/w:body/w:p[151]",
+      "original_body_index": 158
+    },
+    "engagement.knowledge_transfer": {
+      "text": "Limited knowledge transfer was provided to {{customer.name}} in support of the SAS® Software installation during the engagement. Additional user and administrator orientation may be planned by the SAS account and delivery teams.",
+      "source_locator": "/w:document/w:body/w:p[152]",
+      "original_body_index": 159
+    }
+  }
+}

@@ -1,0 +1,408 @@
+# Trusted collector library: identification -> discovery -> classification -> collection.
+# This file is sourced only from the distributed collector, never from a SAS installation.
+
+discovery_add_root() {
+  dr_kind=$1 dr_path=$2
+  [ -n "$dr_path" ] || return
+  if ! absolute_safe "$dr_path" || [ "$dr_path" = / ]; then
+    event discovery_root not_available unsafe_or_overbroad_root "$dr_path"; return
+  fi
+  case "$OUTPUT_ROOT/" in "$dr_path/"*) event discovery_root failed output_inside_source "$dr_path"; return;; esac
+  if ! readable_dir "$dr_path"; then event source_root not_available missing_unreadable_or_link "$dr_path"; return; fi
+  # One physical directory may legitimately provide several input kinds. Do
+  # not let a logs view suppress response/configuration parsers for that path.
+  if S94_CHECK_ROOT=$dr_path S94_CHECK_KIND=$dr_kind awk -F '\t' '$1==ENVIRON["S94_CHECK_KIND"] && $2==ENVIRON["S94_CHECK_ROOT"] {found=1} END {exit !found}' "$S94_PRIVATE/discovery-roots"; then return; fi
+  dr_count=$(wc -l < "$S94_PRIVATE/discovery-roots")
+  if [ "$dr_count" -ge 64 ]; then event discovery_root partial root_limit_64 "$dr_path"; return; fi
+  printf '%s\t%s\n' "$dr_kind" "$dr_path" >> "$S94_PRIVATE/discovery-roots"
+}
+
+discovery_path_in_roots() {
+  S94_CHECK_PATH=$1 awk -F '\t' 'BEGIN {p=ENVIRON["S94_CHECK_PATH"]} p==$2 || index(p,$2 "/")==1 {found=1} END {exit !found}' "$S94_PRIVATE/discovery-roots"
+}
+
+discovery_signal() {
+  # A signal records an observed association; it does not execute a discovered path.
+  dg_path=$1 dg_type=$2 dg_relation=$3 dg_value=$4 dg_source=$5 dg_locator=$6
+  clean_text "$dg_value" && absolute_safe "$dg_path" || return
+  if [ "$dg_type" != unknown ]; then
+    dg_root=$dg_path; [ ! -f "$dg_root" ] || dg_root=${dg_root%/*}
+    printf 'hint\t%s\t%s\tcandidate\tcommand\t%s\t%s\t\n' "$dg_root" "$dg_type" "$dg_source" "$dg_locator" >> "$S94_PRIVATE/discovery-observations"
+  fi
+  printf 'link\t%s\t%s\t%s\tcommand\t%s\t%s\tconfirmed\t\n' "$dg_path" "$dg_relation" "$dg_value" "$dg_source" "$dg_locator" >> "$S94_PRIVATE/discovery-observations"
+}
+
+discovery_unlocated() {
+  # Keep observable SAS-related processes/units even when no trustworthy local
+  # configuration path is available. No synthetic filesystem path is invented.
+  S94_DISC_KIND=$1 S94_DISC_NAME=$2 S94_DISC_ID=$3 S94_DISC_STATE=$4 S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+    awk -f "$JSON_AWK" -f - >> "$OUT/collection/services/components.jsonl" <<'AWK'
+BEGIN {
+  kind=ENVIRON["S94_DISC_KIND"]; name=ENVIRON["S94_DISC_NAME"]; ident=ENVIRON["S94_DISC_ID"]
+  source=kind=="process" ? "ps -eo pid,ppid,user,comm" : "systemctl show selected_properties"
+  ENVIRON["S94_SOURCE_KIND"]="command"
+  item="{\"id\":" s94_string(ident) ",\"name\":" s94_string(name) ",\"state\":" s94_string(ENVIRON["S94_DISC_STATE"]) "}"
+  value="{\"id\":" s94_string("runtime:" host ":" kind ":" ident) ",\"name\":" s94_string(name) ",\"type\":\"unknown\",\"role\":\"custom\",\"host\":" s94_string(host) ",\"evidence_kind\":\"runtime\",\"locality\":\"local\",\"scan_root_eligible\":false,\"paths\":{\"root\":null,\"installation\":null,\"configuration\":null},\"files\":[],\"logs\":[],\"processes\":" (kind=="process"?"[" item "]":"[]") ",\"services\":" (kind=="service"?"[" item "]":"[]") ",\"endpoints\":[],\"sources\":[" s94_source_json("SAS-related name observed; local configuration path unavailable",0) "],\"identification_status\":\"candidate\",\"collection_status\":\"partial\",\"limitations\":[\"Name is only a candidate SAS association. No configuration directory or component ownership was inferred.\"]}"
+  emit("sas.components",value,"inferred","component_discovery","SAS-related runtime observation without configuration path",0)
+}
+AWK
+}
+
+discovery_runtime() {
+  OBSERVED_FQDN=
+  [ "$OFFLINE" = no ] || { event component_runtime_discovery not_applicable offline_files_only; return; }
+  has readlink || event component_process_discovery not_available readlink_unavailable_process_paths_may_be_partial
+  run_bounded discovery_fqdn "$COMMAND_TIMEOUT" hostname -f
+  if [ "$CMD_STATE" = completed ]; then OBSERVED_FQDN=$(cat "$CMD_OUT"); clean_text "$OBSERVED_FQDN" || OBSERVED_FQDN=; fi
+  run_bounded discovery_processes "$COMMAND_TIMEOUT" ps -eo pid=,ppid=,user=,comm=
+  if [ "$CMD_STATE" = completed ]; then
+    # Examine selected path arguments privately; never export full process arguments.
+    awk '$1~/^[0-9]+$/ && $2~/^[0-9]+$/ {if(n++<512) print $1 "\t" $4}' "$CMD_OUT" > "$S94_PRIVATE/discovery-pids"
+    if [ "$(wc -l < "$CMD_OUT")" -gt 512 ]; then event component_process_discovery partial process_limit_512; fi
+    while IFS="$TAB" read -r dp_pid dp_name; do
+      dp_type=unknown dp_relevant=no dp_exe= dp_signal=
+      case $dp_name in
+        mbatchd|mbschd) dp_type=grid-control; dp_relevant=yes;;
+        sbatchd) dp_type=grid-execution; dp_relevant=yes;;
+        lim|res) dp_type=grid; dp_relevant=yes;;
+        tkgrid|saslasr|lasr) dp_type=lasr; dp_relevant=yes;;
+        objspawn|spawner) dp_type=object-spawner; dp_relevant=yes;;
+        sas|sasexe|sasenv|SAS*) dp_relevant=yes;;
+      esac
+      if has readlink; then dp_exe=$(readlink "/proc/$dp_pid/exe" 2>/dev/null) || dp_exe=; fi
+      if [ -n "$dp_exe" ] && absolute_safe "$dp_exe" && discovery_path_in_roots "$dp_exe"; then dp_relevant=yes; dp_signal=$dp_exe; fi
+      # Java/custom wrappers count only if an observed configured path belongs to SAS roots.
+      if [ "$dp_relevant" = yes ] || [ "$dp_name" = java ]; then
+        : > "$S94_PRIVATE/discovery-process-paths"
+        if [ -r "/proc/$dp_pid/cmdline" ]; then
+          dd if="/proc/$dp_pid/cmdline" of="$S94_PRIVATE/discovery-argv" bs=1024 count=64 2>/dev/null
+          if [ "$(bytes "$S94_PRIVATE/discovery-argv")" -ge 65536 ]; then event component_process_discovery partial argument_path_scan_limit_64KiB "pid=$dp_pid"; fi
+          tr '\000' '\n' < "$S94_PRIVATE/discovery-argv" | awk '
+            prev=="-config" && /^\// {print "config\t" $0}
+            /^-Dcatalina[.]base=\// {p=$0;sub(/^[^=]*=/,"",p);print "directory\t" p}
+            {prev=tolower($0)}
+          ' > "$S94_PRIVATE/discovery-process-paths"
+        fi
+        while IFS="$TAB" read -r dp_kind dp_path; do
+          absolute_safe "$dp_path" || continue
+          if [ "$dp_relevant" = yes ] || discovery_path_in_roots "$dp_path"; then
+            dp_relevant=yes; dp_signal=$dp_path; dp_root=$dp_path
+            [ "$dp_kind" != config ] || dp_root=${dp_path%/*}
+            discovery_add_root config "$dp_root"
+            discovery_signal "$dp_path" "$dp_type" process "pid=$dp_pid;name=$dp_name" 'ps and selected /proc path fields' "/proc/$dp_pid/cmdline:$dp_kind"
+          fi
+        done < "$S94_PRIVATE/discovery-process-paths"
+      fi
+      if [ "$dp_relevant" = yes ]; then
+        if [ -z "$dp_signal" ] && [ -n "$dp_exe" ] && absolute_safe "$dp_exe"; then
+          dp_signal=$dp_exe; discovery_add_root additional "${dp_exe%/*}"
+        fi
+        if [ -z "$dp_signal" ]; then
+          case $dp_type in grid*) dp_signal=${GRID_ROOT:-${LSF_ENVDIR:-${LSF_CONFDIR:-}}};; esac
+        fi
+        if [ -n "$dp_signal" ]; then discovery_signal "$dp_signal" "$dp_type" process "pid=$dp_pid;name=$dp_name" 'ps -eo pid,ppid,user,comm and readlink /proc/PID/exe' "pid=$dp_pid"
+        else
+          event component_process_discovery partial relevant_process_without_readable_path "pid=$dp_pid;name=$dp_name"
+          discovery_unlocated process "$dp_name" "$dp_pid" observed
+        fi
+      fi
+    done < "$S94_PRIVATE/discovery-pids"
+  fi
+  : > "$S94_PRIVATE/discovery-units"
+  run_bounded discovery_service_units "$COMMAND_TIMEOUT" systemctl list-unit-files --type=service --no-pager --no-legend
+  [ "$CMD_STATE" != completed ] || awk '$1~/^[A-Za-z0-9_.@:-]+[.]service$/ {print $1}' "$CMD_OUT" >> "$S94_PRIVATE/discovery-units"
+  run_bounded discovery_loaded_units "$COMMAND_TIMEOUT" systemctl list-units --all --type=service --no-pager --no-legend --plain
+  [ "$CMD_STATE" != completed ] || awk '$1~/^[A-Za-z0-9_.@:-]+[.]service$/ {print $1}' "$CMD_OUT" >> "$S94_PRIVATE/discovery-units"
+  sort -u "$S94_PRIVATE/discovery-units" > "$S94_PRIVATE/discovery-unit-selection"
+  if [ "$(wc -l < "$S94_PRIVATE/discovery-unit-selection")" -gt 256 ]; then event component_service_discovery partial service_limit_256; fi
+  set --
+  ds_n=0
+  while IFS= read -r ds_unit; do ds_n=$((ds_n+1)); [ "$ds_n" -le 256 ] || break; set -- "$@" "$ds_unit"; done < "$S94_PRIVATE/discovery-unit-selection"
+  if [ "$#" -gt 0 ]; then
+    run_bounded discovery_service_properties "$COMMAND_TIMEOUT" systemctl show "$@" --no-pager --property=Id,ExecStart,WorkingDirectory,FragmentPath,ActiveState
+    if [ "$CMD_STATE" = completed ]; then
+      awk '
+        function flush() {if(id!="") print id "\t" (exe!=""?exe:"-") "\t" (work!=""?work:"-") "\t" (state!=""?state:"unknown");id=exe=work=state=""}
+        /^Id=/ {if(id!="")flush();id=substr($0,4)}
+        /^ExecStart=/ {v=$0;if(v~/path=/){sub(/^.*path=/,"",v);sub(/;.*/,"",v);gsub(/^[ \t]+|[ \t]+$/,"",v);exe=v}}
+        /^WorkingDirectory=/ {work=substr($0,18)}
+        /^ActiveState=/ {state=substr($0,13)}
+        /^$/ {flush()}
+        END {flush()}
+      ' "$CMD_OUT" > "$S94_PRIVATE/discovery-service-paths"
+      while IFS="$TAB" read -r ds_unit ds_exe ds_work ds_state; do
+        ds_known=no ds_linked=no
+        case $ds_unit in *sas*|*SAS*|*lsf*|*lasr*|*vaar*) ds_known=yes;; esac
+        for ds_path in "$ds_work" "$ds_exe"; do
+          [ "$ds_path" != - ] && [ "$ds_path" != / ] && absolute_safe "$ds_path" || continue
+          if [ "$ds_known" = yes ] || discovery_path_in_roots "$ds_path"; then
+            ds_root=$ds_path; [ ! -f "$ds_path" ] || ds_root=${ds_path%/*}
+            discovery_add_root additional "$ds_root"
+            discovery_signal "$ds_path" unknown service "unit=$ds_unit;state=$ds_state" "systemctl show $ds_unit selected_properties" executable_or_working_directory
+            ds_linked=yes
+          fi
+        done
+        if [ "$ds_known" = yes ] && [ "$ds_linked" = no ]; then
+          event component_service_discovery partial relevant_service_without_readable_path "$ds_unit"
+          discovery_unlocated service "$ds_unit" "$ds_unit" "$ds_state"
+        fi
+      done < "$S94_PRIVATE/discovery-service-paths"
+    fi
+  fi
+}
+
+discovery_lookup_file() {
+  dl_kind=$1 dl_relative=$2
+  DL_MODE= DL_RULE= DL_ROLES=
+  while IFS="$TAB" read -r dl_id dl_roles dl_root dl_pattern dl_mode dl_need dl_sensitive dl_purpose; do
+    case $dl_id in ''|'#'*|id) continue;; esac
+    [ "$dl_root" = "$dl_kind" ] || continue
+    case $dl_relative in $dl_pattern)
+      printf '%s\n' "$dl_id" >> "$S94_PRIVATE/matched"
+      if [ -z "$DL_MODE" ] || { [ "$DL_MODE" = inventory ] && [ "$dl_mode" != inventory ]; }; then DL_MODE=$dl_mode; DL_RULE=$dl_id; DL_ROLES=$dl_roles; fi;;
+    esac
+  done < "$CATALOG"
+}
+
+discovery_lifecycle() {
+  # Recognized distribution assets are not proof of configured services. This
+  # policy never sources a path and never treats a Word/example as installation data.
+  DISCOVERY_LIFECYCLE=runtime
+  dl_lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  case $dl_lower in
+    */sampleplans__*|*/sasstudiobasic/*/template_unx|*/sasstudiobasic/*/template_unx/*|*/sasstudiobasic/*/template_win|*/sasstudiobasic/*/template_win/*|*/sasstudiobasic/*/template_usermods|*/sasstudiobasic/*/template_usermods/*|*/webserver/conf/original|*/webserver/conf/original/*)
+      DISCOVERY_LIFECYCLE=reference; return;;
+  esac
+  case $dl_lower in
+    */backup/results/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]t*)
+      DISCOVERY_LIFECYCLE=historical_candidate; return;;
+    */webserver/conf/backup|*/webserver/conf/backup/*|*/webserver/ssl/old|*/webserver/ssl/old/*)
+      DISCOVERY_LIFECYCLE=historical_candidate; return;;
+    *.bak|*.old|*.orig|*.backup|*~)
+      DISCOVERY_LIFECYCLE=historical_candidate; return;;
+  esac
+  dl_basename=${dl_lower##*/}
+  case $dl_basename in sasv9*.cfg|autoexec*.sas|appserver_autoexec*.sas|omaconfig*.xml|metadataconfig*.xml|context*.xml|agent*.properties|*usermods*.sh)
+    # Both YYYYMMDD and DDMMYYYY occur in administrator-retained copies. A
+    # filename is only a candidate, never proof that a file is inactive.
+    case $dl_basename in *_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].*|*_old*.*)
+      DISCOVERY_LIFECYCLE=historical_candidate; return;;
+    esac;;
+  esac
+  case $dl_lower in
+    */webappserver/*/sas_webapps/*.war/resources|*/webappserver/*/sas_webapps/*.war/resources/*|\
+    */webappserver/*/sas_webapps/*.war/html|*/webappserver/*/sas_webapps/*.war/html/*|\
+    */webappserver/*/sas_webapps/*.war/scripts|*/webappserver/*/sas_webapps/*.war/scripts/*|\
+    */webappserver/*/sas_webapps/*.war/images|*/webappserver/*/sas_webapps/*.war/images/*|\
+    */webappserver/*/sas_webapps/*.war/web-inf/lib|*/webappserver/*/sas_webapps/*.war/web-inf/lib/*|\
+    */webappserver/*/temp|*/webappserver/*/temp/*|*/webappserver/*/work|*/webappserver/*/work/*|\
+    */web/temp|*/web/temp/*|*/sasstudiosessions|*/sasstudiosessions/*)
+      DISCOVERY_LIFECYCLE=payload;;
+  esac
+}
+
+discovery_scan_directory() {
+    if ! readable_dir "$dscan_dir"; then event component_discovery partial unreadable_directory "$dscan_dir"; return; fi
+    dscan_position=0 dscan_chunk=0
+    for dscan_path in "$dscan_dir"/* "$dscan_dir"/.[!.]* "$dscan_dir"/..?*; do
+      [ -e "$dscan_path" ] || [ -L "$dscan_path" ] || continue
+      dscan_position=$((dscan_position+1))
+      [ "$dscan_position" -gt "$dscan_offset" ] || continue
+      # A large flat directory must yield to other roots/components. The cursor
+      # is only an enumeration offset, never code or an authoritative snapshot.
+      if [ "$dscan_chunk" -ge 128 ]; then
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$dscan_id" "$dscan_kind" "$dscan_root" "$dscan_depth" "$((dscan_position-1))" "$dscan_dir" >> "$S94_PRIVATE/discovery-queue"
+        return
+      fi
+      dscan_chunk=$((dscan_chunk+1))
+      SCAN_ENTRIES=$((SCAN_ENTRIES+1))
+      if [ "$SCAN_ENTRIES" -gt "$MAX_FILES" ]; then SCAN_EXHAUSTED=yes; event component_discovery partial entry_limit "$dscan_root"; return; fi
+      dscan_now=$(date +%s 2>/dev/null)
+      case $dscan_start:$dscan_now in *[!0-9:]*|:) ;; *)
+        if [ $((dscan_spent+dscan_now-dscan_start)) -ge "$SCAN_SECONDS" ]; then
+          : > "$S94_PRIVATE/discovery-timeout-$dscan_id"
+          event component_discovery partial active_scan_time_limit "$dscan_root"; return
+        fi;;
+      esac
+      if ! absolute_safe "$dscan_path"; then
+        event component_discovery not_available unsafe_path_or_symlink "$dscan_path"
+        if [ -L "$dscan_path" ] && clean_text "$dscan_path"; then
+          printf 'entry\t%s\t%s\tsymlink\t%s\tnot_available\t\t\tinventory\tdiscovery_symlink\tcustom\truntime\n' "$dscan_kind" "$dscan_root" "$dscan_path" >> "$S94_PRIVATE/discovery-observations"
+        fi
+        continue
+      fi
+      discovery_lifecycle "$dscan_path"
+      if [ -d "$dscan_path" ]; then
+        dscan_state=completed
+        if [ "$DISCOVERY_LIFECYCLE" != runtime ]; then
+          dscan_state=partial
+          event component_discovery partial "${DISCOVERY_LIFECYCLE}_subtree_not_inspected" "$dscan_path"
+        elif [ "$dscan_depth" -lt "$MAX_DEPTH" ]; then
+          printf '%s\t%s\t%s\t%s\t0\t%s\n' "$dscan_id" "$dscan_kind" "$dscan_root" "$((dscan_depth+1))" "$dscan_path" >> "$S94_PRIVATE/discovery-queue"
+        else dscan_state=partial; event component_discovery partial depth_limit "$dscan_path"; fi
+        printf 'entry\t%s\t%s\tdirectory\t%s\t%s\t\t\t\t\t\t%s\n' "$dscan_kind" "$dscan_root" "$dscan_path" "$dscan_state" "$DISCOVERY_LIFECYCLE" >> "$S94_PRIVATE/discovery-observations"
+      elif [ -f "$dscan_path" ]; then
+        discovery_lookup_file "$dscan_kind" "${dscan_path#"$dscan_root/"}"
+        dscan_state=completed; dscan_bytes=
+        [ -r "$dscan_path" ] || dscan_state=not_available
+        if file_size "$dscan_path"; then dscan_bytes=$FSIZE; else dscan_state=not_available; fi
+        printf 'entry\t%s\t%s\tfile\t%s\t%s\t%s\t\t%s\t%s\t%s\t%s\n' "$dscan_kind" "$dscan_root" "$dscan_path" "$dscan_state" "$dscan_bytes" "$DL_MODE" "$DL_RULE" "$DL_ROLES" "$DISCOVERY_LIFECYCLE" >> "$S94_PRIVATE/discovery-observations"
+      fi
+    done
+}
+
+discovery_scan_roots() {
+  : > "$S94_PRIVATE/discovery-queue"
+  dscan_id=0 SCAN_EXHAUSTED=no
+  # Seed every root before descending into any of them. A template/asset root
+  # explicitly supplied by an operator still remains an inventoried boundary.
+  while IFS="$TAB" read -r dscan_kind dscan_root; do
+    dscan_id=$((dscan_id+1))
+    discovery_lifecycle "$dscan_root"
+    dscan_state=completed
+    if [ "$DISCOVERY_LIFECYCLE" != runtime ]; then
+      dscan_state=partial
+      event component_discovery partial "${DISCOVERY_LIFECYCLE}_subtree_not_inspected" "$dscan_root"
+    else
+      printf '%s\t%s\t%s\t0\t0\t%s\n' "$dscan_id" "$dscan_kind" "$dscan_root" "$dscan_root" >> "$S94_PRIVATE/discovery-queue"
+      printf '0\n' > "$S94_PRIVATE/discovery-time-$dscan_id"
+    fi
+    printf 'entry\t%s\t%s\tdirectory\t%s\t%s\t\t\t\t\t\t%s\n' "$dscan_kind" "$dscan_root" "$dscan_root" "$dscan_state" "$DISCOVERY_LIFECYCLE" >> "$S94_PRIVATE/discovery-observations"
+  done < "$S94_PRIVATE/discovery-roots"
+  while IFS="$TAB" read -r dscan_id dscan_kind dscan_root dscan_depth dscan_offset dscan_dir; do
+    [ ! -f "$S94_PRIVATE/discovery-timeout-$dscan_id" ] || continue
+    dscan_spent=$(cat "$S94_PRIVATE/discovery-time-$dscan_id")
+    dscan_start=$(date +%s 2>/dev/null)
+    discovery_scan_directory
+    dscan_now=$(date +%s 2>/dev/null)
+    case $dscan_start:$dscan_now in *[!0-9:]*|:) ;; *)
+      if [ "$dscan_now" -ge "$dscan_start" ]; then printf '%s\n' "$((dscan_spent+dscan_now-dscan_start))" > "$S94_PRIVATE/discovery-time-$dscan_id"; fi;;
+    esac
+    [ "$SCAN_EXHAUSTED" = no ] || break
+  done < "$S94_PRIVATE/discovery-queue"
+}
+
+discovery_classify() {
+  S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED S94_OFFLINE=$OFFLINE \
+    awk -v mode="$1" -f "$JSON_AWK" -f "$COMPONENTS_AWK" "$S94_PRIVATE/discovery-observations" "$S94_PRIVATE/discovery-outcomes" "$S94_COMPONENT_OBSERVATIONS"
+}
+
+discover_components() {
+  : > "$S94_PRIVATE/discovery-roots"; : > "$S94_PRIVATE/discovery-observations"; : > "$S94_PRIVATE/discovery-outcomes"
+  S94_DISCOVERY_OUTCOMES=$S94_PRIVATE/discovery-outcomes
+  S94_COMPONENT_OBSERVATIONS=$S94_PRIVATE/discovery-endpoints
+  export S94_COMPONENT_OBSERVATIONS
+  : > "$S94_COMPONENT_OBSERVATIONS"
+  printf '%s\n' "$CONFIG_ROOTS" > "$S94_PRIVATE/discovery-config-roots"
+  while IFS= read -r dc_root; do discovery_add_root config "$dc_root"; done < "$S94_PRIVATE/discovery-config-roots"
+  printf '%s\n' "$SAS_HOMES" > "$S94_PRIVATE/discovery-home-roots"
+  while IFS= read -r dc_root; do discovery_add_root sas_home "$dc_root"; done < "$S94_PRIVATE/discovery-home-roots"
+  discovery_add_root depot "$DEPOT"
+  for dc_root in "$GRID_ROOT" "${LSF_ENVDIR:-}" "${LSF_CONFDIR:-}"; do discovery_add_root grid "$dc_root"; done
+  printf '%s\n' "$LOG_ROOTS" > "$S94_PRIVATE/discovery-log-roots"
+  while IFS= read -r dc_root; do discovery_add_root logs "$dc_root"; done < "$S94_PRIVATE/discovery-log-roots"
+  printf '%s\n' "$ADDITIONAL_ROOTS" > "$S94_PRIVATE/discovery-additional-roots"
+  while IFS= read -r dc_root; do discovery_add_root additional "$dc_root"; done < "$S94_PRIVATE/discovery-additional-roots"
+  discovery_runtime
+  discovery_scan_roots
+  discovery_classify plan > "$S94_PRIVATE/discovery-plan" || fail 'Não foi possível classificar a descoberta.'
+  discovery_classify preview > "$S94_PRIVATE/discovery-preview" || fail 'Não foi possível preparar a revisão dos componentes.'
+}
+
+selected_role_applies() {
+  case ,$SELECTED_ROLES, in *,auto,*|*,all,*) return 0;; esac
+  case ,$1, in *,all,*) return 0;; esac
+  sa_roles=$(printf '%s' "$1" | tr ',' ' ')
+  for sa_role in $sa_roles; do case ,$SELECTED_ROLES, in *,$sa_role,*) return 0;; esac; done
+  return 1
+}
+
+confirm_discovered_components() {
+  say "Funções indicadas: $SELECTED_ROLES"
+  say 'Componentes locais encontrados (presença não comprova funcionamento):'
+  dc_extra=0
+  while IFS="$TAB" read -r dc_id dc_type dc_role dc_root dc_state dc_count; do
+    say "  $dc_type | $dc_root | $dc_state"
+    if ! selected_role_applies "$dc_role"; then dc_extra=$((dc_extra+1)); fi
+  done < "$S94_PRIVATE/discovery-preview"
+  if [ -f "$OUT/collection/services/components.jsonl" ]; then
+    say "Candidatos de processos/serviços sem caminho de configuração identificado: $(wc -l < "$OUT/collection/services/components.jsonl") (mantidos como parciais)."
+  fi
+  if [ "$dc_extra" -gt 0 ]; then
+    say "Componentes adicionais relativamente à seleção: $dc_extra"
+    if [ "$NONINTERACTIVE" = no ] && [ "$INCLUDE_SET" = no ]; then
+      while :; do
+        prompt 'Pretende incluir todos os componentes adicionais detetados? [S/n]: '
+        case $ANSWER in ''|s|S|sim|SIM|y|Y|yes) INCLUDE_ADDITIONAL=yes; break;; n|N|nao|não|no) INCLUDE_ADDITIONAL=no; break;; *) say 'Indique s ou n.';; esac
+      done
+    fi
+  fi
+  ROLES=$SELECTED_ROLES
+  while IFS="$TAB" read -r dc_id dc_type dc_role dc_root dc_state dc_count; do
+    if [ "$INCLUDE_ADDITIONAL" = yes ] || selected_role_applies "$dc_role"; then
+      dc_roles=$(printf '%s' "$dc_role" | tr ',' ' ')
+      for dc_r in $dc_roles; do add_role "$dc_r"; case $dc_r in grid-control|grid-execution) add_role grid;; esac; done
+    fi
+  done < "$S94_PRIVATE/discovery-preview"
+  say "Âmbito autorizado proposto: $ROLES | Incluir adicionais: $INCLUDE_ADDITIONAL"
+  if [ "$YES" = no ]; then
+    [ "$NONINTERACTIVE" = no ] || fail 'Modo não interativo exige --yes para iniciar.'
+    prompt 'Iniciar a recolha? [s/N]: '
+    case $ANSWER in s|S|sim|SIM|y|Y|yes) ;; *) CANCELLED=yes; say 'Recolha cancelada após descoberta; consultas de leitura já efetuadas não alteraram SAS.'; exit 0;; esac
+  fi
+}
+
+collect_discovered_files() {
+  # Read startup controllers and service controls before general configuration consumes
+  # the byte budget. Discovery limits and the same symlink/permission policy apply.
+  awk -F '\t' '$2=="startup" || $2=="service_control" {print}' "$S94_PRIVATE/discovery-plan" > "$S94_PRIVATE/startup-plan"
+  while IFS="$TAB" read -r cf_path cf_parser cf_rule cf_roles cf_id cf_type cf_root; do
+    [ -n "$cf_path" ] || continue
+    if [ "$INCLUDE_ADDITIONAL" = yes ] || selected_role_applies "$cf_roles"; then
+      process_file "$cf_path" "$cf_parser" "$cf_rule" "$cf_roles"
+    fi
+  done < "$S94_PRIVATE/startup-plan"
+  while IFS="$TAB" read -r cf_path cf_parser cf_rule cf_roles cf_id cf_type cf_root; do
+    [ -n "$cf_path" ] || continue
+    if [ "$INCLUDE_ADDITIONAL" = yes ] || selected_role_applies "$cf_roles"; then
+      process_file "$cf_path" "$cf_parser" "$cf_rule" "$cf_roles"
+    else
+      inventory "$cf_path" '' '' "$cf_rule" "$cf_roles" partial operator_excluded_additional_component
+    fi
+  done < "$S94_PRIVATE/discovery-plan"
+}
+
+export_discovered_components() {
+  if discovery_classify export > "$S94_PRIVATE/components.jsonl"; then
+    append_facts "$OUT/collection/sas_configuration/components.jsonl" "$S94_PRIVATE/components.jsonl"
+  else event component_export failed classifier_export_failed; fi
+  # Export application boundaries independently of the component-array limits.
+  # These are discovery observations, not a claim that payloads were collected
+  # or that applications are running. No discovered file is opened by this AWK.
+  if S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED S94_SOURCE_SHA= \
+    awk -F '\t' -f "$JSON_AWK" -f - "$S94_PRIVATE/discovery-observations" > "$S94_PRIVATE/web-inventory.jsonl" <<'AWK'
+$1 == "entry" && ($4 == "directory" || $4 == "file") && $12 == "runtime" {
+  p=$5
+  if (!safe(p) || p !~ /^\// || p ~ /(^|\/)\.\.(\/|$)/) next
+  if ($4 == "directory" && p ~ /\/(Logs|logs)$/ && p !~ /\/\.git\// && !dirs[p]++) {
+    source=p
+    emit("sas.log_directory_inventory","{\"path\":" jquote(p) ",\"directory\":true,\"listed_log_directory\":true,\"existence_verified\":false,\"scan_status\":" jquote($6) "}","confirmed","filesystem_inventory","Observed directory; current contents bounded by discovery limits",0)
+  }
+  if (p ~ /\/Web\/WebAppServer\/[^\/]+\/sas_webapps\/[^\/]+[.]war(\/|$)/) {
+    app=p; sub(/[.]war\/.*$/, ".war", app)
+    if (apps[app]++) next
+    name=app; sub(/^.*\//,"",name)
+    root=app; sub(/\/sas_webapps\/[^\/]+$/,"",root)
+    instance=root; sub(/^.*\//,"",instance)
+    source=p
+    emit("sas.web_application_inventory","{\"application\":" jquote(name) ",\"instance\":" jquote(instance) ",\"instance_root\":" jquote(root) ",\"application_root\":" jquote(app) ",\"listed_path\":" jquote(p) ",\"running_verified\":false,\"content_collected\":false,\"scan_status\":" jquote($6) "}","confirmed","filesystem_inventory","Observed WAR path within a Web application instance; no runtime validation",0)
+  }
+}
+AWK
+  then append_facts "$OUT/collection/sas_configuration/web-inventory.jsonl" "$S94_PRIVATE/web-inventory.jsonl"
+  else event web_inventory_export partial inventory_projection_failed; fi
+  S94_SELECTED=$SELECTED_ROLES S94_EFFECTIVE=$ROLES S94_INCLUDE=$INCLUDE_ADDITIONAL S94_SOURCE=operator_prompt S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+    awk -f "$JSON_AWK" -f - >> "$OUT/collection/sas_configuration/facts.jsonl" <<'AWK'
+BEGIN {emit("collection.discovery.policy","{\"selected_roles\":" s94_string(ENVIRON["S94_SELECTED"]) ",\"effective_roles\":" s94_string(ENVIRON["S94_EFFECTIVE"]) ",\"include_additional\":" jquote(ENVIRON["S94_INCLUDE"]) ",\"scope\":\"bounded local filesystem/process/service discovery; Metadata paths never scanned\",\"search_order\":\"shared breadth-first queue; directories yield after 128 entries\",\"non_runtime_content_policy\":\"reference, historical_candidate and recognized payload boundaries inventoried as partial; contents not interpreted\"}","confirmed","manual_user","discovery scope confirmation",0)}
+AWK
+}

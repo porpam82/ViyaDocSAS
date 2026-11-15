@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{% block title %}Viya · Relatórios de instalação{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/app.js" defer></script>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+  <aside class="sidebar">
+    <a href="/" class="brand" aria-label="Viya Reports — início"><span class="brand-mark">v<span>·</span></span><span>viya<span class="brand-sub">installation reports</span></span></a>
+    <div class="nav-label">ESPAÇO DE TRABALHO</div>
+    <nav><a class="nav-item active" href="/"><span aria-hidden="true">▤</span> Relatórios <span class="nav-arrow">↗</span></a><a class="nav-item" href="/modelo.xlsx"><span aria-hidden="true">⊞</span> Modelo Excel</a></nav>
+    <div class="sidebar-bottom"><span class="status-dot"></span> Ferramenta para técnicos SAS<p>Da recolha do cluster<br>ao relatório de instalação.</p><div class="sidebar-tag">OPENSHIFT · AKS · GKE · EKS</div></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><span>Instalações <span class="slash">/</span> <strong>{% block breadcrumb %}Relatórios{% endblock %}</strong></span><span class="topbar-right"><span class="status-dot"></span> Área técnica <span class="avatar">S</span></span></header>
+    <main>{% block content %}{% endblock %}</main>
+    <footer><span>Viya Installation Reports</span><span>Conservação de ficheiros durante seis meses</span></footer>
+  </div>
+</body>
+</html>

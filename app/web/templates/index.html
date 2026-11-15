@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="page-heading"><div><p class="eyebrow">DOCUMENTAÇÃO DE INSTALAÇÕES</p><h1>Do cluster ao relatório.</h1><p class="lead">Carregue a recolha. Receba o relatório. Complete ao seu ritmo.</p></div><span class="heading-badge">SAS Viya 4 <span>↗</span></span></section>
+<section class="intro-grid">
+  <article class="panel upload-panel">
+    <div class="panel-heading"><span class="step-number">01</span><div><h2>Nova instalação</h2><p>Comece pelo pacote de recolha do cluster.</p></div></div>
+    <form action="/installations" method="post" enctype="multipart/form-data" data-upload-form>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="field-label" for="name">Nome da instalação <span>opcional</span></label>
+      <input id="name" name="name" maxlength="160" placeholder="Por exemplo, Cliente · Produção">
+      <label class="dropzone" for="archive" data-dropzone>
+        <span class="upload-icon" aria-hidden="true">↥</span>
+        <strong data-file-title>Arraste o TGZ para aqui</strong>
+        <span data-file-description>ou <u>selecione um ficheiro</u> no computador</span>
+        <small>Pacote get-k8s-info · .tgz ou .tar.gz · até {{ max_upload }} MB</small>
+        <input class="file-input" type="file" id="archive" name="archive" accept=".tgz,.tar.gz,application/gzip" required>
+      </label>
+      <details class="extras"><summary>Já tem informação complementar? <span>Opcional</span></summary><div class="extras-content"><label class="field-label" for="excel">Excel preenchido</label><input id="excel" name="excel" type="file" accept=".xlsx"><a class="text-link" href="/modelo.xlsx">Descarregar modelo simples ↗</a><label class="field-label" for="deployment">Relatório de deployment</label><input id="deployment" name="deployment" type="file" multiple accept=".txt,.html,.htm,.pdf,.docx,.md,.log,.json"><small>Pode selecionar o HTML e o ficheiro de dados produzidos pelo viya4-ark. Relatório: até 20 MB; dados: até 25 MB. Também aceita TXT, PDF ou Word.</small></div></details>
+      <div class="upload-progress" hidden data-upload-progress><progress max="100" value="0"></progress><span aria-live="polite">A enviar ficheiros…</span></div>
+      <p class="form-error" hidden role="alert" data-form-error></p>
+      <button class="button primary full" type="submit">Criar relatório <span>→</span></button>
+      <p class="form-footnote">A informação em falta não bloqueia a geração.</p>
+    </form>
+  </article>
+  <aside class="how-it-works"><div class="abstract-mark" aria-hidden="true"><span></span><span></span><span></span><i>v</i></div><p class="eyebrow">UM PROCESSO, TODAS AS PLATAFORMAS</p><h2>Menos compilação.<br>Mais clareza.</h2><ol><li><span>1</span><div><strong>Recolha e extração</strong><p>Lemos a configuração e identificamos as fontes de informação.</p></div></li><li><span>2</span><div><strong>Relatório disponível</strong><p>O Word mantém o modelo e assinala a amarelo o que está por esclarecer.</p></div></li><li><span>3</span><div><strong>Complete quando quiser</strong><p>Use o formulário ou o Excel e gere uma nova versão.</p></div></li></ol><div class="platform-list"><span>OpenShift</span><span>AKS</span><span>GKE</span><span>EKS</span></div></aside>
+</section>
+<section class="history-section"><div class="section-heading"><div><h2>As suas instalações <span class="count">{{ installations|length }}</span></h2><p>Histórico associado a este navegador, nesta fase sem autenticação.</p></div><span class="muted">Retenção: 6 meses</span></div>
+{% if installations %}<div class="panel table-panel"><table class="history-table"><thead><tr><th>Instalação</th><th>Última atualização</th><th>Estado</th><th>Versões</th><th></th></tr></thead><tbody>{% for job in installations %}<tr><td><a href="/installations/{{ job.id }}"><span class="document-icon">▤</span><strong>{{ job.name }}</strong></a></td><td>{{ job.updated_at[:10] }}</td><td><span class="pill {{ job.state }}">{{ {'ready':'Disponível','error':'Atenção','queued':'Na fila','regenerate':'Na fila','extracting':'A extrair','generating':'A gerar','receiving':'A receber','editing':'A guardar'}.get(job.state,job.state) }}</span></td><td>{{ job.generation }}</td><td><a href="/installations/{{ job.id }}" aria-label="Abrir {{ job.name }}">↗</a></td></tr>{% endfor %}</tbody></table></div>
+{% else %}<div class="empty-state"><span class="empty-icon">▤</span><div><strong>O primeiro relatório começa aqui.</strong><p>Depois do upload, pode acompanhar a geração e voltar a esta instalação.</p></div><span class="empty-arrow">↖</span></div>{% endif %}</section>
+{% endblock %}

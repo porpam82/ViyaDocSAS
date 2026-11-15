@@ -1,0 +1,377 @@
+"""Original tier-specific configuration tables, selected by evidenced server scope."""
+from collections import Counter
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path, PurePosixPath
+import re
+from zipfile import ZipFile, ZIP_DEFLATED
+
+from lxml import etree
+
+from ...documents.text_ranges import text_of, replace_range, highlight_phrases
+from ...documents.word import body_child_spans
+from .deployment import DeploymentData
+from .engagement import missing
+from .template import DEFAULT_TEMPLATE, load_contract
+
+MISSING = 'To be confirmed'
+# Declared roles establish intended scope. Conventional paths are visibly
+# inferred until original-path evidence is supplied.
+CORE = {'metadata': ['metadata_context'],
+        'compute': ['application_context', 'sas_foundation', 'object_spawner',
+                    'workspace_server', 'pooled_workspace_server', 'stored_process_server'],
+        'middle-tier': ['remote_services', 'web_app_server', 'web_server', 'web_database']}
+
+
+def catalog():
+    value = json.loads((Path(__file__).with_name('assets') / 'key-configuration-standard.json').read_text())
+    if value['source_template_sha256'] != load_contract()['source_template_sha256']:
+        raise ValueError('Key Configuration Files template identity changed.')
+    return value
+
+
+def absolute(value):
+    return isinstance(value, str) and value.startswith('/') and not any(x in value for x in ('$', '@', '\n', '\r', '\x00')) and '..' not in PurePosixPath(value).parts
+
+
+class ConfigurationData:
+    def __init__(self, resolver):
+        from .report import ACCEPTED
+        self.r = resolver
+        self.accepted = ACCEPTED
+        self.topology = DeploymentData(resolver).resolve('deployment.topology')
+
+    def belongs(self, candidate, host):
+        if self.r.same_host(candidate, host):
+            return True
+        aliases = [f for f in self.r.facts if f.get('key') == 'system.host_aliases'
+                   and f.get('evidence_class') in {'operator_assertion', 'manual_user'}
+                   and f.get('status') in self.accepted and self.r.same_host(f.get('scope', {}).get('host'), host)
+                   and isinstance(f.get('value'), list)]
+        if any(str(candidate).casefold().rstrip('.') in {str(a).casefold().rstrip('.') for a in f['value']} for f in aliases):
+            return True
+        # A source bound to the local machine can record its SAS Metadata
+        # hostknownby identity. Require complete Single Machine scope; a
+        # virtual/cluster alias must not assign remote objects in Multi-Machine.
+        # This is not a live DNS/alias test.
+        if self.topology.get('value') != 'Single Machine Deployment' or len(self.r.hosts) != 1:
+            return False
+        return any(self.r.same_host(row.get('scope', {}).get('host'), host)
+                   and row.get('status') in self.accepted
+                   and str(row.get('host_known_by', '')).casefold().rstrip('.') == str(candidate).casefold().rstrip('.')
+                   for row in self.r.inventory.get('local_metadata_configuration', []))
+
+    def components(self, host):
+        from .report import _source_record
+        found = []
+        def add(kind, root, record, name=None, selection='observed'):
+            if kind == 'metadata_server':
+                kind = 'metadata_context'
+            if kind not in {s['kind'] for s in catalog()['specifications']}:
+                return
+            if any(c['kind'] == kind and c['root'] == root for c in found):
+                return
+            found.append({'kind': kind, 'root': root if absolute(root) else None,
+                          'name': name, 'evidence': record, 'selection': selection})
+        levels = {}
+        def level(value, record):
+            if absolute(value):
+                levels.setdefault(value, []).append(record)
+        for row in self.r.inventory.get('local_metadata_configuration', []):
+            if row.get('status') in self.accepted and self.r.same_host(row.get('scope', {}).get('host'), host):
+                level(row.get('level_root'), row)
+                add('metadata_context', row.get('level_root'), row, selection='local_metadata_options')
+        for row in self.r.inventory.get('discovered_components', []):
+            if not self.belongs(row.get('scope', {}).get('host') or row.get('host'), host):
+                continue
+            if row.get('locality') not in {'local', None} or row.get('status') not in self.accepted:
+                continue
+            if row.get('identification_status') not in {'identified', 'confirmed'}:
+                continue
+            paths = row.get('paths') or {}
+            level(paths.get('level'), row)
+            root = paths.get('level') if row.get('type') == 'metadata_server' else paths.get('root')
+            add(row.get('type'), root, row, row.get('name'))
+        for row in self.r.inventory.get('metadata_configuration_components', []):
+            if row.get('status') in self.accepted and self.belongs(row.get('registered_host'), host):
+                add(row['kind'], None if row['kind'] == 'metadata_server' else row.get('configuration_root'), row, row.get('component_name'), 'recorded_metadata')
+                root = row.get('configuration_root')
+                if absolute(root) and PurePosixPath(root).name in {'WorkspaceServer','PooledWorkspaceServer','StoredProcessServer','BatchServer','ConnectServer'}:
+                    add('application_context', str(PurePosixPath(root).parent), row, selection='recorded_metadata_command_parent')
+        for row in self.r.rows('configuration', host):
+            if row.get('key') == 'CATALINA_BASE' and row.get('status') in self.accepted and absolute(row.get('value')):
+                add('web_app_server', row['value'], row, PurePosixPath(row['value']).name, 'literal_configuration')
+                if '/Web/WebAppServer/' in row['value']:
+                    level(row['value'].split('/Web/WebAppServer/')[0], row)
+        for row in self.r.rows('products', host):
+            if row.get('status') not in self.accepted or row.get('evidence_class') != 'installation_registry':
+                continue
+            if row.get('product_id') == 'base':
+                add('sas_foundation', row.get('installation_path'), row, selection='installed_registry')
+            if row.get('name') == 'SAS Web Server':
+                add('web_server', None, row, selection='installed_product_configuration_unverified')
+            if row.get('name') == 'SAS Foundation Services':
+                add('remote_services', None, row, selection='installed_product_configuration_unverified')
+            if row.get('name') == 'DataFlux Data Management Server for SAS':
+                add('dataflux_server', row.get('installation_path'), row, selection='installed_registry')
+        roles = []
+        declared_all_in_one = any('role_selection:all-in-one' in (s.get('locator') or '') for s in self.topology.get('sources', []))
+        if self.topology.get('value') == 'Single Machine Deployment' and len(self.r.hosts) == 1 and declared_all_in_one:
+            roles = [(role, self.topology) for role in CORE]
+        for fact in self.r.facts:
+            if (fact.get('key') in {'identity.roles', 'collection.roles', 'system.roles'}
+                    and fact.get('status') in self.accepted and self.belongs(fact.get('scope', {}).get('host'), host)):
+                names = fact['value'] if isinstance(fact.get('value'), list) else str(fact.get('value', '')).split(',')
+                roles.extend((str(role).strip(), fact) for role in names)
+        for role, record in roles:
+            for kind in CORE.get(role, []):
+                if not any(c['kind'] == kind for c in found):
+                    add(kind, None, record, selection='declared_tier_file_verification_required')
+        # Known topology roots permit a useful standard-path mapping, but do
+        # not prove files exist. Multiple roots must not be arbitrarily merged.
+        standard_roots = {'metadata_context': '', 'object_spawner': 'ObjectSpawner',
+                          'web_server': 'Web/WebServer',
+                          'remote_services': 'Web/Applications/RemoteServices',
+                          'web_database': 'WebInfrastructurePlatformDataServer'}
+        if len(levels) == 1:
+            root, records = next(iter(levels.items()))
+            for component in found:
+                if component['root'] is None and component['kind'] in standard_roots:
+                    suffix = standard_roots[component['kind']]
+                    component['root'] = root.rstrip('/') + ('/' + suffix if suffix else '')
+                    component['evidence'] = _source_record(component['root'], [*records, component['evidence']],
+                        derivation='Observed configuration level plus standard component-relative directory; component directory existence not verified.')
+                    component['selection'] = 'standard_root_from_recorded_level'
+        # A configured instance replaces a generic expected slot of that kind.
+        return [c for c in found if c['root'] is not None or not any(x['kind'] == c['kind'] and x['root'] is not None for x in found)]
+
+    def path(self, spec, component, host):
+        from .report import _source_record
+        if spec['kind'] == 'sas_foundation':
+            from .general_summary import SummaryData
+            record = SummaryData(self.r).resolve('sas_configuration_file', host)
+            # An active server/NLS config cannot replace the Foundation file.
+            root = component['root']
+            if (record.get('status') in self.accepted and record.get('value')
+                    and not record.get('highlight') and root
+                    and record['value'] == root.rstrip('/') + '/sasv9.cfg'):
+                return record
+        root = component['root']
+        candidate = root.rstrip('/') + '/' + spec['relative_file'] if root else None
+        refs = []
+        if candidate:
+            refs.extend(row for row in self.r.inventory.get('configuration_file_references', [])
+                        if row.get('status') in self.accepted and self.belongs(row.get('scope', {}).get('host'), host)
+                        and row.get('path') == candidate)
+            for fact in self.r.facts:
+                if not self.belongs(fact.get('scope', {}).get('host'), host) or fact.get('status') not in self.accepted:
+                    continue
+                source = fact.get('source', {}); source_path = source.get('path', '')
+                # Actual collected source paths and explicit configuration
+                # references are evidence. Workstation staging names are not.
+                value = fact.get('value')
+                if source_path == candidate or (spec['relative_file'] == 'conf' and source_path.startswith(candidate + '/')):
+                    refs.append(fact)
+                elif (isinstance(value, str) and value == candidate
+                      and str(fact.get('key', '')).startswith(('configuration.', 'sas.paths.'))):
+                    refs.append(fact)
+                elif isinstance(value, dict) and value.get('path') == candidate and str(fact.get('key','')).startswith('inventory.'):
+                    refs.append(fact)
+        if refs:
+            record = _source_record(candidate, refs, derivation='Recorded source path or explicit configuration reference for this component; not an operational test.')
+            record['path_basis'] = 'explicit_source_reference'
+            return record
+        if candidate:
+            record = _source_record(candidate, component['evidence'], derivation='Recorded component/configuration root plus the standard relative filename specified for this template field; original file existence and actual location still require inventory verification.')
+            if record.get('value'):
+                record.update(status='inferred', highlight=True, path_basis='standard_path_from_evidenced_root',
+                              existence_verified=False, expected_file=spec['relative_file'],
+                              candidate_path_for_collection=candidate,
+                              collection_action='Verify and inventory this original file/folder on ' + host + ': ' + candidate)
+                return record
+        record = missing('The source installation path for this required file/folder has not been collected or confirmed.')
+        record.update(expected_file=spec['relative_file'], candidate_path_for_collection=candidate,
+                      collection_action='Collect the original path and file inventory for ' + spec['relative_file'] + ' on ' + host + '; retain host, path, hash and read status. A renamed offline copy alone does not establish its installed path.')
+        return record
+
+    def groups(self, host):
+        data = catalog(); groups = {}; seen = set()
+        components = self.components(host)
+        web_numbers = Counter()
+        for component in components:
+            name = component['name'] or (PurePosixPath(component['root']).name if component['root'] else '')
+            match = re.fullmatch(r'SASServer(\d+)_(\d+)', name)
+            if component['kind'] == 'web_app_server' and match:
+                web_numbers[int(match[1])] += 1
+        for component in components:
+            for spec in data['specifications']:
+                if spec['kind'] != component['kind']:
+                    continue
+                product = spec['product']
+                if '{{instance}}' in product:
+                    name = component['name'] or (PurePosixPath(component['root']).name if component['root'] else None)
+                    match = re.fullmatch(r'SASServer(\d+)_(\d+)', name or '')
+                    instance = match[1].zfill(2) if match else name
+                    if match and (web_numbers[int(match[1])] > 1 or match[2] != '1'):
+                        instance += '_' + match[2]
+                    product = product.replace('{{instance}}', instance or MISSING)
+                path = self.path(spec, component, host)
+                signature = (product, path.get('value') or component['root'], spec['relative_file'])
+                if signature in seen:
+                    continue
+                seen.add(signature)
+                groups.setdefault(spec['group'], []).append({'product': product, 'path': path, 'component': component,
+                                                              'required_file': spec['relative_file'], 'origin_table': spec['origin_table']})
+        if not groups:
+            groups['Additional Configuration files'] = [{'product': MISSING, 'path': missing('No local component specification can be selected from the supplied evidence.'),
+                'required_file': None, 'component': None, 'origin_table': 455}]
+        for rows in groups.values():
+            rows.sort(key=lambda r: (r['product'].casefold(), r['path'].get('value') or r['required_file'] or ''))
+        return [(name, groups[name]) for name in data['group_order'] if name in groups]
+
+    def mapping(self):
+        supported = {s['kind'] for s in catalog()['specifications']} | {'metadata_server'}
+        unassigned = [row for row in self.r.inventory.get('metadata_configuration_components', [])
+                      if not any(self.belongs(row.get('registered_host'), h.get('hostname') or h.get('fqdn'))
+                                 for h in self.r.hosts)]
+        hosts = []
+        for h in self.r.hosts or [{'hostname': 'unidentified'}]:
+            host = h.get('hostname') or h.get('fqdn'); groups = self.groups(host)
+            counts = dict(Counter(row['path']['status'] for _, rows in groups for row in rows))
+            unmapped = [row for row in self.r.inventory.get('discovered_components', [])
+                        if self.belongs(row.get('scope', {}).get('host') or row.get('host'), host)
+                        and row.get('locality') in {'local', None} and row.get('type') not in supported]
+            hosts.append({'host': host, 'groups': [{'name': name, 'rows': rows} for name, rows in groups],
+                          'components_without_original_file_specification': unmapped,
+                          'path_statuses': counts, 'status': 'partial' if unassigned or unmapped or not self.topology.get('value') or any(row['path'].get('value') is None or row['path'].get('highlight') for _, rows in groups for row in rows) else 'recorded'})
+        return {'section_id': '4.1.4 Key Configuration Files', 'language': 'en', 'deployment': self.topology,
+                'hosts': hosts, 'source_template_sha256': catalog()['source_template_sha256'],
+                'metadata_components_not_assigned_to_supplied_hosts': unassigned,
+                'rule': 'Select original tier specifications per host. Consolidate applicable groups for All-in-One. Explicit paths are sourced; standard paths derived from evidenced roots are yellow and inferred. Unknown roots remain To be confirmed. Original headings, prose, labels and table formatting only.',
+                'limitations': ['Metadata configuration is recorded intent, not a filesystem/readability test.',
+                                'SASHome, a configuration root or a renamed file do not prove the original location of every expected configuration file.',
+                                'Declarations establish intended core tiers; optional CONNECT and DataFlux specifications require component evidence.',
+                                'Unassigned Metadata objects remain in the inventory; they do not establish local installation. Components without an original file specification require review outside the Word report.']}
+
+
+def render(model, host):
+    from .report import NS, TAG
+    data = catalog(); nodes = [etree.fromstring(data['intro_xml'].encode())]; origins = [350]; entries = []
+    for group, rows in model.groups(host):
+        definition = data['groups'][group]
+        nodes.append(etree.fromstring(definition['heading_xml'].encode())); origins.append(definition['heading_origin'])
+        table = etree.fromstring(data['table_xml'].encode()); prototype = table.findall('w:tr', NS)[1]; table.remove(prototype)
+        for number, row in enumerate(rows):
+            clone = deepcopy(prototype)
+            for p in clone.findall('.//w:p', NS):
+                for match in reversed(list(TAG.finditer(text_of(p)))):
+                    value = row['product'] if match[1] == 'product' else row['path'].get('value') or MISSING
+                    replace_range(p, match.start(), match.end(), str(value).replace('{{','{ {').replace('}}','} }'))
+                highlight_phrases(p, MISSING)
+                if row['path'].get('highlight') and row['path'].get('value'):
+                    highlight_phrases(p, str(row['path']['value']))
+            table.append(clone)
+            entries.append({'group': group, 'row': number, **row})
+        nodes.append(table); origins.append(definition['table_origin'])
+    for node in nodes:
+        for mark in node.xpath('.//w:bookmarkStart | .//w:bookmarkEnd', namespaces=NS):
+            mark.getparent().remove(mark)
+    return nodes, origins, entries
+
+
+def mapping_markdown(mapping):
+    """English, per-field audit alongside the Word, including collection actions."""
+    def cell(value):
+        return str(value or '').replace('|', '\\|').replace('\n', '<br>')
+    lines = ['# 4.1.4 Key Configuration Files — mapping', '',
+             'Confirmed means an explicit source reference, not a live filesystem test. '
+             'Provided means an attributed operator answer. Inferred paths combine an evidenced root '
+             'with the standard relative filename and remain yellow in Word. Unknown roots remain To be confirmed.', '',
+             'Only section 4.1.4 is revised. Original prose, labels and table design are retained.', '']
+    for host in mapping['hosts']:
+        lines += ['## ' + host['host'], '', 'Path statuses: ' + str(host['path_statuses']) + '.', '',
+                  '| Group / product | Required file/folder | Mapped path | Status | Source / locator |',
+                  '|---|---|---|---|---|']
+        for group in host['groups']:
+            for row in group['rows']:
+                record = row['path']
+                sources = ['{} — {}{}'.format(s.get('path', s.get('source_id', '')),
+                           s.get('locator', ''), ('; line ' + str(s['line'])) if s.get('line') else '')
+                           for s in record.get('sources', [])]
+                # Component mappings retain more specific Metadata field coordinates.
+                evidence = (row.get('component') or {}).get('evidence', {})
+                for field, s in evidence.get('field_sources', {}).items():
+                    sources.append('{}: {} — {}'.format(field, s.get('path', ''), s.get('locator', '')))
+                lines.append('| ' + ' | '.join(map(cell, [group['name'] + ' / ' + row['product'],
+                             row['required_file'], record.get('value') or MISSING, record['status'],
+                             '\n'.join(sources)])) + ' |')
+        lines += ['', '### Remaining collection checks', '']
+        for group in host['groups']:
+            for row in group['rows']:
+                record = row['path']
+                if record.get('collection_action'):
+                    lines.append('- ' + row['product'] + ' / ' + str(row['required_file']) + ': ' + record['collection_action'])
+    lines += ['', 'Run the portable collector on each actual host with the real SASHome and all configuration roots. '
+              'Retain the complete package and its original-path inventory, read states and hashes. '
+              'A conventional path becomes confirmed only when a matching source reference or inventory supports it. '
+              'No source script is executed by this report parser.', '',
+              'The JSON mapping additionally retains component evidence, transformations and unassigned/unknown components. '
+              'A populated path is not a claim that the corresponding service is running.', '']
+    return '\n'.join(lines)
+
+
+def revise_configuration(bundle, base_docx, output_docx):
+    from .report import Resolver, NS, _format_audit
+    from .evidence import validate_bundle
+    if not validate_bundle(bundle)['passed']:
+        raise ValueError('Invalid evidence bundle.')
+    output = Path(output_docx)
+    if output.exists():
+        raise FileExistsError(output)
+    contract = load_contract()
+    if hashlib.sha256(DEFAULT_TEMPLATE.read_bytes()).hexdigest() != contract['neutral_template_sha256']:
+        raise ValueError('Controlled template changed.')
+    with ZipFile(base_docx) as z:
+        parts = {n:z.read(n) for n in z.namelist()}
+    for name, digest in contract['immutable_parts'].items():
+        if hashlib.sha256(parts[name]).hexdigest() != digest:
+            raise ValueError('Original formatting resource differs: ' + name)
+    before = parts['word/document.xml']; body = list(etree.fromstring(before).find('w:body', NS))
+    start = next(i for i,n in enumerate(body) if text_of(n).strip() == 'Configuration Details')
+    positions = [i for i in range(start+1,len(body)) if text_of(body[i]).startswith('Key Configuration Files (')]
+    model = ConfigurationData(Resolver(bundle, {})); hosts = model.r.hosts or [{'hostname':'unidentified'}]
+    if len(positions) != len(hosts):
+        raise ValueError('Configuration sections do not match the supplied hosts.')
+    patches = []; audits = []
+    for i, host in zip(positions, hosts):
+        name = host.get('hostname') or host.get('fqdn')
+        if name != 'unidentified' and not any(h and '('+h+'):' in text_of(body[i]) for h in [name,host.get('fqdn')]):
+            raise ValueError('Configuration heading does not identify the expected host.')
+        end = next(j for j in range(i+1,len(body)) if text_of(body[j]).startswith('SAS Product Repositories ('))
+        nodes, origins, _ = render(model, name)
+        prototypes = [etree.fromstring(catalog()['intro_xml'].encode()), etree.fromstring(catalog()['table_xml'].encode()),
+                      *[etree.fromstring(g['heading_xml'].encode()) for g in catalog()['groups'].values()]]
+        audits.append(_format_audit(prototypes,nodes))
+        patches.append((i+1,end,nodes))
+    spans = body_child_spans(before); final = before
+    for start,end,nodes in reversed(patches):
+        a=spans[start][0]; b=spans[end-1][1]
+        final=final[:a]+b''.join(etree.tostring(n,encoding='UTF-8') for n in nodes)+final[b:]
+    etree.fromstring(final); afterspans=body_child_spans(final)
+    excluded={i for start,end,_ in patches for i in range(start,end)}
+    expected=[before[a:b] for i,(a,b) in enumerate(spans) if i not in excluded]
+    newexcluded=set();shift=0
+    for start,end,nodes in patches:
+        newexcluded.update(range(start+shift,start+shift+len(nodes)));shift+=len(nodes)-(end-start)
+    actual=[final[a:b] for i,(a,b) in enumerate(afterspans) if i not in newexcluded]
+    if expected != actual:
+        raise ValueError('Content outside Key Configuration Files changed.')
+    parts['word/document.xml']=final; output.parent.mkdir(parents=True,exist_ok=True)
+    with ZipFile(output,'x',ZIP_DEFLATED) as z:
+        for name,data in parts.items():z.writestr(name,data)
+    return {'document':str(output.resolve()),'page_mapping':model.mapping(),
+            'validation':{'status':'passed','replaced_body_ranges':[[a,b] for a,b,_ in patches],
+                          'other_body_xml_byte_identical':True,'other_zip_members_byte_identical':True,'formatting':audits,
+                          'base_document_sha256':hashlib.sha256(Path(base_docx).read_bytes()).hexdigest(),
+                          'document_sha256':hashlib.sha256(output.read_bytes()).hexdigest()}}

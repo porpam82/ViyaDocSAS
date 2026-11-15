@@ -1,0 +1,905 @@
+{
+  "retrieved_at": "2026-09-18T11:46:56.763547+00:00",
+  "collections": {
+    "sasadmincdc": {
+      "source": "https://go.documentation.sas.com/api/collections/sasadmincdc/versions?locale=en",
+      "source_sha256": "59761ef6a61410671b9450cf523509bff5f2cb10cd5cdff9cda56e8a51d7bf8b",
+      "versions": [
+        {
+          "version": "v_080",
+          "softwareVersion": "2026.09",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_079",
+          "softwareVersion": "2026.08",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_078",
+          "softwareVersion": "2026.07",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_077",
+          "softwareVersion": "2026.06",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_076",
+          "softwareVersion": "2026.05",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_075",
+          "softwareVersion": "2026.04",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_074",
+          "softwareVersion": "2026.03",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_073",
+          "softwareVersion": "2026.02",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_072",
+          "softwareVersion": "2026.01",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_071",
+          "softwareVersion": "2025.12",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_070",
+          "softwareVersion": "2025.11",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_069",
+          "softwareVersion": "2025.10",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_068",
+          "softwareVersion": "2025.09",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_067",
+          "softwareVersion": "2025.08",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_066",
+          "softwareVersion": "2025.07",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_065",
+          "softwareVersion": "2025.06",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_064",
+          "softwareVersion": "2025.05",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_063",
+          "softwareVersion": "2025.04",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_062",
+          "softwareVersion": "2025.03",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_061",
+          "softwareVersion": "2025.02",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_060",
+          "softwareVersion": "2025.01",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_059",
+          "softwareVersion": "2024.12",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_058",
+          "softwareVersion": "2024.11",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_057",
+          "softwareVersion": "2024.10",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_056",
+          "softwareVersion": "2024.09",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_055",
+          "softwareVersion": "2024.08",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_054",
+          "softwareVersion": "2024.07",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_053",
+          "softwareVersion": "2024.06",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_052",
+          "softwareVersion": "2024.05",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_051",
+          "softwareVersion": "2024.04",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_050",
+          "softwareVersion": "2024.03",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_049",
+          "softwareVersion": "2024.02",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_048",
+          "softwareVersion": "2024.01",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_047",
+          "softwareVersion": "2023.12",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_046",
+          "softwareVersion": "2023.11",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_045",
+          "softwareVersion": "2023.10",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_044",
+          "softwareVersion": "2023.09",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_043",
+          "softwareVersion": "2023.08",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_042",
+          "softwareVersion": "2023.07",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_041",
+          "softwareVersion": "2023.06",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_040",
+          "softwareVersion": "2023.05",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_039",
+          "softwareVersion": "2023.04",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_038",
+          "softwareVersion": "2023.03",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_037",
+          "softwareVersion": "2023.02",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_036",
+          "softwareVersion": "2023.01",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_035",
+          "softwareVersion": "2022.12",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_034",
+          "softwareVersion": "2022.11",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_033",
+          "softwareVersion": "2022.10",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_032",
+          "softwareVersion": "2022.09",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_031",
+          "softwareVersion": "2022.1.4",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_030",
+          "softwareVersion": "2022.1.3",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_029",
+          "softwareVersion": "2022.1.2",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_028",
+          "softwareVersion": "2022.1.1",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_027",
+          "softwareVersion": "2022.1",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_026",
+          "softwareVersion": "2021.2.6",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_025",
+          "softwareVersion": "2021.2.5",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_024",
+          "softwareVersion": "2021.2.4",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_023",
+          "softwareVersion": "2021.2.3",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_022",
+          "softwareVersion": "2021.2.2",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_021",
+          "softwareVersion": "2021.2.1",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_020",
+          "softwareVersion": "2021.2",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_019",
+          "softwareVersion": "2021.1.6",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_018",
+          "softwareVersion": "2021.1.5",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_017",
+          "softwareVersion": "2021.1.4",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_016",
+          "softwareVersion": "2021.1.3",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_015",
+          "softwareVersion": "2021.1.2",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_014",
+          "softwareVersion": "2021.1.1",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_013",
+          "softwareVersion": "2021.1",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_012",
+          "softwareVersion": "2020.1.5",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_011",
+          "softwareVersion": "2020.1.4",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_010",
+          "softwareVersion": "2020.1.3",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_009",
+          "softwareVersion": "2020.1.2",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_008",
+          "softwareVersion": "2020.1.1",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_001LTS",
+          "softwareVersion": "2020.1",
+          "lts": true,
+          "versionGroup": "Viya4"
+        }
+      ]
+    },
+    "itopscdc": {
+      "source": "https://go.documentation.sas.com/api/collections/itopscdc/versions?locale=en",
+      "source_sha256": "b8d463d06c723ebdd4f3285b34db1a0832145688c40c1c2582d92350b3d6cc65",
+      "versions": [
+        {
+          "version": "v_080",
+          "softwareVersion": "2026.09",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_079",
+          "softwareVersion": "2026.08",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_078",
+          "softwareVersion": "2026.07",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_077",
+          "softwareVersion": "2026.06",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_076",
+          "softwareVersion": "2026.05",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_075",
+          "softwareVersion": "2026.04",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_074",
+          "softwareVersion": "2026.03",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_073",
+          "softwareVersion": "2026.02",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_072",
+          "softwareVersion": "2026.01",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_071",
+          "softwareVersion": "2025.12",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_070",
+          "softwareVersion": "2025.11",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_069",
+          "softwareVersion": "2025.10",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_068",
+          "softwareVersion": "2025.09",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_067",
+          "softwareVersion": "2025.08",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_066",
+          "softwareVersion": "2025.07",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_065",
+          "softwareVersion": "2025.06",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_064",
+          "softwareVersion": "2025.05",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_063",
+          "softwareVersion": "2025.04",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_062",
+          "softwareVersion": "2025.03",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_061",
+          "softwareVersion": "2025.02",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_060",
+          "softwareVersion": "2025.01",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_059",
+          "softwareVersion": "2024.12",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_058",
+          "softwareVersion": "2024.11",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_057",
+          "softwareVersion": "2024.10",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_056",
+          "softwareVersion": "2024.09",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_055",
+          "softwareVersion": "2024.08",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_054",
+          "softwareVersion": "2024.07",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_053",
+          "softwareVersion": "2024.06",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_052",
+          "softwareVersion": "2024.05",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_051",
+          "softwareVersion": "2024.04",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_050",
+          "softwareVersion": "2024.03",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_049",
+          "softwareVersion": "2024.02",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_048",
+          "softwareVersion": "2024.01",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_047",
+          "softwareVersion": "2023.12",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_046",
+          "softwareVersion": "2023.11",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_045",
+          "softwareVersion": "2023.10",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_044",
+          "softwareVersion": "2023.09",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_043",
+          "softwareVersion": "2023.08",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_042",
+          "softwareVersion": "2023.07",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_041",
+          "softwareVersion": "2023.06",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_040",
+          "softwareVersion": "2023.05",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_039",
+          "softwareVersion": "2023.04",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_038",
+          "softwareVersion": "2023.03",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_037",
+          "softwareVersion": "2023.02",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_036",
+          "softwareVersion": "2023.01",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_035",
+          "softwareVersion": "2022.12",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_034",
+          "softwareVersion": "2022.11",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_033",
+          "softwareVersion": "2022.10",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_032",
+          "softwareVersion": "2022.09",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_031",
+          "softwareVersion": "2022.1.4",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_030",
+          "softwareVersion": "2022.1.3",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_029",
+          "softwareVersion": "2022.1.2",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_028",
+          "softwareVersion": "2022.1.1",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_027",
+          "softwareVersion": "2022.1",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_026",
+          "softwareVersion": "2021.2.6",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_025",
+          "softwareVersion": "2021.2.5",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_024",
+          "softwareVersion": "2021.2.4",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_023",
+          "softwareVersion": "2021.2.3",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_022",
+          "softwareVersion": "2021.2.2",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_021",
+          "softwareVersion": "2021.2.1",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_020",
+          "softwareVersion": "2021.2",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_019",
+          "softwareVersion": "2021.1.6",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_018",
+          "softwareVersion": "2021.1.5",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_017",
+          "softwareVersion": "2021.1.4",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_016",
+          "softwareVersion": "2021.1.3",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_015",
+          "softwareVersion": "2021.1.2",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_014",
+          "softwareVersion": "2021.1.1",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_013",
+          "softwareVersion": "2021.1",
+          "lts": true,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_012",
+          "softwareVersion": "2020.1.5",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_011",
+          "softwareVersion": "2020.1.4",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_010",
+          "softwareVersion": "2020.1.3",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_009",
+          "softwareVersion": "2020.1.2",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_008",
+          "softwareVersion": "2020.1.1",
+          "lts": false,
+          "versionGroup": "Viya4"
+        },
+        {
+          "version": "v_001LTS",
+          "softwareVersion": "2020.1",
+          "lts": true,
+          "versionGroup": "Viya4"
+        }
+      ]
+    }
+  }
+}

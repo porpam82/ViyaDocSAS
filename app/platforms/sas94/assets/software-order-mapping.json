@@ -1,0 +1,99 @@
+{
+  "schema": "sas94-page-mapping-v1",
+  "section": "2 Software Order Information",
+  "template_table": "T05",
+  "language": "en",
+  "notes": [
+    "The template supplies layout, labels and generic guidance only. It is never installation evidence.",
+    "Supplied SID values describe that licence file; they do not prove activation, current support entitlement or a running installation.",
+    "Technical Support Site Number is the SID site identifier. When more than one site exists, the table lists attributed sites; primary-site designation still needs confirmation.",
+    "Different licences from the same environment retain their order/site contexts and all sources. Contradictory values within one licence context require review.",
+    "Planned configuration is excluded. In particular, SiteID=00 is not a commercial Site Number.",
+    "Order XML time, depot creation time, SID birthday and filesystem timestamps are not treated as the commercial Order Date.",
+    "Operating Systems describes the ordered/licensed platform, not the measured Linux distribution.",
+    "By report-owner instruction, the customer representative slot reuses the customer name entered in the collector; this does not identify an individual contact.",
+    "By report-owner instruction, the depot-space slot may show observed occupied disk space, explicitly labelled occupied. The original template label remains unchanged; this is not a vendor minimum-size claim. A provisional manual override is highlighted for review and is never a global default.",
+    "Commercial order date and commercial/contract site identifiers require the corresponding Software Order E-mail or an attributed answer. An explicitly requested Installation Key is read from the matching original e-mail into the document; diagnostics retain its source reference rather than duplicating the value."
+  ],
+  "fields": [
+    {
+      "field": "software_order.order_number",
+      "element": "Order Number",
+      "rule": "SID Order value, corroborated by matching order.xml /order/@number and registry COMMON last_order; retain each order separately.",
+      "collection": "All tiers with a SID or depot: read selected SID labels and order_data/*/order.xml attributes; registry.xml supplies corroboration.",
+      "missing_action": "Supply the SID or order.xml for this environment, or the order number from its Software Order E-mail."
+    },
+    {
+      "field": "software_order.order_date",
+      "element": "Order Date",
+      "rule": "Explicit commercial order date only. No inference from media generation time, SID birthday or installation timestamps.",
+      "collection": "Read the Date field inside the SAS Software Order e-mail's Order Summary (.msg Unicode plain body or .eml plain body), with matching order/site context. Never use the transport Date header. An attributed answer is also supported; no Linux measurement supplies this date.",
+      "missing_action": "Obtain Order Date from the Software Order E-mail or the SAS order representative."
+    },
+    {
+      "field": "software_order.installation_key",
+      "element": "SAS Installation Key",
+      "rule": "On explicit report-owner request, render the Installation Key from the matching parsed order e-mail after verifying its original hash, order and technical site. Ordinary evidence exports do not include the value.",
+      "collection": "Report workstation: software-order --installation-key-from-order-email PATH reads the selected label directly into the document. The source path, hash and body-line locator are retained in the mapping.",
+      "missing_action": "Provide the applicable order e-mail for the requested document. Without an explicit document-inclusion request, the ordinary generation path retains its existing withheld default."
+    },
+    {
+      "field": "software_order.expiration_date",
+      "element": "Software Expiration Date",
+      "rule": "SID EXPIRE value, rendered in ISO date format. Preserve licence/site context; conflicting renewals need selection.",
+      "collection": "Selected SID EXPIRE statement or permitted SETINIT summary from an authorized SAS batch session.",
+      "missing_action": "Supply the applicable SID or permitted licence summary; verify which renewal is in scope if dates differ."
+    },
+    {
+      "field": "software_order.site_number",
+      "element": "Site Number",
+      "rule": "Explicit commercial Site Number only; do not copy SID SITE, contract number or plan SiteID placeholders.",
+      "collection": "No dependable host measurement. Use an attributed software_order.site_number answer.",
+      "missing_action": "Confirm the Site Number explicitly labelled in the Software Order E-mail."
+    },
+    {
+      "field": "software_order.site_name",
+      "element": "Site Name",
+      "rule": "SID SITEINFO NAME; an exactly matching order description corroborates it. Do not replace with the cover client label.",
+      "collection": "Selected SID SITEINFO NAME and order.xml /order/description/@v.",
+      "missing_action": "Supply the SID or an attributed order-site name for each applicable order."
+    },
+    {
+      "field": "software_order.contracts_site_number",
+      "element": "Contracts Site Number",
+      "rule": "Explicit Contracts Site Number only; never infer from the technical support site.",
+      "collection": "No equivalent local SAS command. Use an attributed software_order.contracts_site_number answer.",
+      "missing_action": "Obtain Contracts Site Number from the Software Order E-mail or the customer's SAS contract contact."
+    },
+    {
+      "field": "software_order.technical_support_sites[].display",
+      "element": "Technical Support Site Number (primary)",
+      "rule": "SID SITE, corroborated by order.xml /order/sids/sid/@setnumid when equal. A sole supplied site is listed without asserting support entitlement.",
+      "collection": "All tiers: selected SID SITE and order.xml sid setnumid; consolidate with order/site attribution.",
+      "missing_action": "Supply the relevant SID; for multiple sites, confirm which one is the primary support site."
+    },
+    {
+      "field": "software_order.operating_systems",
+      "element": "Operating Systems",
+      "rule": "Exact SID OSNAME platform label. Do not substitute the installed Linux distribution or infer a release.",
+      "collection": "Read selected SID SITEINFO OSNAME or permitted SETINIT platform labels.",
+      "missing_action": "Supply the SID platform or the operating systems explicitly listed in the order e-mail."
+    },
+    {
+      "field": "software_order.depot_space_required",
+      "element": "Space Required for Software Depot",
+      "rule": "Prefer the matching order e-mail's explicitly labelled Space Required for SAS Software Depot. It supersedes a provisional manual answer; an explicit non-provisional override remains authoritative. If no documented requirement exists, a complete live du measurement can fill the slot labelled occupied. Required space and occupied space remain distinct; do not sum distinct depots.",
+      "collection": "Import selected labels from the supplied SAS Software Order .msg/.eml at the report workstation. The Linux collector separately runs bounded du -sh and du -sk against the full Depot, retaining numeric usage and provenance. Offline copies do not establish the SAS host's occupied size.",
+      "missing_action": "Run the collector against the full Depot path or provide an attributed size with units. Resolve multiple depot/host observations explicitly. Temporary case values are not defaults for other customers."
+    },
+    {
+      "field": "software_order.customer_representative",
+      "element": "SAS Installation Representative (customer)",
+      "rule": "Use the customer name recorded as identity.client by the collector, per explicit report-owner instruction. Retain that answer's provenance; do not substitute a licence site name, Linux account or depot creation user. A field-specific attributed answer can override it.",
+      "collection": "Reuse the existing customer/project question. No duplicate contact question is required for this mapping.",
+      "missing_action": "Supply or resolve the customer name entered in the collector."
+    }
+  ],
+  "template_page": 7,
+  "section_id": "software-order"
+}

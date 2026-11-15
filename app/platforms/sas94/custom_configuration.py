@@ -1,0 +1,121 @@
+"""Section 4.1.9: observed settings with explicitly authorized report defaults.
+
+Values are source observations; defaults are reporting policy, not a measured
+before/after change. No client paths or example configuration live here.
+"""
+from pathlib import Path, PurePosixPath
+import hashlib
+import re
+
+from .engagement import missing
+
+
+def relevant(category,path,row):
+    name=PurePosixPath(path).name.lower()
+    if category=='jvm_options':return True
+    if category in {'authentication','authentication_configuration'}:return name=='sasauth' and bool(row.get('pam_type'))
+    if name=='sasenv_local':return category in {'configuration','configuration_expressions'}
+    if name=='sasauth.conf':return row.get('key','').lower() in {'methods','pamservice','pam_service'}
+    if name in {'sasv9_local.cfg','sasv9_usermods.cfg'}:
+        return category=='configuration'
+    return name.endswith('.cfg') and row.get('key','').upper() in {'WORK','UTILLOC','MEMSIZE','SORTSIZE'}
+
+
+def setting_lines(observations):
+    """Retain source order, repeated assignments and unexpanded expressions."""
+    from .remaining_data import rec
+    result=[];seen=set()
+    for row in sorted(observations,key=lambda r:r.get('source',{}).get('line') or 0):
+        if row.get('pam_type') and row.get('arguments_exported') is False and not row.get('arguments'):
+            # A newer parser may recover arguments omitted by an older import of
+            # the exact same source line/snapshot. Keep the complete projection.
+            if any(other.get('arguments_exported') is True
+                   and other.get('source',{}).get('line')==row.get('source',{}).get('line')
+                   and all(other.get(k)==row.get(k) for k in ('pam_type','control','module','include_reference'))
+                   for other in observations):continue
+        path=row['source']['path'];name=PurePosixPath(path).name.lower()
+        if row.get('option'):continue  # JVM display is deliberately only Xmx/Xms.
+        key=row.get('key');value=row.get('value')
+        if row.get('pam_type'):
+            value=' '.join(str(v) for v in (row['pam_type'],row.get('control'),
+                             row.get('module') or row.get('include_reference'),row.get('arguments')) if v)
+        elif value is None:continue
+        elif name=='sasenv_local':value=str(key)+'='+str(value)
+        elif name=='sasauth.conf':value=str(key)+'='+str(value)
+        else:value='-'+str(key)+' '+('"'+str(value)+'"' if any(c.isspace() for c in str(value)) else str(value))
+        identity=(row.get('source',{}).get('line'),value)
+        if identity in seen:continue
+        seen.add(identity)
+        item=rec(value,row,'Selected source configuration, in file order; expressions are literal and not expanded. No runtime or historical change test.')
+        if row.get('arguments_exported') is False:
+            item.update(highlight=True,reason='Some PAM module arguments were omitted by the collection policy.')
+        result.append(item)
+    return result
+
+
+def policy(value,locator):
+    from .remaining_data import rec
+    path=Path(__file__).resolve().parents[3]/'docs/sas94/CUSTOM_CONFIGURATION.md'
+    source={'path':str(path),'sha256':hashlib.sha256(path.read_bytes()).hexdigest(),
+            'locator':locator,'type':'user_authorized_reporting_rule'}
+    record=rec(value,{'source':source,'evidence_class':'operator_assertion','method':'manual'},
+               'User-authorized report default (2026-11-12); not an automatically observed change history.')
+    record['method']='report_default'
+    return record
+
+
+def heap_text(option,value):
+    # Keep the source spelling and units; no MB/GB conversion or rounding.
+    return option.lstrip('-').lower()+' '+str(value)
+
+
+def apply_defaults(row):
+    setenv=bool(re.fullmatch(r'setenv(?:[0-9]+_[0-9]+)?\.sh',row['filename'].get('value') or '',re.I))
+    if not row['type'].get('value'):row['type']=policy('Modification','defaults.type')
+    if not row['reason'].get('value'):
+        row['reason']=policy('Performance' if setenv else 'Configuration',
+                             'defaults.setenv.reason' if setenv else 'defaults.other.reason')
+    if setenv:
+        row['change'].update(highlight=True,review_required=True,
+                             review_reason='Always highlighted for the user to confirm the JVM sizing.')
+    return row
+
+
+def usermods_display(source):
+    """Hide the leading comment banner; retain the collected snapshot intact."""
+    text=source['value'];offset=0
+    # Only leading standalone blocks are presentation boilerplate. Do not
+    # interpret inline comments or comment markers in quoted option values.
+    while match := re.match(r'\s*/\*(?:(?!\*/).)*\*/[ \t]*(?:\r?\n|$)',text[offset:],re.S):
+        offset+=match.end()
+    if not offset:return {**source,'verbatim_source_text':True}
+    remainder=text[offset:]
+    spacing=re.match(r'(?:[ \t]*\r?\n)*',remainder).end()
+    offset+=spacing
+    return {**source,'value':text[offset:],'verbatim_source_text':True,
+            'display_omitted_leading_lines':text[:offset].count('\n'),
+            'derivation':'Leading comment banner omitted from report only, as requested; remaining source characters unchanged. Complete file retained in collection evidence.'}
+
+
+def custom_row(candidate):
+    from .remaining_data import rec
+    name=candidate['filename']['value'];settings=candidate['current_settings']
+    jvm=any(k in settings for k in ('-Xmx','-Xms'))
+    lines=candidate['setting_lines']
+    if jvm:
+        selected=[settings.get(k) for k in ('-Xmx','-Xms')]
+        texts=[heap_text(k,v['value']) if v and v.get('value') else k.lstrip('-').lower()+' To be confirmed'
+               for k,v in zip(('-Xmx','-Xms'),selected)]
+        change=rec('\n'.join(texts),[v for v in selected if v and v.get('value')],
+                   'Only Xmx and Xms from the source; original value spelling and units preserved.')
+        if any(not v or not v.get('value') for v in selected):change['highlight']=True
+    elif name.lower()=='sasv9_usermods.cfg' and candidate.get('source_text',{}).get('value') is not None:
+        change=usermods_display(candidate['source_text'])
+    elif lines:
+        change=rec('\n'.join(v['value'] for v in lines),lines,'Source-backed settings; user requests their display as the custom-configuration entry.')
+        if any(v.get('highlight') for v in lines):change['highlight']=True
+        if name.lower()=='sasv9_usermods.cfg':
+            change.update(highlight=True,reason='Complete original text has not been collected; this is a selected-field reconstruction.')
+    else:change=missing('No permitted source settings collected.')
+    return apply_defaults({'type':policy('Modification','defaults.type'),'directory':candidate['directory'],
+            'filename':candidate['filename'],'change':change,'reason':missing('No explicit reason.')})

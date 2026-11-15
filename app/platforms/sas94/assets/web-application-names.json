@@ -1,0 +1,139 @@
+{
+  "schema": "sas94-web-application-labels-v1",
+  "language": "en",
+  "policy": "Presentation aliases only. WAR-to-Metadata associations are catalogue mappings, not observed deployment relationships. Record label inference and original identifiers; never use labels to infer installed products or log filenames.",
+  "applications": {
+    "sas.authorization.services.war": {
+      "name": "SAS Authorization Services",
+      "metadata_stem": null
+    },
+    "sas.biws.war": {
+      "name": "SAS BI Web Services for Java",
+      "metadata_stem": "biws"
+    },
+    "sas.htmlthemecontent.war": {
+      "name": "SAS Theme Content Service",
+      "metadata_stem": "flexthemes.htmlthemecontent"
+    },
+    "sas.htmlthemedesigner.war": {
+      "name": "SAS Theme Designer",
+      "metadata_stem": "flexthemes.htmlthemedesigner"
+    },
+    "sas.identity.services.war": {
+      "name": "SAS Identity Services",
+      "metadata_stem": null
+    },
+    "sas.preferences.war": {
+      "name": "SAS Preferences Manager",
+      "metadata_stem": "preferences"
+    },
+    "sas.principal.services.war": {
+      "name": "SAS Principal Services",
+      "metadata_stem": null
+    },
+    "sas.shared.apps.war": {
+      "name": "SAS Shared Applications",
+      "metadata_stem": "sharedapps"
+    },
+    "sas.storedprocess.war": {
+      "name": "SAS Stored Process Web Application",
+      "metadata_stem": "storedprocess"
+    },
+    "sas.svcs.admin.backup.war": {
+      "name": "SAS Deployment Backup and Recovery Tool",
+      "metadata_stem": "svrbakupevm"
+    },
+    "sas.svcs.logon.war": {
+      "name": "SAS Logon Manager",
+      "metadata_stem": "svcslogon"
+    },
+    "sas.svcs.scs.war": {
+      "name": "SAS Content Server",
+      "metadata_stem": "svcs.scs"
+    },
+    "sas.theme.default.war": {
+      "name": "SAS Default Theme",
+      "metadata_stem": null
+    },
+    "sasweb.war": {
+      "name": "SAS Shared Web Assets",
+      "metadata_stem": "sasweb"
+    },
+    "sas.wip.access.war": {
+      "name": "SAS Web Infrastructure Platform Client Access",
+      "metadata_stem": "wipaccess"
+    },
+    "sas.wip.admin.war": {
+      "name": "SAS Web Administration Console",
+      "metadata_stem": "wipadmin"
+    },
+    "sas.wip.services.war": {
+      "name": "SAS Web Infrastructure Platform Services",
+      "metadata_stem": "wipservices"
+    },
+    "sas.wip.soapservices.war": {
+      "name": "SAS Web Infrastructure Platform Soap Services",
+      "metadata_stem": "wipsoapservices"
+    },
+    "sas.workflow.war": {
+      "name": "SAS Workflow Services",
+      "metadata_stem": "workflow"
+    },
+    "sas.workflow.webservice.war": {
+      "name": "SAS Workflow Web Services",
+      "metadata_stem": "workflowwebservice"
+    },
+    "sas.bitransportservices.war": {
+      "name": "SAS Visual Analytics Transport",
+      "metadata_stem": "bits"
+    },
+    "sas.lasr.authorization.war": {
+      "name": "SAS LASR Authorization",
+      "metadata_stem": "las"
+    },
+    "sas.searchsas.war": {
+      "name": "Search Interface to SAS Content",
+      "metadata_stem": "searchsas"
+    },
+    "sas.va.linkservices.war": {
+      "name": "SAS Visual Analytics",
+      "metadata_stem": "link"
+    },
+    "sas.visualanalyticsadministrator.war": {
+      "name": "SAS Visual Analytics Administrator",
+      "metadata_stem": "biprepmid"
+    },
+    "sas.visualanalyticsdesigner.war": {
+      "name": "SAS Visual Analytics Designer",
+      "metadata_stem": "bidesignmid"
+    },
+    "sas.visualanalyticsexplorer.war": {
+      "name": "SAS Visual Analytics Explorer",
+      "metadata_stem": "vae"
+    },
+    "sas.visualanalyticsgraphbuilder.war": {
+      "name": "SAS Visual Analytics Graph Builder",
+      "metadata_stem": "bivagbmid"
+    },
+    "sas.visualanalyticshub.war": {
+      "name": "SAS Visual Analytics Hub",
+      "metadata_stem": "bicentralmid"
+    },
+    "sas.visualanalyticsviewer.war": {
+      "name": "SAS Visual Analytics Viewer",
+      "metadata_stem": "biviewermid"
+    },
+    "sas.visualdatabuilder.war": {
+      "name": "SAS Visual Data Builder",
+      "metadata_stem": "bidbldmid"
+    },
+    "sas.environmentmanager.war": {
+      "name": "SAS Environment Manager Mid-Tier",
+      "metadata_stem": "admappmid"
+    },
+    "sas.sasstudio.war": {
+      "name": "SAS Studio",
+      "metadata_stem": "studiomid"
+    }
+  }
+}

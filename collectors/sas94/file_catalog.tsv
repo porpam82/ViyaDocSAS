@@ -1,0 +1,231 @@
+id	roles	root	pattern	mode	requirement	sensitive	purpose
+level_cfg	all	config	sasv9.cfg	cfg	component	yes	Level configuration and parent references
+level_usermods	all	config	sasv9_usermods.cfg	cfg	optional	yes	Level options selected by administrator
+context_cfg	compute,workspace,stored-process	config	*/sasv9.cfg	cfg	component	yes	Configured application context SAS options
+context_usermods	compute,workspace,stored-process	config	*/sasv9_usermods.cfg	cfg	optional	yes	Configured application context overrides
+level_servers	all	config	sas.servers	startup	component	yes	Selected startup statements, companion flags, file guards, source references and controller account intent; omitted or indirect flow requires review; never execute
+level_servers_pre	all	config	sas.servers.pre	startup	optional	yes	Selected preamble calls and executable guards; optional definitions are not installed services; membership requires a main controller call; never execute
+level_servers_mid	all	config	sas.servers.mid	startup	optional	yes	Selected Middle Tier calls, file guards and dynamic instance enumeration expressions; conditions not evaluated; membership requires a main controller call; never execute
+level_manage_servers	all	config	manageservers.sh	shell_env	optional	yes	Selected literal control environment; no script execution or inferred service actions
+service_environment_agent	middle-tier	config	Web/SASEnvironmentManager/agent-*/bin/hq-agent.sh	service_control	topology	yes	Environment Manager agent control path and selected literal settings; no execution; selected literal argument-dispatch labels for Operands
+service_environment_server	middle-tier	config	Web/SASEnvironmentManager/server-*/bin/hq-server.sh	service_control	topology	yes	Environment Manager server control path and selected literal settings; no execution; selected literal argument-dispatch labels for Operands
+service_cache_locator	middle-tier	config	Web/geode/instances/*/geode-locator.sh	service_control	topology	yes	Each configured cache locator control path and selected settings; no execution; selected literal argument-dispatch labels for Operands
+service_broker	middle-tier	config	Web/activemq/bin/activemq	service_control	topology	yes	Extensionless broker launcher; selected literal settings only; no execution; selected literal argument-dispatch labels for Operands
+service_httpd_control	middle-tier,web	config	Web/WebServer/bin/httpdctl	service_control	topology	yes	Extensionless Web Server launcher; selected literal settings only; no execution; selected literal argument-dispatch labels for Operands
+service_deployment_agent	all	sas_home	SASDeploymentAgent/*/agent.sh	service_control	topology	yes	Deployment Agent control path and selected literal settings; no execution; selected literal argument-dispatch labels for Operands
+service_deployment_agent_admin	all	sas_home	SASDeploymentAgent/*/agentadmin.sh	service_control	topology	yes	Deployment Agent administration script; selected argument-dispatch labels and technical settings; no execution; multi-argument or delegated syntax remains subject to source review
+service_deployment_tester	all	config	DeploymentTesterServer/DeploymentTesterServer.sh	service_control	topology	yes	Deployment Tester control path and selected literal settings; no tests executed; selected literal argument-dispatch labels for Operands
+service_information_retrieval	middle-tier	config	Applications/SASInformationRetrievalStudioforSAS/IRStudio.sh	service_control	topology	yes	Information Retrieval Studio control path and selected settings; no execution; selected literal argument-dispatch labels for Operands
+service_custom_web_control	middle-tier	config	Web/WebAppServer/*/bin/tcruntime-ctl.sh	service_control	topology	yes	Web control scripts including custom instance names; no execution; selected literal argument-dispatch labels for Operands
+level_env	all	config	level_env.sh	shell_env	optional	yes	Literal permitted SAS environment assignments; never sourced or executed
+config_crt	all	config	*.crt	certificate	optional	public	Public certificate metadata within confirmed configuration root
+config_cer	all	config	*.cer	certificate	optional	public	Public DER or PEM certificate metadata
+config_pem	all	config	*.pem	certificate	optional	yes	Public certificate blocks only; no private-key material
+config_private_key	all	config	*.key	inventory	optional	yes	Private key path metadata only; contents never opened or copied
+config_keystore	all	config	*.jks	inventory	optional	yes	Truststore or keystore file metadata only
+config_pkcs12	all	config	*.p12	inventory	optional	yes	PKCS12 file metadata only
+config_pfx	all	config	*.pfx	inventory	optional	yes	PFX file metadata only
+config_kdb	all	config	*.kdb	inventory	optional	yes	Key database metadata only
+config_stash	all	config	*.stash	inventory	optional	yes	Credential stash metadata only; contents never opened
+metadata_oma	metadata	config	SASMeta/MetadataServer/omaconfig.xml	xml	component	yes	OMA properties and permitted port repository references
+metadata_oma_variant	metadata	config	*/MetadataServer/omaconfig.xml	xml	topology	yes	Metadata context with a nonstandard context name
+metadata_cfg	metadata	config	SASMeta/MetadataServer/sasv9.cfg	cfg	component	yes	Metadata SAS startup configuration
+metadata_usermods	metadata	config	SASMeta/MetadataServer/sasv9_usermods.cfg	cfg	optional	yes	Metadata configured overrides
+metadata_start	metadata	config	*/MetadataServer/MetadataServer.sh	service_control	component	yes	Literal permitted technical assignments in known SAS control source; commands and dynamic expressions omitted; never execute; selected literal argument-dispatch labels for Operands
+metadata_start_usermods	metadata	config	*/MetadataServer/MetadataServer_usermods.sh	shell_env	optional	yes	Literal permitted Metadata launcher environment overrides; no script execution
+metadata_log_config	metadata	config	*/MetadataServer/logconfig*.xml	xml	component	yes	Configured appenders and log destinations
+metadata_repositories	metadata	config	*/MetadataServer/MetadataRepositories/*	inventory	topology	yes	Repository file inventory only; no repository data copied
+metadata_rposmgr	metadata	config	*/MetadataServer/rposmgr/*	inventory	topology	yes	Repository manager file inventory only
+metadata_logs	metadata	config	*/MetadataServer/Logs/*.log	log	component	yes	Recent bounded Metadata severity counts and line references
+metadata_journal_inventory	metadata	config	*/MetadataServer/Journal/MetadataJournal.dat	inventory	optional	yes	Journal path and size only; repository contents never read
+scheduling_log_config	compute	config	SchedulingServer/logconfig*.xml	xml	component	yes	Scheduling appender destinations and rotation patterns
+scheduling_cfg	compute	config	SchedulingServer/sasv9*.cfg	cfg	component	yes	Selected scheduling logging configuration and options
+scheduling_start	compute	config	SchedulingServer/SchedulingServer*.sh	service_control	component	yes	Static permitted launcher settings; no execution; unresolved expressions reported; selected literal argument-dispatch labels for Operands
+workspace_cfg	compute,workspace	config	*/WorkspaceServer/sasv9.cfg	cfg	component	yes	Workspace SAS options and paths
+workspace_usermods	compute,workspace	config	*/WorkspaceServer/sasv9_usermods.cfg	cfg	optional	yes	Workspace SAS option overrides
+workspace_autoexec	compute,workspace	config	*/WorkspaceServer/autoexec*.sas	sas	optional	yes	Only safe literal LIBNAME and include references; never execute
+workspace_start	compute,workspace	config	*/WorkspaceServer/WorkspaceServer*.sh	shell_env	component	yes	Literal permitted technical assignments in known SAS control source; commands and dynamic expressions omitted; never execute
+workspace_log_config	compute,workspace	config	*/WorkspaceServer/logconfig*.xml	xml	optional	yes	Workspace logging destinations
+workspace_logs	compute,workspace	config	*/WorkspaceServer/Logs/*.log	log	optional	yes	Recent bounded Workspace log observations
+pooled_cfg	compute,workspace	config	*/PooledWorkspaceServer/sasv9*.cfg	cfg	topology	yes	Pooled Workspace options and paths
+pooled_autoexec	compute,workspace	config	*/PooledWorkspaceServer/autoexec*.sas	sas	topology	yes	Pooled Workspace literal library and include references
+pooled_start	compute,workspace	config	*/PooledWorkspaceServer/PooledWorkspaceServer*.sh	shell_env	topology	yes	Literal permitted technical assignments in known SAS control source; commands and dynamic expressions omitted; never execute
+pooled_log_config	compute,workspace	config	*/PooledWorkspaceServer/logconfig*.xml	xml	topology	yes	Pooled Workspace logging destinations
+pooled_logs	compute,workspace	config	*/PooledWorkspaceServer/Logs/*.log	log	topology	yes	Recent bounded Pooled Workspace logs
+stored_cfg	compute,stored-process	config	*/StoredProcessServer/sasv9*.cfg	cfg	topology	yes	Stored Process Server options and paths
+stored_autoexec	compute,stored-process	config	*/StoredProcessServer/autoexec*.sas	sas	topology	yes	Stored Process literal library and include references
+stored_start	compute,stored-process	config	*/StoredProcessServer/StoredProcessServer*.sh	shell_env	topology	yes	Literal permitted technical assignments in known SAS control source; commands and dynamic expressions omitted; never execute
+stored_log_config	compute,stored-process	config	*/StoredProcessServer/logconfig*.xml	xml	topology	yes	Stored Process logging destinations
+stored_logs	compute,stored-process	config	*/StoredProcessServer/Logs/*.log	log	topology	yes	Recent bounded Stored Process logs
+batch_cfg	compute	config	*/BatchServer/sasv9*.cfg	cfg	topology	yes	Batch Server SAS options and paths
+batch_autoexec	compute	config	*/BatchServer/autoexec*.sas	sas	topology	yes	Batch literal library and include references
+batch_start	compute	config	*/BatchServer/*BatchServer*.sh	shell_env	topology	yes	Literal permitted technical assignments in known SAS control source; commands and dynamic expressions omitted; never execute
+batch_log_config	compute	config	*/BatchServer/logconfig*.xml	xml	topology	yes	Batch logging destinations
+batch_logs	compute	config	*/BatchServer/Logs/*.log	log	topology	yes	Recent bounded Batch logs
+spawner_start	compute,object-spawner	config	ObjectSpawner/ObjectSpawner*.sh	service_control	component	yes	Literal permitted technical assignments in known SAS control source; commands and dynamic expressions omitted; never execute; selected literal argument-dispatch labels for Operands
+spawner_cfg	compute,object-spawner	config	ObjectSpawner/*.cfg	cfg	optional	yes	Recognized Object Spawner option files
+spawner_metadata	compute,object-spawner	config	ObjectSpawner/metadataConfig.xml	xml	topology	yes	Metadata connection properties; authentication secrets excluded
+spawner_omr	compute,object-spawner	config	ObjectSpawner/omrconfig.xml	xml	topology	yes	Alternative Metadata connection configuration
+spawner_log_config	compute,object-spawner	config	ObjectSpawner/logconfig*.xml	xml	component	yes	Object Spawner logging destinations
+spawner_logs	compute,object-spawner	config	ObjectSpawner/Logs/*.log	log	component	yes	Recent bounded Spawner logs
+web_server_xml	middle-tier	config	Web/WebAppServer/SASServer*/conf/server.xml	xml	topology	yes	SAS Web Application Server connectors ports TLS references
+web_context_xml	middle-tier	config	Web/WebAppServer/SASServer*/conf/context.xml	xml	optional	yes	Recognized context properties only; resource passwords excluded
+web_external_context_xml	middle-tier	config	Web/WebAppServer/*/conf/Catalina/localhost/*.xml	xml	topology	yes	External application Context path and docBase attributes; credentials and resource definitions omitted
+web_catalina	middle-tier	config	Web/WebAppServer/SASServer*/conf/catalina.properties	properties	optional	yes	Permitted paths and network properties
+web_jvm	middle-tier	config	Web/WebAppServer/SASServer*/bin/setenv.sh	shell_env	optional	yes	Literal permitted Java paths and selected JVM settings; no variable expansion or execution
+web_app_start	middle-tier	config	Web/WebAppServer/SASServer*/bin/*.sh	shell_env	topology	yes	Literal permitted technical assignments in known SAS control source; commands and dynamic expressions omitted; never execute
+web_app_logs	middle-tier	config	Web/WebAppServer/SASServer*/logs/*.log	log	topology	yes	Recent bounded Web Application Server logs
+web_app_out	middle-tier	config	Web/WebAppServer/SASServer*/logs/*.out	log	optional	yes	Recent bounded application standard-output logs
+web_application_logs	middle-tier	config	Web/Logs/*/*.log	log	topology	yes	Recent bounded SAS web application log observations, including custom instance names
+web_application_log_inventory	middle-tier	config	Web/Logs/*/*	inventory	topology	yes	File names and sizes including rotated compressed or nonstandard application logs; contents not copied
+component_log_inventory	all	config	*/Logs/*	inventory	optional	yes	Additional component log names and sizes including rotated logs; content not copied
+web_war_inventory	middle-tier	config	Web/WebAppServer/*/sas_webapps/*.war	inventory	topology	yes	Packed WAR path and size only; exploded WAR boundaries exported by discovery; no archive payload copied
+web_sas_properties	middle-tier	config	Web/Common/*.properties	properties	optional	yes	Recognized shared web configuration properties
+web_app_properties	middle-tier	config	Web/WebAppServer/SASServer*/conf/*.properties	properties	optional	yes	Recognized web server property files
+httpd_main	middle-tier,web	config	Web/WebServer/conf/httpd.conf	httpd	topology	yes	HTTP Listen ServerName and TLS directives
+httpd_extra	middle-tier,web	config	Web/WebServer/conf/extra/*.conf	httpd	optional	yes	Recognized included HTTP configuration directives
+httpd_sas	middle-tier,web	config	Web/WebServer/conf/sas.conf	httpd	optional	yes	Recognized SAS Web Server configuration
+httpd_start	middle-tier,web	config	Web/WebServer/bin/*.sh	shell_env	optional	yes	Literal permitted technical assignments in known SAS control source; commands and dynamic expressions omitted; never execute
+httpd_logs	middle-tier,web	config	Web/WebServer/logs/*.log	log	topology	yes	Recent bounded HTTP error access or SSL log observations
+httpd_named_logs	middle-tier,web	config	Web/WebServer/logs/*_log	log	optional	yes	Apache error_log access_log naming variant
+web_certificates	middle-tier,web	config	Web/*.crt	certificate	optional	public	Public certificate metadata only
+web_certificates_pem	middle-tier,web	config	Web/*.pem	certificate	optional	yes	Public CERTIFICATE blocks only; private key blocks never copied
+web_keystores	middle-tier,web	config	Web/*.jks	inventory	optional	yes	Truststore or keystore reference inventory only
+web_pkcs12	middle-tier,web	config	Web/*.p12	inventory	optional	yes	PKCS12 file metadata only; never open or copy contents
+grid_conf	grid	grid	lsf.conf	grid	component	yes	LSF paths ports and selected cluster parameters
+grid_shared	grid	grid	lsf.shared	grid	component	yes	Selected LSF shared resource model type tables
+grid_cluster	grid	grid	lsf.cluster.*	grid	component	yes	Selected configured cluster host group tables
+grid_queues	grid	grid	lsb.queues	grid	topology	yes	Queue names and allowed non-executing settings
+grid_queues_nested	grid	grid	*/lsb.queues	grid	topology	yes	Queue configuration under lsbatch cluster configdir
+grid_hosts	grid	grid	lsb.hosts	grid	topology	yes	Configured LSF batch host limits
+grid_hosts_nested	grid	grid	*/lsb.hosts	grid	topology	yes	Batch host configuration under cluster configdir
+grid_params	grid	grid	lsb.params	grid	topology	yes	Selected LSF batch configuration parameters
+grid_params_nested	grid	grid	*/lsb.params	grid	topology	yes	Batch parameters under cluster configdir
+grid_logs	grid	grid	*.log	log	optional	yes	Recent bounded Grid logs within the selected Grid root
+grid_logs_nested	grid	grid	*/*.log	log	optional	yes	Recent bounded Grid logs in nested directories
+sas_grid_cfg	grid,compute	config	*/GridServer/*.cfg	cfg	topology	yes	SAS Grid Server options and paths
+sas_grid_usermods	grid,compute	config	*/GridServer/*usermods*.sh	shell_env	optional	yes	Literal permitted SAS Grid environment overrides; no hooks or script execution
+sas_grid_autoexec	grid,compute	config	*/GridServer/autoexec*.sas	sas	optional	yes	SAS Grid literal library and include references
+foundation_cfg	all	sas_home	SASFoundation/9.4/sasv9.cfg	cfg	component	yes	Foundation installation configuration
+foundation_nls	all	sas_home	SASFoundation/9.4/nls/*/sasv9.cfg	cfg	topology	yes	Locale-specific Foundation configuration
+foundation_sas	all	sas_home	SASFoundation/9.4/sas	inventory	component	no	SAS executable inventory; batch invocation separately authorized
+foundation_start	all	sas_home	SASFoundation/9.4/bin/sasenv*	shell_env	optional	yes	Literal permitted SAS Foundation environment settings; never sourced or executed
+registry_xml	all	sas_home	deploymntreg/registry.xml	xml	component	yes	Recorded installed products versions maintenance and paths
+registry_xml_variant	all	sas_home	SASDeploymentRegistry/9.4/registry.xml	xml	topology	yes	Alternative SAS Deployment Registry location
+registry_txt	all	sas_home	deploymntreg/DeploymentRegistry.txt	registry_text	optional	yes	Recorded text product versions and hotfix entries
+registry_txt_variant	all	sas_home	SASDeploymentRegistry/9.4/DeploymentRegistry.txt	registry_text	optional	yes	Alternative text deployment inventory
+installation_logs	all	sas_home	InstallMisc/InstallLogs/*.log	log	optional	yes	Recent bounded installation logs
+deployment_logs	all	sas_home	SASDeploymentManager/9.4/Logs/*.log	log	optional	yes	Recent bounded Deployment Manager logs
+plan_selected	all	plan	*	xml	topology	yes	Explicitly selected deployment plan; planned facts only
+config_plan	all	config	Utilities/DeploymentRegistry/plan.xml	xml	optional	yes	Recognized configuration copy of a plan
+config_responses	all	config	*.response	response	optional	yes	Deployment Wizard selections; secrets excluded
+config_nested_responses	all	config	*/*.response	response	optional	yes	Nested Deployment Wizard response files
+home_responses	all	sas_home	*.response	response	optional	yes	Installation response files in SASHome root
+home_nested_responses	all	sas_home	*/*.response	response	optional	yes	Nested installation response files
+depot_plan	all	depot	plan.xml	xml	optional	yes	Depot deployment plan when present
+depot_planfile	all	depot	plan_files/*.xml	xml	optional	yes	Recognized depot plan variants
+depot_order	all	depot	order_data/*/order.xml	xml	optional	yes	Selected order number description SID identifiers and media metadata; no keys; media time is not commercial Order Date
+depot_order_root	all	depot	order.xml	xml	optional	yes	Selected depot order attributes at an explicitly selected order root
+depot_order_extension	all	depot	order_data/*/order_ext.xml	inventory	optional	yes	Creation metadata is not commercial Order Date or customer representative; inventory only
+depot_platform_requirements	all	depot	order_data/*/platreq.xml	inventory	optional	no	Platform requirements inventory; do not infer required depot space from an unvalidated schema
+depot_sid	all	depot	sid_files/*.txt	sid	topology	yes	Selected SID site validity and licensed product summaries
+depot_sid_extension	all	depot	sid_files/*.sid	sid	optional	yes	SID extension variant; selected labels only
+depot_root_sid	all	depot	SAS94_*.txt	sid	optional	yes	SAS94 SID distribution file at depot root
+extra_logs	all	logs	*.log	log	optional	yes	Operator-selected recent logs
+extra_logs_nested	all	logs	*/*.log	log	optional	yes	Operator-selected nested recent logs
+extra_out	all	logs	*.out	log	optional	yes	Operator-selected recent output logs
+extra_out_nested	all	logs	*/*.out	log	optional	yes	Operator-selected nested output logs
+additional_registry	all	additional	*registry.xml	xml	optional	yes	Operator-selected XML inventory copy; no inferred source-host ownership
+additional_registry_text	all	additional	*DeploymentRegistry.txt	registry_text	optional	yes	Operator-selected text deployment inventory copy
+additional_response	all	additional	*.response	response	optional	yes	Operator-selected response files
+additional_plan	all	additional	*plan*.xml	xml	optional	yes	Operator-selected deployment plan copy
+additional_order	all	additional	*order.xml	xml	optional	yes	Selected attributes from an operator-supplied order.xml copy; never installation keys
+additional_server_xml	all	additional	*server.xml	xml	optional	yes	Operator-selected Web server connector configuration
+additional_oma	all	additional	*omaconfig.xml	xml	optional	yes	Operator-selected Metadata OMA configuration
+additional_logconfig	all	additional	*logconfig*.xml	xml	optional	yes	Operator-selected logging destinations
+additional_cfg	all	additional	*.cfg	cfg	optional	yes	Operator-selected SAS configuration files
+additional_conf	all	additional	*.conf	cfg	optional	yes	Operator-selected configuration files
+additional_properties	all	additional	*.properties	properties	optional	yes	Operator-selected recognized properties
+additional_sid	all	additional	*SAS94_*.txt	sid	optional	yes	Operator-selected SID file; not active licence proof
+additional_sid_extension	all	additional	*.sid	sid	optional	yes	Operator-selected SID extension variant
+additional_cert	all	additional	*.crt	certificate	optional	public	Operator-selected public certificate metadata
+additional_cer	all	additional	*.cer	certificate	optional	public	Operator-selected public DER or PEM certificate
+additional_pem	all	additional	*.pem	certificate	optional	yes	Public certificate blocks only; no private-key material
+additional_autoexec	all	additional	*autoexec*.sas	sas	optional	yes	Explicit literal autoexec projection; never executed
+system_krb5	all	system	etc/krb5.conf	cfg	optional	yes	Selected Kerberos realm and KDC settings
+system_pam	all	system	etc/pam.d/sas	pam	optional	yes	PAM type control module only; no module arguments
+system_sssd	all	system	etc/sssd/sssd.conf	cfg	optional	yes	Selected identity provider and domain settings; passwords excluded
+system_sysv_sas	all	system	etc/init.d/*[sS][aA][sS]*	inventory	optional	yes	One-level SAS SysV launcher inventory; no content read or execution
+system_sysv_lsf	all	system	etc/init.d/*[lL][sS][fF]*	inventory	optional	yes	One-level LSF SysV launcher inventory; no content read or execution
+context_autoexec	all	config	*/appserver_autoexec*.sas	sas	optional	yes	Literal application-context library and include references; never execute
+batch_sasbatch_start	compute	config	*/BatchServer/sasbatch*.sh	shell_env	topology	yes	Literal permitted technical assignments in known SAS control source; commands and dynamic expressions omitted; never execute
+va_autoload_cfg	visual-analytics,vaar	config	*/VisualAnalyticsAdministrator/AutoLoad*.cfg	cfg	topology	yes	Selected AutoLoad SAS options; no scheduling or execution
+va_autoload_context_cfg	visual-analytics,vaar	config	*/VisualAnalyticsAdministrator/*/AutoLoad*.cfg	cfg	topology	yes	Selected SAS options for multiple AutoLoad contexts
+utility_configuration	all	config	Utilities/*.configuration.properties	properties	optional	yes	Recorded Deployment Wizard settings; allowed properties only
+utility_configuration_shared	all	config	Utilities/configuration.properties	properties	optional	yes	Recorded shared configuration properties; not operational validation
+utility_metadata_connection	all	config	Utilities/metadata.connection.properties	properties	optional	yes	Permitted Metadata host port repository references; credentials omitted
+utility_plan_variants	all	config	Utilities/plan*.xml	xml	optional	yes	Dated configuration plan copies; planned facts only
+utility_config_bundle	all	config	Utilities/configBundle.xml	xml	optional	yes	Strict selected XML fields; unsupported schemas remain partial
+config_metadata_connection	metadata	config	metadataConfig.xml	xml	optional	yes	Level Metadata connection fields; authentication secrets omitted
+metadata_backup_configuration	metadata	config	*/MetadataServer/Backups/MetadataServerBackupConfiguration.xml	xml	optional	yes	Backup policy XML; selected attributes only and no backup payloads
+metadata_backup_manifest	metadata	config	*/MetadataServer/MetadataServerBackupManifest.xml	xml	optional	yes	Backup manifest selected fields; does not prove a restore test
+backup_policy_xml	all	config	Backup/*.xml	xml	optional	yes	Backup policy or status XML outside payload boundaries; unknown schema partial
+backup_dropzone_xml	all	config	*/dropzone/*.xml	xml	optional	yes	Dropzone policy or manifest XML; no generic content exclusion
+metadata_trust_peers	metadata	config	*/MetadataServer/trustedPeers.xml	xml	optional	yes	Selected trust configuration XML; unsupported structures partial
+metadata_cluster_xml	metadata	config	*/MetadataServer/LBConfigNoCluster.xml	xml	optional	yes	Strict Metadata cluster configuration projection; unsupported fields remain partial
+deployment_tester_config_xml	custom	config	DeploymentTesterServer/Config/Default*.xml	xml	optional	yes	Strict deployment-test configuration XML; definitions do not prove successful tests
+deployment_component_xml	all	config	AppData/DeploymentMetadata/*/*_SoftwareComponent.xml	xml	optional	yes	Recorded deployment metadata XML; unsupported fields do not become installed product facts
+content_repository_xml	middle-tier	config	AppData/SASContentServer/Repository/repository.xml	xml	optional	yes	Content repository configuration only; no repository data or credentials copied
+content_workspace_xml	middle-tier	config	AppData/SASContentServer/Repository/workspaces/*/workspace.xml	xml	optional	yes	Content workspace configuration only; unknown namespaces or structures partial
+metadata_admin_users	metadata	config	*/MetadataServer/adminUsers.txt	inventory	optional	yes	Administrative identity file inventory only
+metadata_trusted_users	metadata	config	*/MetadataServer/trustedUsers.txt	inventory	optional	yes	Trusted identity file inventory only
+web_environment	middle-tier	config	Web/Common/sas-environment.xml	xml	optional	yes	Strict environment XML projection; unsupported namespaces partial
+web_environment_published	middle-tier,web	config	Web/WebServer/htdocs/sas/sas-environment.xml	xml	optional	yes	Published environment XML; no endpoint availability assertion
+httpd_sas_fragments	middle-tier,web	config	Web/WebServer/conf/sas/*.txt	httpd	topology	yes	Literal proxy and balancer directives; credentials query strings and options omitted
+httpd_sas_includes	middle-tier,web	config	Web/WebServer/conf/sas/*.conf	httpd	optional	yes	Nested SAS Web Server directives and include references; never follow automatically
+httpd_common_fragments	middle-tier,web	config	Web/Common/WebServer/*.txt	httpd	optional	yes	Generated common proxy fragments; recorded configuration not active include proof
+httpd_common_sas	middle-tier,web	config	Web/Common/WebServer/sas.conf	httpd	optional	yes	Common SAS Web Server include configuration
+activemq_configuration	middle-tier	config	Web/activemq/conf/activemq.xml	xml	topology	yes	Strict XML projection; namespaces or unsupported broker fields remain partial
+activemq_credentials	middle-tier	config	Web/activemq/conf/credentials*.properties	inventory	optional	yes	Credential store inventory only; contents never read
+activemq_users	middle-tier	config	Web/activemq/conf/users.properties	inventory	optional	yes	Authentication user store inventory only; contents never read
+activemq_groups	middle-tier	config	Web/activemq/conf/groups.properties	inventory	optional	yes	Broker group store inventory only
+geode_cache_xml	middle-tier	config	Web/geode/config/cache.xml	xml	topology	yes	Strict cache XML projection; unsupported namespaces and fields partial
+geode_properties	middle-tier	config	Web/geode/config/gemfire.properties	properties	topology	yes	Selected literal locator multicast and logging settings; no cluster changes
+web_log4j_xml	middle-tier	config	Web/Common/LogConfig/*log4j*.xml	xml	optional	yes	Selected XML logging destination fields; unsupported schemas partial
+web_log4j2_xml	middle-tier	config	Web/*/log4j2.xml	xml	optional	yes	Strict XML logging configuration projection within confirmed roots
+remote_services_properties	middle-tier	config	Web/Applications/RemoteServices/*.properties	properties	optional	yes	Permitted service properties; arbitrary JVM arguments not collected
+remote_services_xml	middle-tier	config	Web/Applications/RemoteServices/*.xml	xml	optional	yes	Strict permitted service XML fields; unsupported namespaces partial
+remote_services_start	middle-tier	config	Web/Applications/RemoteServices/RemoteServices*.sh	service_control	component	yes	Static permitted Remote Services launcher settings; scripts never executed; selected literal argument-dispatch labels for Operands
+remote_services_wrapper	middle-tier	config	Web/Applications/RemoteServices/wrapper.conf	java_wrapper	component	yes	Selected wrapper log destination and working directory; secrets and dynamic expressions omitted
+web_database_start	middle-tier	config	WebInfrastructurePlatformDataServer/webinfdsvrc*.sh	service_control	component	yes	Static permitted WIP Data Server launcher settings; no execution or database data copied; selected literal argument-dispatch labels for Operands
+web_wrapper_config	middle-tier	config	Web/*/wrapper.conf	java_wrapper	optional	yes	Literal permitted Java wrapper paths memory and selected JVM arguments; credentials and unknown parameters omitted
+environment_manager_agent_properties	middle-tier	config	Web/SASEnvironmentManager/*/agent.properties	properties	optional	yes	Permitted agent host port and path properties only
+environment_manager_properties	middle-tier	config	Web/SASEnvironmentManager/*/sasev.properties	properties	optional	yes	Permitted Environment Manager framework settings
+postgresql_config	middle-tier	config	WebInfrastructurePlatformDataServer/data/postgresql*.conf	postgresql	topology	yes	Selected PostgreSQL configuration and include references; never execute or resolve includes
+postgresql_hba	middle-tier	config	WebInfrastructurePlatformDataServer/data/pg_hba.conf	pg_hba	topology	yes	Authentication policy records with line source; options and embedded credentials omitted
+postgresql_ident	middle-tier	config	WebInfrastructurePlatformDataServer/data/pg_ident.conf	pg_ident	optional	yes	Literal identity map entries; regex mappings remain partial
+foundation_sasauth	all	sas_home	SASFoundation/9.4/utilities/bin/sasauth.conf	cfg	optional	yes	Selected authentication methods and PAM service; no executable read or invocation
+foundation_sasauth_dbcs	all	sas_home	SASFoundation/9.4/dbcs/utilities/bin/sasauth.conf	cfg	optional	yes	DBCS selected authentication methods and PAM service
+foundation_auth_library	all	sas_home	SASFoundation/9.4/*/authpam.so	inventory	optional	no	Authentication library file metadata only
+foundation_auth_executable	all	sas_home	SASFoundation/9.4/*/sasauth	inventory	optional	yes	SAS authentication executable metadata only; never invoked
+system_pam_sasauth	all	system	etc/pam.d/sasauth	pam	optional	yes	SAS PAM controls, modules, includes and allowlisted arguments; no authentication execution
+system_pam_system_auth	all	system	etc/pam.d/system-auth	pam	optional	yes	Shared PAM module and include references; selected file is not proof of SAS usage
+system_pam_password_auth	all	system	etc/pam.d/password-auth	pam	optional	yes	Shared PAM module and include references; authentication secrets omitted
+system_limits	all	system	etc/security/limits.conf	limits	optional	yes	Selected configured account resource limits; not live effective limits
+system_limits_fragments	all	system	etc/security/limits.d/*.conf	limits	optional	yes	One-level configured resource-limit fragments; no recursive system scan
+system_nsswitch	all	system	etc/nsswitch.conf	nsswitch	optional	yes	Selected identity name-service order; no directory credentials
+system_ldap	all	system	etc/openldap/ldap.conf	cfg	optional	yes	Selected LDAP URI base and CA references; bind credentials excluded
+level_env_nested	all	config	*/level_env*.sh	shell_env	optional	yes	Literal permitted level environment settings in nested or custom levels; never execute
+workspace_environment_usermods	compute,workspace	config	*/WorkspaceServer/WorkspaceServer_usermods.sh	shell_env	optional	yes	Literal permitted Workspace environment overrides; no script execution
+pooled_environment_usermods	compute,workspace	config	*/PooledWorkspaceServer/PooledWorkspaceServer_usermods.sh	shell_env	optional	yes	Literal permitted pooled Workspace environment overrides; no script execution
+stored_environment_usermods	compute,stored-process	config	*/StoredProcessServer/StoredProcessServer_usermods.sh	shell_env	optional	yes	Literal permitted Stored Process environment overrides; no script execution
+batch_environment_usermods	compute	config	*/BatchServer/*usermods*.sh	shell_env	optional	yes	Literal permitted batch environment overrides; no script execution
+spawner_environment_usermods	compute,object-spawner	config	*/ObjectSpawner/ObjectSpawner_usermods.sh	shell_env	optional	yes	Literal permitted Object Spawner environment overrides in nested roots; no script execution
+foundation_local_cfg	all	sas_home	SASFoundation/9.4/sasv9_local.cfg	cfg	optional	yes	Foundation local SAS options and literal path references
+foundation_root_environment	all	sas_home	SASFoundation/9.4/sasenv*	shell_env	optional	yes	Literal permitted Foundation environment settings at installation root; never execute
+home_install_properties	all	sas_home	install.properties	properties	optional	yes	Recorded installation properties: permitted paths host ports and configuration level; not effective-runtime proof
+home_nested_install_properties	all	sas_home	*/install.properties	properties	optional	yes	Nested recorded installation properties: permitted technical keys only; unknown properties explicitly partial
+config_install_properties	all	config	install.properties	properties	optional	yes	Recorded installation properties: permitted paths host ports and configuration level; not effective-runtime proof
+config_nested_install_properties	all	config	*/install.properties	properties	optional	yes	Nested recorded installation properties: permitted technical keys only; unknown properties explicitly partial
+depot_install_properties	all	depot	install.properties	properties	optional	yes	Recorded installation properties: permitted paths host ports and configuration level; not effective-runtime proof
+depot_nested_install_properties	all	depot	*/install.properties	properties	optional	yes	Nested recorded installation properties: permitted technical keys only; unknown properties explicitly partial

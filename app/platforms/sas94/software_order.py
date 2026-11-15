@@ -1,0 +1,371 @@
+"""Software Order table (original template page 7): evidence rules and revision.
+
+The table is located by its original labels, not a physical page number or a
+body index (both can vary with the number of servers in a generated report).
+"""
+from collections import Counter, defaultdict
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+import re
+from zipfile import ZipFile, ZIP_DEFLATED
+
+from lxml import etree
+
+from ...documents.text_ranges import text_of, replace_range, highlight_phrases
+from ...documents.word import table_span
+from .template import DEFAULT_TEMPLATE, load_contract
+
+MISSING = 'To be confirmed'
+CATALOG = Path(__file__).with_name('assets') / 'software-order-mapping.json'
+LICENSE_COLUMNS = {
+    'order_number': 'order_number', 'expiration_date': 'expiry_date',
+    'site_name': 'site_name', 'technical_support_sites[].display': 'site_number',
+    'operating_systems': 'platform',
+}
+
+
+def catalog():
+    return json.loads(CATALOG.read_text(encoding='utf-8'))
+
+
+def missing(reason, *, status='not_found', candidates=None):
+    return {'value': None, 'status': status, 'sources': [], 'fact_ids': [],
+            'method': 'unresolved', 'reason': reason, 'candidates': candidates or []}
+
+
+class SoftwareOrderData:
+    def __init__(self, resolver):
+        self.resolver = resolver
+        self.rules = {row['field']: row for row in catalog()['fields']}
+        self.sources = {row['id']: row for row in resolver.bundle.get('sources', [])}
+
+    def resolve(self, key):
+        from .report import ACCEPTED, _source_record
+        from .parsers import safe_value
+        rule = self.rules.get(key)
+        if rule is None:
+            return missing('No reviewed Software Order mapping exists for this field.')
+        if key == 'software_order.installation_key':
+            return {'value': 'Withheld — confidential', 'status': 'withheld',
+                    'sources': [], 'fact_ids': [], 'method': 'policy', 'reason': rule['rule']}
+        answer = self.resolver.manual.get(key)
+        if answer is not None:
+            if safe_value(answer) != answer:
+                return missing('The answer or its attribution contains unsupported or sensitive content.')
+            answer = answer if isinstance(answer, dict) else {'value': answer}
+            if key == 'software_order.depot_space_required' and answer.get('provisional') is True:
+                measured = self.commercial_record(key) or self.depot_usage()
+                if measured is not None:
+                    return dict(measured, provisional_answer_superseded=True)
+            value = answer.get('value')
+            if value not in (None, ''):
+                if key.endswith(('site_number', 'order_date')):
+                    if str(value).strip() in {'0', '00', '000'}:
+                        return missing('A placeholder is not a confirmed commercial identifier.')
+                return {'value': value, 'status': 'provided', 'fact_ids': [], 'method': 'manual',
+                        'highlight': answer.get('provisional') is True,
+                        'validation_status': 'pending_visual_review' if answer.get('provisional') is True else 'operator_provided',
+                        'sources': [{'type': 'manual_answer', 'field': key,
+                            'provided_by': answer.get('provided_by', 'operator'),
+                            'provided_at': answer.get('provided_at', self.resolver.now),
+                            **answer.get('source', {})}],
+                        'reason': answer.get('reason') or answer.get('note') or 'Explicit operator answer.'}
+        if key == 'software_order.customer_representative':
+            # This template slot now uses the collector's customer answer by
+            # explicit report-owner instruction. A licence site name is not it.
+            record = self.resolver.pick('identity.client')
+            if record['status'] not in ACCEPTED:
+                return missing('Supply or resolve the customer name entered in the collector.',
+                               status=record['status'], candidates=record.get('candidates'))
+            return dict(record, method='derived', derivation=rule['rule'])
+        if key == 'software_order.depot_space_required':
+            measured = self.commercial_record(key) or self.depot_usage()
+            if measured is not None:
+                return measured
+        suffix = key.removeprefix('software_order.')
+        column = LICENSE_COLUMNS.get(suffix)
+        licenses = self.resolver.rows('licenses')
+        if column and licenses:
+            # Keep order/site associations. Different tiers may have different
+            # licences; duplicate files must not lose their individual sources.
+            groups = defaultdict(list)
+            for row in licenses:
+                identity = (row.get('order_number'), row.get('site_number'), row.get('platform'))
+                groups[identity].append(row)
+            records = []
+            for identity, rows in groups.items():
+                values = list(dict.fromkeys(str(r[column]) for r in rows
+                              if r.get('status', 'confirmed') in ACCEPTED and r.get(column) not in (None, '')))
+                if len(values) != 1 or any(r.get('status', 'confirmed') not in ACCEPTED or not r.get(column) for r in rows):
+                    return missing('A licence group has missing, conflicting or unvalidated observations for this field.',
+                                   status='conflict' if len(values) > 1 else 'not_found')
+                items = [dict(row, source=row.get('field_sources', {}).get(column) or row.get('source')) for row in rows]
+                record = _source_record(values[0], items, derivation=rule['rule'])
+                if record['status'] not in ACCEPTED:
+                    return missing('The licence value has no usable field provenance or is unsafe.')
+                record['license_context'] = dict(zip(('order_number', 'site_number', 'platform'), identity))
+                records.append(record)
+            # Matching order.xml observations corroborate a SID, without
+            # converting a depot description or a remote plan into licence data.
+            corroboration = {'order_number': {'order.number', 'software_order.order_number'},
+                             'site_name': {'order.description.v'},
+                             'site_number': {'order.sid.setnumid'}}.get(column, set())
+            for record in records:
+                for fact in self.resolver.facts:
+                    if (fact.get('key') in corroboration and fact.get('status') in ACCEPTED
+                            and fact.get('evidence_class') in {'software_order', 'installation_registry'}
+                            and str(fact.get('value')) == record['value'] and fact.get('source')):
+                        if fact['source'] not in record['sources']:
+                            record['sources'].append(fact['source'])
+                        if fact['id'] not in record['fact_ids']:
+                            record['fact_ids'].append(fact['id'])
+            values = list(dict.fromkeys(r['value'] for r in records))
+            if len(values) == 1:
+                rendered = values[0]
+            elif column == 'order_number':
+                rendered = '\n'.join(values)
+            else:
+                rendered = '\n'.join(
+                    f"{r['license_context']['order_number'] or 'Order not identified'} / "
+                    f"{r['license_context']['site_number'] or 'Site not identified'}: {r['value']}" for r in records)
+            return {'value': rendered, 'status': 'confirmed', 'method': 'derived', 'derivation': rule['rule'],
+                    'sources': [s for r in records for s in r['sources']],
+                    'fact_ids': list(dict.fromkeys(i for r in records for i in r['fact_ids'])),
+                    'license_records': records}
+        return self.commercial_record(key) or missing(rule['missing_action'])
+
+    def email_matches_order(self, fact):
+        from .report import ACCEPTED
+        source = self.sources.get(fact.get('source', {}).get('source_id'), {})
+        if source.get('parser') != 'sas_order_email':
+            return True
+        context = fact.get('order_context', {})
+        licenses = [r for r in self.resolver.rows('licenses') if r.get('status') in ACCEPTED]
+        if not context.get('order_number'):
+            return False
+        if not licenses:
+            return True  # No installed/licensed-order context yet; retain the explicit mail order.
+        matched = [r for r in licenses if r.get('order_number') == context['order_number']]
+        if not matched:
+            return False
+        sites = set(context.get('technical_support_sites', []))
+        return not sites or sites.issubset({str(r.get('site_number')) for r in matched})
+
+    def commercial_record(self, key):
+        from .report import ACCEPTED, _source_record
+        # Remaining commercial fields require explicitly named evidence. Never borrow
+        # SiteID from a plan, Linux distribution data, file mtimes or du output.
+        suffix = key.removeprefix('software_order.')
+        keys = {key, 'order.number'} if suffix == 'order_number' else {key}
+        allowed = {'software_order', 'operator_assertion', 'manual_user'}
+        if suffix == 'order_number':
+            allowed.add('installation_registry')
+        candidates = [f for f in self.resolver.facts if f.get('key') in keys
+                      and f.get('evidence_class') in allowed and f.get('status') in ACCEPTED
+                      and f.get('value') not in (None, '') and self.email_matches_order(f)]
+        mail = [f for f in candidates if self.sources.get(f['source']['source_id'], {}).get('parser') == 'sas_order_email']
+        orders = {r.get('order_number') for r in self.resolver.rows('licenses')
+                  if r.get('status') in ACCEPTED and r.get('order_number')}
+        if mail and len(mail) == len(candidates) and orders - {f['order_context']['order_number'] for f in mail}:
+            return missing('Order-mail evidence does not cover every licensed order; resolve the missing order context.')
+        if suffix in {'site_number', 'contracts_site_number'}:
+            candidates = [f for f in candidates if str(f['value']).strip() not in {'0', '00', '000'}]
+        values = list(dict.fromkeys(str(f['value']) for f in candidates))
+        if len(values) == 1:
+            result = _source_record(values[0], candidates, derivation=self.rules[key]['rule'])
+            if result['status'] in ACCEPTED:
+                return result
+        if len(values) > 1:
+            return missing('Different values require explicit order/site attribution or an operator resolution.',
+                           status='conflict', candidates=candidates)
+        return None
+
+    def depot_usage(self):
+        """Use observed occupied space in this slot, never a minimum-size claim.
+
+        Keep sources/hosts and decline distinct depot paths or measurements;
+        a multi-tier report must not sum copies or choose an arbitrary depot.
+        Offline copies and partial du output cannot measure the SAS host depot.
+        """
+        from .report import _source_record, ACCEPTED
+        for key in ('sas.paths.depot_size_human', 'sas.paths.depot_size_bytes'):
+            rows = [f for f in self.resolver.facts if f['key'] == key
+                    and f.get('status') in ACCEPTED and f.get('evidence_class') == 'live_system'
+                    and f.get('scope', {}).get('host')]
+            values = []
+            accepted = []
+            for row in rows:
+                value = row.get('value')
+                if key.endswith('_human'):
+                    if not isinstance(value, str) or not re.fullmatch(r'(?:0|[0-9]+(?:\.[0-9]+)?[KMGTPEZY]?)', value):
+                        continue
+                    rendered = value
+                else:
+                    if not isinstance(value, dict) or value.get('complete') is not True:
+                        continue
+                    size = value.get('allocated_bytes')
+                    if isinstance(size, bool) or not isinstance(size, (int, float)) or size < 0:
+                        continue
+                    rendered = '<0.01 GiB' if 0 < size < 0.01 * 1024**3 else f'{size / 1024**3:.2f} GiB'
+                values.append(rendered)
+                accepted.append(row)
+            if not accepted:
+                continue
+            contexts = {(r['scope']['host'], json.dumps(r.get('source', {}).get('command'), sort_keys=True)) for r in accepted}
+            if len(set(values)) != 1 or len(contexts) != 1:
+                return missing('Multiple depot measurements require an explicit order/depot selection; sizes are not summed.',
+                               status='conflict', candidates=[{'value':r['value'], 'source':r.get('source')} for r in accepted])
+            return _source_record(values[0] + ' (occupied)', accepted,
+                                  derivation=self.rules['software_order.depot_space_required']['rule'])
+        return None
+
+    def page_mapping(self):
+        mapping = catalog()
+        mapping.update(client=self.resolver.bundle.get('client'), environment=self.resolver.bundle.get('environment'),
+                       generated_at=self.resolver.now)
+        mapping['fields'] = [{**rule, 'record': self.resolve(rule['field'])} for rule in mapping['fields']]
+        mapping['summary'] = dict(Counter(r['record']['status'] for r in mapping['fields']))
+        mapping['sources_reviewed'] = self.resolver.bundle.get('sources', [])
+        mapping['excluded_order_mail_sources'] = list({f['source']['source_id']: {
+            'source': f['source'], 'order_context': f.get('order_context'),
+            'reason': 'Mail order/site does not match the licensed order context.'}
+            for f in self.resolver.facts if not self.email_matches_order(f)}.values())
+        mapping['excluded_planning_observations'] = [
+            {'key': f['key'], 'value': f['value'], 'status': f['status'], 'source': f['source']}
+            for f in self.resolver.facts if f.get('evidence_class') in {'planned', 'planned_configuration'}
+            and f.get('key') in {'software_order.order_number', 'software_order.site_number',
+                                'software_order.technical_support_site', 'identity.customer_name',
+                                'plan.OrderNumber', 'plan.TSSiteNumber', 'plan.SiteID'}]
+        return mapping
+
+
+def _order_table(tree):
+    from .report import NS
+    tables = [t for t in tree.find('w:body', NS).findall('w:tbl', NS)
+              if text_of(t.find('w:tr/w:tc', NS)) == 'SAS Software Order']
+    if len(tables) != 1:
+        raise ValueError('Expected exactly one SAS Software Order table; no changes made.')
+    return tables[0]
+
+
+def revise_software_order(bundle, base_docx, output_docx, *, manual_answers=None, installation_key_email=None):
+    """Revise only T05; copy all bytes before/after it and every other ZIP part."""
+    from .evidence import validate_bundle
+    from .report import NS, TAG, Resolver, _format_audit
+    if not validate_bundle(bundle)['passed']:
+        raise ValueError('The evidence package failed validation.')
+    output = Path(output_docx)
+    if output.exists():
+        raise FileExistsError(output)
+    contract = load_contract()
+    if hashlib.sha256(DEFAULT_TEMPLATE.read_bytes()).hexdigest() != contract['neutral_template_sha256']:
+        raise ValueError('The controlled template has changed.')
+    with ZipFile(DEFAULT_TEMPLATE) as z:
+        template = etree.fromstring(z.read('word/document.xml'))
+    with ZipFile(base_docx) as z:
+        parts = {name: z.read(name) for name in z.namelist()}
+    for name, digest in contract['immutable_parts'].items():
+        if hashlib.sha256(parts[name]).hexdigest() != digest:
+            raise ValueError('The base report does not retain the original resource: ' + name)
+    original = parts['word/document.xml']
+    tree = etree.fromstring(original)
+    target, prototype = _order_table(tree), _order_table(template)
+    table_index = list(tree.find('w:body', NS).findall('w:tbl', NS)).index(target)
+    start, end = table_span(original, table_index)
+    model = SoftwareOrderData(Resolver(bundle, manual_answers))
+    mapping = model.page_mapping()
+    records = {f['field']: f['record'] for f in mapping['fields']}
+    document_key = None
+    if installation_key_email is not None:
+        from .evidence import _check_local_path, MAX_FILE_BYTES
+        from .order_email import installation_key_for_document
+        source_path = _check_local_path(installation_key_email)
+        with source_path.open('rb') as handle:
+            raw = handle.read(MAX_FILE_BYTES + 1)
+        if len(raw) > MAX_FILE_BYTES:
+            raise ValueError('Order e-mail exceeds the supported source size')
+        source = next((s for s in bundle['sources'] if s.get('parser') == 'sas_order_email'
+                       and Path(s['path']).absolute() == source_path
+                       and s.get('sha256') == hashlib.sha256(raw).hexdigest()), None)
+        if source is None:
+            raise ValueError('Selected order e-mail must match a parsed source and its recorded hash')
+        document_key, context, reference = installation_key_for_document(raw, source_path.name)
+        expected = model.resolve('software_order.order_number')
+        if (expected.get('value') != context['order_number'] or not model.email_matches_order(
+                {'source': {'source_id': source['id']}, 'order_context': context})):
+            raise ValueError('Selected e-mail does not match the single order/site in this report')
+        record = records['software_order.installation_key']
+        record.update(value='Included in document', status='confirmed', method='automatic',
+                      value_storage='document_only', order_context=context,
+                      sources=[{'source_id': source['id'], 'path': source['path'],
+                                'sha256': source['sha256'], **reference}],
+                      reason='Explicit report-owner request to render the selected e-mail Installation Key; value is not repeated in diagnostics.')
+        mapping['summary'] = dict(Counter(f['record']['status'] for f in mapping['fields']))
+    rows, originals = target.findall('w:tr', NS), prototype.findall('w:tr', NS)
+    if len(rows) != len(originals):
+        raise ValueError('Software Order row structure differs from the original template.')
+    for row, reference in zip(rows, originals):
+        cells, source_cells = row.findall('w:tc', NS), reference.findall('w:tc', NS)
+        if len(cells) != 2 or text_of(cells[0]) != text_of(source_cells[0]):
+            raise ValueError('Software Order labels differ from the original template.')
+        if not TAG.search(text_of(source_cells[1])):
+            continue
+        cell = deepcopy(source_cells[1])
+        row.replace(cells[1], cell)
+        for paragraph in cell.findall('.//w:p', NS):
+            before = text_of(paragraph)
+            for match in reversed(list(TAG.finditer(before))):
+                record = records[match[1]]
+                value = str(record['value']) if record['value'] is not None else MISSING
+                if match[1] == 'software_order.installation_key' and document_key is not None:
+                    value = document_key
+                replace_range(paragraph, match.start(), match.end(), value.replace('{{', '{ {').replace('}}', '} }'))
+                if record.get('highlight'):
+                    highlight_phrases(paragraph, value)
+            highlight_phrases(paragraph, MISSING)
+    formatting = _format_audit([prototype], [target])
+    serialized = etree.tostring(tree, encoding='UTF-8')
+    new_start, new_end = table_span(serialized, table_index)
+    parts['word/document.xml'] = original[:start] + serialized[new_start:new_end] + original[end:]
+    etree.fromstring(parts['word/document.xml'])  # Validate the byte-preserving splice.
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with ZipFile(output, 'x', ZIP_DEFLATED) as z:
+        for name, content in parts.items():
+            z.writestr(name, content)
+    return {'document': str(output.resolve()), 'page_mapping': mapping, 'validation': {
+        'status': 'passed', 'outside_order_table_xml_byte_identical': True,
+        'other_zip_members_byte_identical': True, 'formatting': formatting,
+        'original_template_sha256': contract['source_template_sha256'],
+        'base_document_sha256': hashlib.sha256(Path(base_docx).read_bytes()).hexdigest(),
+        'document_sha256': hashlib.sha256(output.read_bytes()).hexdigest(),
+        'physical_pagination': 'Requires separate rendering validation.'}}
+
+
+def mapping_markdown(mapping):
+    def cell(value):
+        return str(value).replace('|', '\\|').replace('\n', '<br>')
+    lines = ['# Software Order Information — original template page 7', '',
+             '| Field | Value / status | Evidence | Collection / missing action |', '|---|---|---|---|']
+    for field in mapping['fields']:
+        record = field['record']
+        state = record['status'] + ('; provisional — verify' if record.get('highlight') else '')
+        sources = '; '.join(f"{s.get('path', s.get('type'))}, {s.get('locator', '')}, line {s.get('line') or 'not recorded'}"
+                            for s in record.get('sources', [])) or record.get('reason', '')
+        lines.append('| ' + ' | '.join(map(cell, [field['element'],
+            f"{record['value'] if record['value'] is not None else MISSING} ({state})",
+            sources, field['collection'] + ' ' + field['missing_action']])) + ' |')
+    lines += ['', '## Interpretation', '', *('- ' + note for note in mapping['notes']), '',
+              'All timestamps, source hashes, field locators and licence contexts are retained in Software_Order_Mapping.json. '
+              'A missing source timestamp remains null; report generation time is not a collection timestamp.', '']
+    if mapping.get('excluded_planning_observations'):
+        lines += ['## Excluded plan evidence', '',
+                  'These planned observations do not populate this table. Conflicts require review of the plan supplied for the environment.', '',
+                  '| Field | Planned value | Source state | Source |', '|---|---|---|---|']
+        for item in mapping['excluded_planning_observations']:
+            source = item['source']
+            lines.append('| ' + ' | '.join(map(cell, [item['key'], item['value'], item['status'],
+                          source.get('path', '') + ', ' + source.get('locator', '')])) + ' |')
+        lines.append('')
+    return '\n'.join(lines)

@@ -1,0 +1,329 @@
+# 4.1.10 — Service Created
+
+## Current v57 — owner-confirmed dependencies
+
+The owner confirmed the six currently displayed Depends On lists and requested
+removal of their yellow highlight. Host-scoped
+`report.service_dependencies_confirmed` stores the exact service/name lists.
+Only an exact match is confirmed: future changed lists, missing fields and
+conflicts retain their review state. Confirmed cells use provided status and
+highlight=false; source qualifications and prior review state remain in evidence.
+This is explicit owner confirmation, not a new runtime test.
+
+Current delivery: cases/sas94/LLoydsLex/reports/preproducao-v57-dependencies-confirmed/.
+Only six dependency highlights and their empty run-property containers changed in
+Word. All text, paths, operands, service ordering and other formatting match v56;
+other body XML and ZIP resources are byte-identical. All eleven rows retained.
+Collector remains 5.2.30; no source collection change is needed.
+
+## Previous v56 operands and Deployment Agent administration
+
+Owner instruction: temporarily use start, stop, status for the listed ordinary
+services, and start, stop, stat up for Deployment Agent. The latter's report
+control path is now SASHome/SASDeploymentAgent/9.4/agentadmin.sh, composed with the
+recorded target SASHome. The previous agent.sh declaration remains in evidence,
+with an explicit supersedes reference. No file existence or runtime check is
+claimed for this owner correction.
+
+`report.service_operands` is a host-scoped operator declaration. Exact service
+values take precedence over a wildcard default; actual collected child dispatch
+labels take precedence over these provisional declarations. Multiword stat up
+is kept intact. Use component scope for each service/default to keep independent
+records distinct in bundle validation. Conflicting declarations remain unresolved.
+Do not assume all future services support these actions. The superseded reference
+operands stay in previous_assessment with their original sources.
+
+Collector 5.2.30 explicitly searches SASDeploymentAgent/*/agentadmin.sh and keeps
+agent.sh when present. Both are read in service_control mode; the report prefers
+agentadmin.sh for a same-directory pair to avoid duplicate service rows. All
+existing Metadata, Object Spawner, Web instance, WIP Data Server, Environment
+Manager, IRStudio, Geode, JMS and Web Server controls retain their collection
+rules. Discovered startup/service controls now precede general configuration
+reads within the existing budgets. This improves coverage without new prompts.
+Scripts are never executed. Outputs are source-indexed selected settings and
+argument-dispatch labels, not unrestricted source copies. A stat branch alone
+does not prove an up argument; complex multi-argument/delegated syntax remains
+partial and requires source review.
+
+Delivery: cases/sas94/LLoydsLex/reports/preproducao-v56-service-operands/.
+Only 4.1.10 changed, still 11 rows and approved 22/35/13/8/22 column proportions.
+Dependencies, service order and unhighlighted sas Run As values retained. All
+operand cells are owner-provided; no live SAS validation. Three source gaps and
+five blank displayed dependency cells remain. Collector distributable:
+dist/SAS94_Collector_v5.2.30.tar.gz.
+
+42 focused tests passed in 25.18s. They cover actual no-Python POSIX fixture
+collection of both agent scripts, priority reads, same-installation de-duplication,
+script non-execution, secret sentinel omission, owner scoping and actual-action
+precedence. The extracted distributable additionally passed its restricted-PATH
+collection/import/hash smoke test. These are local tests, not production SAS tests.
+
+## Previous v55 startup membership and order
+
+Only 4.1.10 changed. The host-scoped operator review excludes Operating System
+Services Scheduling Server, SAS Foundation Services and SAS Deployment Tester
+Server. Do not globally ban those services: a different customer controller may
+explicitly invoke them. The technical inventory and excluded rows remain in the
+mapping audit. Later collected membership contradicting an exclusion is reported
+as a conflict. Deployment Agent remains the separately requested exception.
+
+All three existing Lloyds Web instances now display Metadata Server, WIP Data
+Server, JMS Broker and Web Server. The actual DOCB SoftwareComponent webappsrv
+object records per-server JMS URLs and component-level DependsOnComponents
+relationships to WIP Data Server and Web Server. Metadata is supplied-matrix
+prerequisite guidance. These observations establish configuration/reference
+prerequisites, not independently tested blocking dependencies for every JVM.
+Cache Locator is recorded at Middle Tier scope; the matrix names it for the
+WIP-hosting instance. It is retained on SASServer1_1, but not asserted as a direct
+dependency of SASServer12_1 or SASServer2_1 without per-instance evidence.
+
+`service_dependency_assessments` refines earlier guidance through a qualified
+statement and a service-name display projection; it retains previous assessment,
+source hashes and XML locators. Conflicting reviews are flagged rather than
+silently selected. Explicit same-script systemd observations retain precedence.
+
+`service_order.py` orders existing rows by displayed named prerequisites. A scoped
+`report.service_order` supplies a source-backed tie-break order; this does not
+create dependencies or missing members. Generic Web/Cache family names can order
+matching local rows; no relationship between Web instances is inferred. Missing
+prerequisite rows and cycles are reported without dropping rows. In this review,
+pre/main/mid reference flow and the supplied matrix supply the preferred order.
+
+Current delivery: `cases/sas94/LLoydsLex/reports/preproducao-v55-service-order/`.
+11 rows; all sas Run As values unhighlighted; ten reference start/stop operand
+cells. Deployment Agent actions remain unknown. Four missing source values and
+six blank displayed cells; six yellow dependency assessments. Full PDF remains
+45 pages; service review PDF covers 35–36. Approved 22/35/13/8/22 widths retained.
+
+Operands still come from owner-approved laboratory controller child invocations,
+not collected Lloyds child-script usage. Exact source lines are in
+Operands_Sources.md and the JSON mapping. Do not infer restart/status from parent
+controller usage. Future actual child dispatch labels override the reference.
+
+JMS Broker and SAS Web Server have no current control-file rows. Do not invent
+those executable paths to satisfy a dependency. Collector 5.2.29 already collects
+Web/activemq/bin/activemq and Web/WebServer/bin/httpdctl without requiring an
+extension, as well as the controllers and other service control files. The
+collector package is unchanged. Metadata/configuration objects do not establish
+startup membership on their own.
+
+35 focused tests passed (mapping, exclusions, conflicts, cycles, multi-instance
+order, POSIX collection/dispatch and rendering). PDF content/visual checks passed;
+other body XML and ZIP resources are byte-identical to v54. No live SAS test or
+service script execution. Original sources and previous reports are preserved.
+
+## Previous v54 presentation
+
+The owner confirmed the recorded installer account as the report's Run As value.
+`report.run_as_installer_confirmed=yes` is a scoped operator confirmation: sas
+remains source-backed and is no longer yellow. It is not a new runtime check;
+explicit matching service-manager evidence still takes precedence.
+
+For 4.1.10 only, empty fields render as empty cells instead of To be confirmed.
+The evidence value/status/reason remains available in the source mapping. Depends
+On uses a separate service-name projection, one explicit name per line; the full
+qualified dependency statement and its source stay in `value` and `sources` while
+`display_value` records what the Word actually shows. Do not convert generic
+"configured prerequisites", "WIP services" or "services under test" into invented
+specific names. If the supplied guidance names no service, display a blank cell.
+Dependency guidance retains its existing review status; the owner removed yellow
+from Run As, not from those dependency observations.
+
+User-approved table proportions: Service Type 22%, Script Location 35%, Operands
+13%, Run As 8%, Depends On 22%. Total width remains 10,584 twips; fonts, styles,
+margins, static text and other sections are unchanged. Wider name/dependency
+columns improve wrapping while all original source paths remain intact.
+
+Current report: `cases/sas94/LLoydsLex/reports/preproducao-v54-service-layout/`.
+14 rows; 60 visible values, ten blank cells, six visible yellow dependency cells.
+The source mapping still retains 64 values and six unresolved fields. This is a
+presentation and owner-confirmation update; collector 5.2.29 is unchanged.
+
+## Previous v53 details and collection contract
+
+The owner supplied the Deployment Agent location as
+`SASHome/SASDeploymentAgent/9.4/agent.sh`. Resolve this explicit path declaration
+against the unique same-host `sas.home` value. For Lloyds Pre-production this is
+`/app/sas/sashome/SASDeploymentAgent/9.4/agent.sh`. It is an owner-provided path,
+not a newly executed existence check. Collected exact paths take precedence.
+
+The host-bound `registry.xml` installer user at line 7 is `sas`; the literal
+`os.localhost.userid` in `install.properties` line 140 corroborates that name.
+The owner's request is recorded as `report.run_as_from_installer=yes`: propose
+this account for Run As, highlighted yellow as inferred. Do not relabel it as a
+verified service account. Exact matching systemd User evidence overrides it.
+Process observations already contain the Linux user; match a process to a
+component using explicit path evidence before making further account claims.
+
+The new owner-supplied dependency DOCX is evidence guidance, not the installation
+report template. Ten cells have qualified English translations with table/row
+references and the source hash. Preserve functional and conditional qualifiers,
+and distinguish "No SAS prerequisite specified" from a verified absence of
+dependencies. All guidance remains yellow because the document explicitly states
+that it does not validate the installed configuration. IRStudio, Remote Services,
+Cache Locator and Deployment Agent dependencies remain unresolved. The matrix's
+Remote Services lifecycle concern is recorded in the review; membership is not
+silently removed from the owner's confirmed list.
+
+Collector 5.2.29 uses `service_control` for known component controllers. It keeps
+selected environment settings and adds `sas.service.actions`: literal case labels
+for `$1` or a recognized literal alias of `$1`, including original line and
+dispatcher/alias lines. Nested unrelated cases do not add options. No scripts,
+status/help actions, redirections or referenced executable code are executed.
+Multiline/heredoc/dynamic/delegated logic may remain partial. Complete source
+copies and complete supported-action coverage are not claimed.
+
+The parser also records selected literal SERVERUSER/RUN_AS_USER/SAS_USER account
+declarations as indications, not effective identity. The service registry and
+discovery rules cover Metadata, Object Spawner, Scheduling Server, Deployment
+Tester, IRStudio, Remote Services, WIP Data Server, Environment Manager, Web Server,
+JMS broker, Geode and each discovered Web instance control, plus Deployment Agent.
+Original path/read status/hash and linked extracts stay in evidence/files.jsonl;
+service facts are under collection/services/facts.jsonl. An exact same-host script
+action record takes precedence over reference-based operands. It never adds a
+service to the startup list on its own.
+
+Current output: `cases/sas94/LLoydsLex/reports/preproducao-v53-service-details/`.
+14 rows, 64 populated cells, six missing, 30 yellow (24 populated proposals plus
+six missing). The customer scripts for Scheduling Server and Deployment Agent
+have not been supplied, so their operands remain missing. Other rows retain the
+reference-derived start/stop operands until local script declarations are collected.
+Only 4.1.10 changed; original source/reference files and v52 are preserved.
+
+## Membership rules and history
+
+Owner correction supersedes v49: this table lists services orchestrated by each
+host's actual `sas.servers`, plus the separately evidenced SAS Deployment Agent.
+Metadata `LaunchScript`, a registry product, a running session or a control-file
+inventory alone does not establish membership in the startup list. Workspace,
+Pooled Workspace, Stored Process, DATA Step Batch, JES, Workflow and VA Scheduled
+Distribution are therefore not included just because their launchers exist.
+A customer can customize the actual startup controller; do not use a fixed list.
+
+For the earlier v51 review, the owner authorized using the laboratory
+example provisionally. A host-bound manual `report.startup_candidate_review=yes`
+may restore inventoried service-control candidates when no startup rows are yet
+established. Their Service Type cells are yellow and membership is recorded as
+assumed. Known original paths remain known; session/batch launchers are excluded.
+This opt-in is not the default for another client/host. Actual controller rows
+supersede the provisional fallback. No laboratory path or account is copied.
+
+The owner subsequently confirmed that the common generated controller structure
+applies to Lloyds, with more/fewer services according to that environment. V52
+records `report.startup_reference_confirmed`, scoped to the target host and the
+three approved reference source IDs. Membership is then selected only from that
+host's already inventoried service-control files, excluding session launchers.
+It is marked operator-confirmed, not automatically observed or merely provisional.
+Actual target-controller membership still takes precedence when available.
+
+`startup_reference.py` matches selected reference child-script/action statements
+to those existing target paths using bounded literal substitution. Reference roots
+and instance variables can match paths; they never create target paths or services.
+The report preserves each command/variable source line and the owner confirmation.
+Only observed child operands are mapped (currently start, stop). Run As and
+dependencies are not supplied by this structural confirmation. The reference
+membership list is accepted for this review; missing individual fields remain
+yellow, and the overall section remains partial where values are unresolved.
+
+Keep the template's original introduction, columns and formatting. Historical
+v49 documents and their evidence remain preserved; they do not define the rule.
+
+| Field | Source | Validation and limits |
+|---|---|---|
+| Service Type | Service explicitly invoked by sas.servers, or owner-confirmed common structure restricted to local service-control inventory | Preserve the distinction between collected and operator-confirmed membership. Deployment Agent is the explicit separate exception. |
+| Script Location | Actual startup invocation and its literal path definitions | Retain controller host/path/hash, invocation line and definition lines. No copied template/customer paths. |
+| Operands | Action explicitly passed by the controller; approved structural references may supply matching child actions | A start invocation proves that configured operand only, not every action supported by the child script. |
+| Run As | Explicit same-host execution configuration or exactly matched systemd unit User | SERVERUSER or file ownership alone does not prove the identity used inside every child script. |
+| Depends On | Explicit startup prerequisite or exactly matched systemd Requires/Wants/After | Preserve relation labels. Execution order is not automatically a dependency. |
+
+## Collection
+
+Run `sh collect_sas94.sh` as before; no additional question or dependency.
+
+| File | Scope | Treatment |
+|---|---|---|
+| sas.servers | Each discovered configuration level | Priority bounded read; selected startup statements and direct invocation facts |
+| sas.servers.pre | Same level, if present | Selected statements; the main controller's call must be established |
+| sas.servers.mid | Same level, if present | Same; never assume every companion exists or is invoked |
+| level_env.sh, manageservers.sh | Existing configured roots | Existing selected environment extraction; never sourced/executed |
+| SASDeploymentAgent/*/agent.sh | SASHome | Separate original path/hash and selected settings; never run |
+| Referenced component control scripts | Existing component catalogue/discovery | Selected technical settings; do not execute them or infer supported actions |
+| Relevant systemd unit observations | Linux, optional tool | Existing selected Id/User/Group/Requires/Wants/After/executable fields |
+
+`collection/services/facts.jsonl` contains startup statements, assessments and
+proven direct memberships. `evidence/files.jsonl` records every original path,
+read status, hash when available and link to `evidence/configuration/` extracts.
+`reports/startup-services.txt` explains the contract. Existing size, time, count,
+symlink and secret policies still apply. Raw whole-script copying is not enabled.
+Unknown/sensitive lines are omitted with an explicit coverage assessment.
+
+The implemented automatic subset recognizes an unconditional `start_servers()`
+body containing literal path/action invocations, reached from `case "$1" in`
+`start) start_servers;`. It resolves only selected literal variable definitions;
+this is string substitution, not Shell execution. Uncalled functions, conditional
+startup bodies, indirect function calls, companion traversal, external sourced
+configuration, dynamic instance enumeration, heredocs and multiline constructs
+are not automatically declared resolved. Selected statements support subsequent
+source review; some unsupported syntax may require additional sanitized evidence.
+A partial extract is never marked as a complete source or complete service list.
+
+The renderer accepts proven main-controller memberships, explicit owner
+startup-list declarations or the scoped owner-confirmed reference rule above,
+and adds Deployment Agent independently. Ordinary
+systemd rows only enrich an already identified member through an exact same-host
+executable match. Unrelated services and aggregate sas.servers units are not
+expanded into child services. Missing controller coverage leaves a yellow row.
+A Deployment Agent registry record can establish its name; its script path still
+needs evidence and is never constructed from the installation folder alone.
+
+## Current Lloyds evidence
+
+The supplied Pre-production inputs and owner-bound file inventory do not include
+the actual `sas.servers`, `.pre` or `.mid` contents. The v49 list of 20 launchers
+cannot be treated as the correct startup list. The v50 draft removed those entries too aggressively. Under the owner's subsequent
+explicit reference assumption, v51 restores 13 service-control candidates with
+yellow membership and their exact inventoried Lloyds paths, plus the separately
+registry-backed Deployment Agent. Session/batch launchers remain excluded.
+V52 retains those 14 rows, confirms the 13 service memberships through the owner's
+new instruction, and maps 12 operand cells from matching reference calls.
+Production is unchanged.
+
+Future automatic collection still includes `/app/sas/config/Lev2/sas.servers`,
+its companions and the actual Deployment Agent control file. Their absence does
+not block this owner-confirmed mapping. Production uses its own collected
+configuration level; never copy Pre-production membership into it.
+
+The non-Lloyds `cases/sas94/Utilities/script_templates/` files are technical
+references for collector parsing only. Their paths, components, accounts and
+startup ordering must not populate a Lloyds report. On 2026-11-12 the owner also
+supplied generated `cases/sas94/sas.servers`, `.pre` and `.mid`. These are laboratory
+evidence, not the missing Lloyds controllers. V51 remains preserved. V52 uses
+these files as explicitly approved structural references; it does not relabel
+them as observations collected on the Lloyds host.
+
+## Generated laboratory controller findings (5.2.27)
+
+The main start routine enables and invokes pre/mid companions, with six explicit
+local component branches between them. Preamble start_servers calls 20 optional
+helpers; executable guards must be checked against that host's filesystem before
+claiming these components exist. Mid-tier start_servers calls six helper groups;
+Web applications and Geode instances are enumerated dynamically. Defined but
+uncalled helpers (including Remote Services and Deployment Tester here) are not
+startup members. Deployment Agent remains separately collected.
+
+The parser now preserves selected flags (including NO), file guards, recognized
+literal conditions, log/context paths, source references, controller identity
+switches and bounded instance-enumeration syntax as observations. No condition is
+evaluated, no substitution is executed, and no new membership is implied by these
+records. Braces followed by comments preserve function scope; a bug in that
+handling previously misattributed most mid-tier functions to the third helper.
+Existing simple direct membership rules remain unchanged. Unknown syntax and
+indirect/conditional flow continue to produce partial assessments.
+
+Source-specific line mappings, hashes, extracted observations and validation:
+`diagnostics/operations/sas94-startup-lab-20261112/`. The original laboratory
+files and the latest Lloyds report remain unchanged.
+
+Tests distinguish real reference-template parsing and actual no-Python Shell
+execution on local fixtures from live SAS validation. No SAS service was started,
+stopped or queried by executing these source scripts.

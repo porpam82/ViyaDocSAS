@@ -1,0 +1,49 @@
+{
+  "policy": "Include human-facing web applications regardless of user profile: business, developer, administrator, login, preferences, permissions and content-entry interfaces. Exclude known API/service/resource endpoints only. Retain unknown/custom endpoints for review.",
+  "basis": "Report owner definition, 2026-11-13. Functional catalogue assessment, not proof of installation ownership, permissions or HTTP availability.",
+  "interactive": {
+    "SASVisualAnalyticsHub": "SAS Home",
+    "SASStudio": "SAS Studio Mid-Tier",
+    "SASVisualAnalyticsDesigner": "SAS Visual Analytics Designer",
+    "SASVisualAnalyticsExplorer": "SAS Visual Analytics Explorer",
+    "SASVisualAnalyticsViewer": "SAS Visual Analytics Report Viewer",
+    "SASVisualAnalyticsGraphBuilder": "SAS Visual Analytics Graph Builder",
+    "SASVisualDataBuilder": "SAS Visual Data Builder",
+    "SASStoredProcess": "SAS Stored Process Web Application",
+    "SASEnvironmentMgrMidTier": "SAS Environment Manager Mid-Tier",
+    "SASVisualAnalyticsAdministrator": "SAS Visual Analytics Administrator",
+    "SASAdmin": "SAS Web Administration Console",
+    "SASThemeDesigner": "SAS Theme Designer",
+    "SASThemeDesignerForFlex": "SAS Theme Designer for Flex",
+    "SASTemplateEditor": "SAS Notification Template Editor",
+    "SASLogon": "SAS Logon Manager",
+    "SASPreferences": "SAS Preferences Manager",
+    "SASPermissionManager": "SAS Permission Manager",
+    "SASVisualAnalytics": "SAS Visual Analytics"
+  },
+  "interactive_paths": {
+    "SASStoredProcess": ["do"],
+    "SASPreferences": ["entryPoint.do"],
+    "SASContentServer": ["dircontents.jsp"]
+  },
+  "interactive_products": ["SAS Environment Manager Configuration"],
+  "technical": {
+    "SASIdentityServices": "Identity service API",
+    "SASTheme_default": "Shared theme resources",
+    "SASVisualAnalyticsServices": "Visual Analytics service endpoints",
+    "SASBIWS": "BI Web Services API",
+    "SASContentServer": "Content repository/WebDAV endpoint; a separately recorded administration page remains eligible",
+    "SASDeploymentBackup": "Deployment Backup service endpoint",
+    "SASFlexThemes": "Shared theme resources",
+    "SASSharedApps": "Shared application resources",
+    "SASThemeContentService": "Theme content service",
+    "SASLASRAuthorization": "LASR authorization/registration service",
+    "SASVisualAnalyticsTransport": "Visual Analytics transport service",
+    "SASWIPClientAccess": "WIP client-access services",
+    "SASWIPServices": "WIP services",
+    "SASWIPSoapServices": "WIP SOAP services",
+    "SASWorkflowServices": "Workflow services",
+    "SASWorkflowWebServices": "Workflow Web Services API",
+    "SASSearchService": "Search service API"
+  }
+}

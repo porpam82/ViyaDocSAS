@@ -1,0 +1,1470 @@
+# POSIX awk projections of bounded, read-only SAS configuration evidence.
+# Load sas94_json.awk first. Input is exactly one already-bounded file on stdin.
+# Modes: cfg, properties, response, xml, registry_text, sid, sas, log, pam, grid,
+# httpd, postgresql, pg_hba, pg_ident, limits, nsswitch, shell_env, java_wrapper.
+# suggestions emits only validated Metadata TSV suggestions for the wizard.
+# XML is an attribute-oriented subset, validated before any facts are emitted.
+# It never loads DTDs, entities, schemas, includes, programs or referenced paths.
+
+BEGIN {
+    f_limit = 20000
+    f_occurrence_limit = 1000
+    for (f_i = 0; f_i < 256; f_i++) f_ord[sprintf("%c", f_i)] = f_i
+}
+
+{
+    f_text = f_text $0 "\n"
+}
+
+END {
+    f_original_text = f_text
+    if (substr(f_text, 1, 3) == sprintf("%c%c%c", 239, 187, 191))
+        f_text = substr(f_text, 4)
+    f_install_properties = mode == "properties" && tolower(source) ~ /(^|\/)install[.]properties$/
+    if (!f_utf8(f_text)) f_error = "unsupported_text_encoding_or_control_bytes"
+    if (!f_error) {
+        if (mode == "xml") {
+            f_xml(1)
+            if (!f_error) f_xml(0)
+        } else if (mode == "sid") f_sid()
+        else if (mode == "registry_text") f_registry_text()
+        else if (mode == "log") f_logs()
+        else if (mode == "sas") f_sas()
+        else if (mode == "pam") f_pam()
+        else if (mode == "httpd") f_httpd()
+        else if (mode == "postgresql") f_postgresql()
+        else if (mode == "pg_hba") f_pg_hba()
+        else if (mode == "pg_ident") f_pg_ident()
+        else if (mode == "limits") f_limits()
+        else if (mode == "nsswitch") f_nsswitch()
+        else if (mode == "grid") f_grid()
+        else if (mode == "shell_env") f_shell_environment()
+        else if (mode == "service_control") { f_shell_environment(); f_service_control() }
+        else if (mode == "startup") f_startup()
+        else if (mode == "java_wrapper") f_java_wrapper()
+        else if (mode == "cfg" || mode == "properties" || mode == "response" || mode == "suggestions") f_configuration()
+        else f_error = "unsupported_parser_mode"
+    }
+    if (mode == "cfg" && tolower(source) ~ /\/sasv9_usermods[.]cfg$/) f_configuration_text()
+    f_state = f_error ? "not_available" : f_partial ? "partial" : f_records ? "completed" : "not_available"
+    f_reason = f_error ? f_error : f_partial ? "unsupported_or_limited_items_recorded" : f_records ? "selected_fields_only" : "no_supported_fields"
+    if (mode == "suggestions") {
+        if (!f_error && !f_partial) {
+            split("metaserver metaport metarepository", f_suggestion_keys, " ")
+            for (f_i = 1; f_i <= 3; f_i++) {
+                f_suggestion_key = f_suggestion_keys[f_i]
+                if ((f_suggestion_key in f_suggestions) && !(f_suggestion_key in f_suggestion_conflicts)) print f_suggestion_key "\t" f_suggestions[f_suggestion_key]
+            }
+        }
+    } else {
+        f_endpoint_summary = ENVIRON["S94_COMPONENT_OBSERVATIONS"] != "" ? ",\"endpoint_links_written\":" (f_endpoint_written + 0) ",\"endpoint_links_omitted\":" (f_endpoint_omitted + 0) : ""
+        emit("collection.file_parse", "{\"mode\":" jquote(mode) ",\"records\":" (f_records + 0) ",\"omitted\":" (f_omitted + 0) ",\"status\":" jquote(f_state) ",\"reason\":" jquote(f_reason) f_endpoint_summary "}", f_error || !f_records ? "not_found" : f_partial ? "inferred" : "confirmed", "collection_execution", "parser:" mode, 1)
+    }
+}
+
+# An explicitly bounded usermods snapshot preserves quotes, comments and
+# whitespace. Normalized settings remain separate. Never export a partly
+# scrubbed file as complete, and never read a referenced key or execute code.
+function f_configuration_text(    size,original,lower) {
+    size=ENVIRON["S94_SOURCE_BYTES"]; original=f_original_text
+    if (size ~ /^[0-9]+$/ && size+0==length(original)-1) original=substr(original,1,length(original)-1)
+    lower=tolower(original)
+    if (size !~ /^[0-9]+$/ || size+0!=length(original) || f_error || f_partial || f_omitted || !f_records ||
+        !safe(original) || lower ~ /password|passwd|metapass|secret|token|credential|private.?key|authorization.?code|installation.?key|access.?key/) {
+        f_partial = 1
+        f_emit("sas.configuration.unresolved", "{\"reason\":\"complete_usermods_text_unavailable_or_excluded\",\"expression_exported\":false}",
+               "collection_execution", "Complete usermods text not exported; selected settings remain available", 1, "inferred")
+        return
+    }
+    f_emit("sas.configuration.source_text", "{\"value\":" jquote(original) ",\"complete\":true,\"bytes\":" (size+0) ",\"encoding\":\"utf-8\"}",
+           "literal_source_not_executed", "Complete bounded usermods file text; no normalization", 1)
+}
+
+function f_trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+function f_clear(a,    k) { for (k in a) delete a[k] }
+function f_count_newlines(s,    x) { x = s; return gsub(/\n/, "", x) }
+function f_q(s) { if (!safe(s)) { f_omitted++; return "null" }; return jquote(s) }
+function f_pair(k, v) { return jquote(k) ":" f_q(v) }
+function f_emit(key, value, class, locator, line, state,    saved) {
+    if (f_records >= f_limit) { f_partial = 1; return }
+    saved = host
+    if (class == "planned_configuration" || class == "supplied_license" || class == "software_order") host = ""
+    emit(key, value, state == "" ? "confirmed" : state, class, locator, line)
+    host = saved
+    f_records++
+}
+
+function f_utf8(s,    i,n,b,c,need,min,max,j) {
+    n = length(s)
+    for (i = 1; i <= n; i++) {
+        b = f_ord[substr(s, i, 1)]
+        if (b < 128) { if (b < 32 && b != 9 && b != 10 && b != 13) return 0; continue }
+        if (b >= 194 && b <= 223) { need = 1; min = 128; max = 191 }
+        else if (b >= 224 && b <= 239) { need = 2; min = b == 224 ? 160 : 128; max = b == 237 ? 159 : 191 }
+        else if (b >= 240 && b <= 244) { need = 3; min = b == 240 ? 144 : 128; max = b == 244 ? 143 : 191 }
+        else return 0
+        if (i + need > n) return 0
+        for (j = 1; j <= need; j++) {
+            c = f_ord[substr(s, i + j, 1)]
+            if (c < (j == 1 ? min : 128) || c > (j == 1 ? max : 191)) return 0
+        }
+        i += need
+    }
+    return 1
+}
+
+function f_codepoint(n) {
+    if (n < 32 || n == 127 || n > 1114111 || (n >= 55296 && n <= 57343)) { f_decode_error = 1; return "" }
+    if (n < 128) return sprintf("%c", n)
+    if (n < 2048) return sprintf("%c%c", 192 + int(n / 64), 128 + n % 64)
+    if (n < 65536) return sprintf("%c%c%c", 224 + int(n / 4096), 128 + int(n / 64) % 64, 128 + n % 64)
+    return sprintf("%c%c%c%c", 240 + int(n / 262144), 128 + int(n / 4096) % 64, 128 + int(n / 64) % 64, 128 + n % 64)
+}
+
+function f_hex(s,    n,i,c,p) {
+    n = 0; s = tolower(s)
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1); p = index("0123456789abcdef", c)
+        if (!p) { f_decode_error = 1; return 0 }
+        n = n * 16 + p - 1
+    }
+    return n
+}
+
+function f_entities(s,    out,i,j,t,n) {
+    out = ""
+    for (i = 1; i <= length(s); i++) {
+        if (substr(s, i, 1) != "&") { out = out substr(s, i, 1); continue }
+        j = index(substr(s, i), ";")
+        if (!j || j > 16) { f_decode_error = 1; return "" }
+        t = substr(s, i + 1, j - 2)
+        if (t == "amp") out = out "&"
+        else if (t == "lt") out = out "<"
+        else if (t == "gt") out = out ">"
+        else if (t == "quot") out = out "\""
+        else if (t == "apos") out = out "'"
+        else if (t ~ /^#[0-9]+$/) out = out f_codepoint(substr(t, 2) + 0)
+        else if (t ~ /^#x[0-9a-fA-F]+$/) out = out f_codepoint(f_hex(substr(t, 3)))
+        else { f_decode_error = 1; return "" }
+        i += j - 1
+    }
+    return out
+}
+
+function f_allowed(k,    l) {
+    l = tolower(k)
+    if (l ~ /password|passwd|metapass|(^|[._-])(pwd|pass)($|[._-])|secret|token|credential|private.?key|authorization.?code|installation.?key|access.?key/) return 0
+    if (l ~ /^webappsrv[.]([a-z0-9_-]+[.])?is_enabled$/ ||
+        l ~ /^webapp[.][a-z0-9_.-]+[.]contextroot$/ ||
+        l ~ /^webappsrv[.]server[a-z0-9_-]*[.]name$/ ||
+        l ~ /^webappsrv[.][a-z0-9_-]+[.]server$/) return 1
+    if (l ~ /^(log|logdir|errorlog|customlog|wrapper.logfile|config|autoexec|logconfigloc|sasroot|sashome|work|utilloc|memsize|sortsize|sumsize|cpucount|threads|encoding|locale|metaserver|metaport|metarepository|sslcalistloc|sslcertloc|sslprotocols|sslprotocol|sslcertificatefile|sslcacertificatefile|servername|listen|iomport|port|hostname|host|repositorydir|journaldir)$/) return 1
+    if (k ~ /^(SAS_HOME|SAS_INSTALLATION_DATA|CUSTOMIZED_PLAN_PATH|MACHINE_SELECTION|SELECTED_PRODUCTS|CONFIGURATION_DIRECTORY|CONFIGURATION_LEVEL)$/) return 1
+    if (k ~ /^(LSF_CLUSTER_NAME|LSF_SERVER_HOSTS|LSF_LIM_PORT|LSF_RES_PORT|LSB_MBD_PORT|LSB_SBD_PORT|LSF_CONFDIR|LSF_SERVERDIR|LSF_BINDIR|LSB_SHAREDIR|LSF_ENVDIR|LSF_TOP)$/) return 1
+    if (l ~ /^(default_realm|dns_lookup_kdc|dns_lookup_realm|kdc|admin_server|domains|services|id_provider|auth_provider|access_provider|ldap_uri|krb5_realm|krb5_server|ldap_search_base)$/) return 1
+    if (tolower(source) ~ /\/sasauth[.]conf$/ && l ~ /^(methods|pamservice|pam_service|maxtries|maxtriesperiod|maxtrieswait)$/) return 1
+    if (l ~ /^(netencryptalgorithm|sslpvtkeyloc|objectserverparms)$/) return 1
+    if (source == "/etc/openldap/ldap.conf" && l ~ /^(uri|base|tls_cacert|tls_cacertdir|tls_reqcert)$/) return 1
+    if (tolower(source) ~ /\/gemfire[.]properties$/ && l ~ /^(locators|start-locator|mcast-port|mcast-address|bind-address|server-bind-address|log-level|log-file|statistic-archive-file|enable-cluster-configuration|use-cluster-configuration)$/) return 1
+    return l ~ /(^|[._-])(dir|directory|path|location|file|filename|logfile|port|hostname|protocol|retention|schedule)($|[._-])|(service|group|server|component)\.name$|(^|\.)host\.name$|^os\.localhost\.|(authentication|dataserver)\.type$|\.service\.dependencies$|(^|\.)truststore$|(^|\.)keystore$/
+}
+
+function f_setting(k, v, locator, line,    obj,l) {
+    if (!f_allowed(k) || !safe(v) || !safe(k) || (f_install_properties && !f_literal(v))) {
+        f_omitted++
+        if (f_install_properties) f_partial = 1
+        return
+    }
+    l = tolower(k)
+    # Record only a path to a key, never open/copy the key. Restrict the
+    # compound server option to recognized technical parameters.
+    if (l == "sslpvtkeyloc" && (v !~ /^\// || v ~ /[;$`|<>]/)) { f_omitted++; f_partial = 1; return }
+    if (l == "objectserverparms" && !f_object_parameters(v)) { f_omitted++; f_partial = 1; return }
+    # These Deployment Wizard fields describe a configuration snapshot, not
+    # installed products or running instances. Preserve false as well as true.
+    if (l ~ /^webapp[.][a-z0-9_.-]+[.]contextroot$/ && v !~ /^\/?[A-Za-z0-9_.\/-]+$/) {
+        f_omitted++; f_partial = 1; return
+    }
+    if (l ~ /^webappsrv[.]([a-z0-9_-]+[.])?is_enabled$/ && tolower(v) !~ /^(true|false|yes|no|1|0)$/) {
+        f_omitted++; f_partial = 1; return
+    }
+    if (l ~ /^webappsrv[.][a-z0-9_-]+[.]server$/ && v !~ /^[A-Za-z_][A-Za-z0-9_.-]*$/) {
+        f_omitted++; f_partial = 1; return
+    }
+    if (l ~ /^webappsrv[.]server[a-z0-9_-]*[.]name$/ && (v == "" || v !~ /^[A-Za-z0-9_. -]+$/)) {
+        f_omitted++; f_partial = 1; return
+    }
+    if (mode == "suggestions") {
+        if (l !~ /^(metaserver|metaport|metarepository)$/ || v == "" || length(v) > 512 || v ~ /[[:cntrl:]]/) return
+        if (l == "metaserver" && v !~ /^[A-Za-z0-9_.:-]+$/) return
+        if (l == "metaport" && (v !~ /^[0-9]+$/ || v + 0 < 1 || v + 0 > 65535)) return
+        if ((l in f_suggestions) && f_suggestions[l] != v) f_suggestion_conflicts[l] = 1
+        else f_suggestions[l] = v
+        return
+    }
+    obj = "{" f_pair("key", k) "," f_pair("value", v) "}"
+    f_emit("sas.configuration", obj, "file_configuration", locator, line)
+    if (l ~ /^(log|logdir|errorlog|customlog|wrapper[.]logfile)$/)
+        f_emit("sas.log_locations", "{" f_pair("path", v) "," f_pair("property", k) "}", "file_configuration", locator, line)
+    if (k ~ /^LSF_/) f_emit("sas.grid", obj, "file_configuration", locator, line)
+    if (k ~ /^LSB_/) f_emit("sas.grid", obj, "file_configuration", locator, line)
+    if (l ~ /authentication|^(default_realm|dns_lookup_kdc|dns_lookup_realm|kdc|admin_server|domains|services|id_provider|auth_provider|access_provider|ldap_uri|krb5_realm|krb5_server|ldap_search_base)$/ ||
+        (tolower(source) ~ /\/sasauth[.]conf$/ && l ~ /^(methods|pamservice|pam_service)$/) || source == "/etc/openldap/ldap.conf")
+        f_emit("security.authentication", obj, "file_configuration", locator, line)
+    if (l ~ /ssl|tls|certificate|truststore|keystore/) f_emit("security.tls", obj, "file_configuration", locator, line)
+    if (l ~ /^(sslcalistloc|sslcertloc|sslcertificatefile|sslcacertificatefile)$/) f_cert_reference(v)
+    if (source == "/etc/openldap/ldap.conf" && l == "tls_cacert") f_cert_reference(v)
+    if (l ~ /(^|[._-])port($|[._-])|^iomport$/) f_emit("sas.ports", obj, "recorded_configuration", locator, line)
+    if (l ~ /^(metaserver|metaport|servername|listen|iomport|port|hostname|host)$/ || l ~ /(^|[._-])(port|hostname|protocol)($|[._-])|(^|\.)host\.name$/)
+        f_component_endpoint("configured_parameter " k "=" v, locator, line)
+    if (tolower(source) ~ /\/gemfire[.]properties$/ && l ~ /^(locators|start-locator|mcast-address|bind-address|server-bind-address)$/)
+        f_component_endpoint("configured_parameter " k "=" v, locator, line)
+}
+
+function f_component_endpoint(value, locator, line,    destination,counter,loaded,fields,row,sha) {
+    destination = ENVIRON["S94_COMPONENT_OBSERVATIONS"]
+    if (destination == "") return
+    # The collector supplies a private destination. Configuration data can never
+    # choose a write path. Only literal, permitted endpoint properties reach here.
+    if (!safe(value) || !safe(source) || !safe(locator) || value ~ /[[:cntrl:]]/ ||
+        source !~ /^\// || source ~ /[[:cntrl:]]/ || locator ~ /[[:cntrl:]]/ || length(value) > 2048) {
+        f_partial = 1; f_endpoint_omitted++; f_omitted++; return
+    }
+    counter = destination ".budget"
+    if (!f_endpoint_initialized) {
+        loaded = (getline f_endpoint_budget < counter)
+        close(counter)
+        if (loaded > 0) {
+            if (split(f_endpoint_budget, fields, "\t") != 2 || fields[1] !~ /^[0-9]+$/ || fields[2] !~ /^[0-9]+$/) f_endpoint_budget_invalid = 1
+            else { f_endpoint_total = fields[1] + 0; f_endpoint_bytes = fields[2] + 0 }
+        }
+        f_endpoint_initialized = 1
+    }
+    sha = length(source_sha) == 64 && source_sha ~ /^[0-9a-fA-F]+$/ ? source_sha : ""
+    row = "link\t" source "\tendpoint\t" value "\tfile\t" source "\t" locator ";line=" line "\tconfirmed\t" sha
+    if (f_endpoint_budget_invalid || f_endpoint_total >= 2000 || f_endpoint_bytes + length(row) + 1 > 2097152) {
+        f_partial = 1; f_endpoint_omitted++; f_omitted++; return
+    }
+    print row >> destination
+    close(destination)
+    f_endpoint_total++; f_endpoint_bytes += length(row) + 1; f_endpoint_written++
+    print f_endpoint_total "\t" f_endpoint_bytes > counter
+    close(counter)
+}
+
+function f_cert_reference(v,    destination,lower) {
+    destination = ENVIRON["S94_CERT_REFERENCES"]
+    if (destination == "" || !safe(v) || substr(v, 1, 1) != "/" || substr(v, 2, 1) == "/" || length(v) < 2 || v ~ /[[:cntrl:]&$%`]|(^|\/)\.\.?($|\/)/ || v ~ /\/$/) return
+    lower = tolower(v)
+    if (lower ~ /\.(key|p12|pfx|jks|kdb|stash)$/ || (v in f_cert_seen)) return
+    print v >> destination
+    close(destination)
+    f_cert_seen[v] = 1
+}
+
+function f_unquote(s,    q) {
+    s = f_trim(s); q = substr(s, 1, 1)
+    if ((q == "'" || q == "\"") && substr(s, length(s), 1) == q) return substr(s, 2, length(s) - 2)
+    return s
+}
+
+function f_decode_property(s,    out,i,c,t,n) {
+    if (s ~ /^[A-Za-z]:\\/ || substr(s, 1, 2) == "\\\\") return s
+    out = ""
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c != "\\") { out = out c; continue }
+        i++; t = substr(s, i, 1)
+        if (t == "u") {
+            if (length(s) - i < 4 || substr(s, i + 1, 4) !~ /^[0-9a-fA-F]+$/) { f_decode_error = 1; return "" }
+            n = f_hex(substr(s, i + 1, 4)); out = out f_codepoint(n); i += 4
+        } else if (t == "n") out = out "\n"
+        else if (t == "r") out = out "\r"
+        else if (t == "t") out = out "\t"
+        else if (t == "f") { f_decode_error = 1; return "" }
+        else if (t == "") { f_decode_error = 1; return "" }
+        else out = out t
+    }
+    return out
+}
+
+function f_strip_comments(s, is_sas,    out,i,c,p,q,block,stmt,start) {
+    out = ""; start = 1
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1); p = substr(s, i, 2)
+        if (block) {
+            if (p == "*/") { out = out "  "; block = 0; i++ }
+            else out = out (c == "\n" ? "\n" : " ")
+        } else if (stmt) {
+            out = out (c == "\n" ? "\n" : " ")
+            if (c == ";") { stmt = 0; start = 1 }
+        } else if (q != "") {
+            out = out c
+            if (c == q) {
+                if (substr(s, i + 1, 1) == q) { out = out q; i++ }
+                else q = ""
+            }
+        } else if (p == "/*") { out = out "  "; block = 1; i++ }
+        else if (is_sas && (p == "%*" || (start && c == "*"))) { stmt = 1; out = out " " }
+        else {
+            out = out c
+            if (c == "'" || c == "\"") q = c
+            if (c == ";") start = 1
+            else if (c !~ /[[:space:]]/) start = 0
+        }
+    }
+    if (block || q != "" || stmt) { f_partial = 1; f_comment_incomplete = 1 }
+    return out
+}
+
+function f_configuration(    text,n,i,s,p,first,slashes,j,c,esc,k,v,rest,q,token) {
+    # sasauth.conf uses # line comments, which may contain unmatched quotes.
+    text = (mode == "cfg" || mode == "suggestions") && tolower(source) !~ /\/sasauth[.]conf$/ ? f_strip_comments(f_text, 0) : f_text
+    if (f_comment_incomplete) return
+    n = split(text, f_lines, "\n"); p = ""
+    if (f_lines[n] == "") n--
+    for (i = 1; i <= n; i++) {
+        s = f_lines[i]
+        if (p == "") first = i
+        else sub(/^[[:space:]]+/, "", s)
+        p = p s
+        slashes = 0
+        for (j = length(p); j > 0 && substr(p, j, 1) == "\\"; j--) slashes++
+        if (mode != "cfg" && mode != "suggestions" && slashes % 2 && p !~ /[=:][[:space:]]*[A-Za-z]:\\/) { p = substr(p, 1, length(p) - 1); continue }
+        s = f_trim(p); p = ""
+        if (s == "" || s ~ /^[#!;]/) continue
+        if (mode == "cfg" || mode == "suggestions") sub(/^-/, "", s)
+        esc = 0; rest = ""
+        for (j = 1; j <= length(s); j++) {
+            c = substr(s, j, 1)
+            if (esc) esc = 0
+            else if (c == "\\") esc = 1
+            else if (c ~ /[[:space:]=:]/) { rest = substr(s, j); break }
+        }
+        if (rest == "") { f_omitted++; if (f_install_properties) f_partial = 1; continue }
+        k = substr(s, 1, j - 1); v = f_trim(rest); sub(/^[=:][[:space:]]*/, "", v)
+        f_decode_error = 0
+        if (mode != "cfg" && mode != "suggestions") { k = f_decode_property(k); v = f_decode_property(v) }
+        else {
+            q = substr(v, 1, 1)
+            if (q == "'" || q == "\"") {
+                token = ""
+                for (j = 2; j <= length(v) && substr(v, j, 1) != q; j++) token = token substr(v, j, 1)
+                if (j > length(v)) { f_partial = 1; continue }
+                v = token
+            } else {
+                sub(/[[:space:]]+#.*$/, "", v)
+                if (tolower(k) ~ /^(log|logdir|errorlog|customlog|wrapper.logfile|config|autoexec|logconfigloc|sasroot|work|utilloc|memsize|sortsize|sumsize|cpucount|encoding|locale|metaserver|metaport|metarepository)$/) sub(/[[:space:]].*$/, "", v)
+            }
+        }
+        if (f_decode_error) { f_partial = 1; continue }
+        f_setting(k, f_unquote(v), "property:" k, first)
+    }
+    if (p != "") f_partial = 1
+}
+
+# A static, deliberately small Shell subset. No statements are sourced,
+# expanded, run, or interpreted as effective process configuration.
+function f_object_parameters(v,    a,n,i,p,k,t) {
+    n = split(v,a,/[[:space:]]+/)
+    for (i=1;i<=n;i++) {
+        p=index(a[i],"="); if (!p) return 0
+        k=tolower(substr(a[i],1,p-1)); t=substr(a[i],p+1)
+        if (k !~ /^(cel|protocol|port|classfactory|trustsaspeer|hostknownby)$/ || t == "" || t ~ /[;$`|<>]/) return 0
+        if (t ~ /^'/ && t ~ /'$/) t=substr(t,2,length(t)-2)
+        if (t !~ /^[A-Za-z0-9_.\/:,-]+$/) return 0
+    }
+    return n>0
+}
+
+function f_shell_kind(k) {
+    if (k ~ /^(JAVA_OPTS|JAVA_OPTIONS|JVM_OPTS|JVM_OPTIONS|CATALINA_OPTS|SAS_JAVA_OPTIONS|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS)$/) return "jvm"
+    if (k ~ /^(SASROOT|SASHOME|SAS_HOME|SASCONFIG|SAS_CONFIG|SAS_CONFIG_ROOT|SASV9_CONFIG|SASUSER|SAS_WORK|WORK|UTILLOC|SAS_UTIL|SAS_LOG_CONFIG|JAVA_HOME|JRE_HOME|CATALINA_HOME|CATALINA_BASE|CATALINA_TMPDIR|TMPDIR|TKPATH|PATH|LD_LIBRARY_PATH|LIBPATH|SHLIB_PATH|OPENSSL_PATH|TKESSL_OPENSSL_LIB|TKERSA2_OPENSSL_LIB|TKECERT_CRYPTO_LIB|ODBCHOME|ODBCINI|ORACLE_HOME)$/) return "path"
+    if (k ~ /^(LANG|LC_ALL|SAS_ENCODING|SAS_LOCALE)$/) return "name"
+    return ""
+}
+
+function f_shell_omit(k, reason, line,    obj) {
+    f_partial = 1; f_omitted++
+    obj = "{\"reason\":" jquote(reason) ",\"expression_exported\":false"
+    if (k != "" && f_shell_kind(k) != "") obj = obj ",\"key\":" jquote(k)
+    f_emit("sas.configuration.unresolved", obj "}", "literal_source_not_executed", mode == "java_wrapper" ? "static Java wrapper limitation" : "static Shell limitation", line, "inferred")
+}
+
+function f_shell_continues(s,    i,c,q,esc) {
+    q = ""; esc = 0; f_shell_open_quote = ""
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (esc) { esc = 0; continue }
+        if (q == "" && c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[[:space:]]/)) return 0
+        if (q != "'" && c == "\\") { esc = 1; continue }
+        if (q != "") { if (c == q) q = "" }
+        else if (c == "'" || c == "\"") q = c
+    }
+    f_shell_open_quote = q
+    return esc && q != "'"
+}
+
+function f_shell_rhs(s,    i,c,q,nextc,done,started) {
+    f_shell_value = ""; f_shell_dynamic = 0
+    q = ""; done = started = 0
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1); nextc = substr(s, i + 1, 1)
+        if (q == "'") {
+            if (c == "'") q = ""
+            else f_shell_value = f_shell_value c
+            continue
+        }
+        if (q == "\"" && c == "\"") { q = ""; continue }
+        if (q == "" && c ~ /[[:space:]]/) { done = 1; continue }
+        if (q == "" && c == "#" && (done || !started)) break
+        if (done) return 0
+        if (c == "\\" && q != "'") {
+            if (nextc == "") return 0
+            if (q == "" || nextc ~ /[$"\\]/) { f_shell_value = f_shell_value nextc; i++; started = 1; continue }
+            f_shell_value = f_shell_value c; continue
+        }
+        if (q == "" && (c == "'" || c == "\"")) { q = c; started = 1; continue }
+        if (c == "`" || (c == "$" && nextc == "(")) return 0
+        if (q == "" && c ~ /[;&|<>()*?!{}]/) return 0
+        if (c == "$") f_shell_dynamic = 1
+        f_shell_value = f_shell_value c; started = 1
+    }
+    return q == ""
+}
+
+function f_shell_jvm(k, value, line,    n,i,t,opt,v,p,ok,obj) {
+    # A self-reference in the usual append form is not expanded. Only the
+    # independent literal flags are exported, with the unresolved part explicit.
+    if (f_shell_dynamic) {
+        gsub("\\$\\{" k "\\}", " ", value)
+        n = split(value, f_shell_tokens, /[[:space:]]+/); value = ""
+        for (i = 1; i <= n; i++) {
+            if (f_shell_tokens[i] == "$" k) continue
+            value = value " " f_shell_tokens[i]
+        }
+        f_shell_omit(k, "variable_reference_not_expanded", line)
+        if (value ~ /[$`]/) return
+    }
+    n = split(f_trim(value), f_shell_tokens, /[[:space:]]+/)
+    for (i = 1; i <= n; i++) {
+        t = f_shell_tokens[i]; if (t == "") continue
+        opt = v = ""; ok = 0
+        if (t ~ /^-X(ms|mx|ss)[0-9]+[kKmMgGtT]?$/) { opt = substr(t, 1, 4); v = substr(t, 5); ok = 1 }
+        else if (t ~ /^-XX:(PermSize|MaxPermSize|MetaspaceSize|MaxMetaspaceSize|ReservedCodeCacheSize|MaxDirectMemorySize)=[0-9]+[kKmMgGtT]?$/ ||
+                 t ~ /^-XX:(ParallelGCThreads|ConcGCThreads|ActiveProcessorCount|MaxTenuringThreshold)=[0-9]+$/) {
+            p = index(t, "="); opt = substr(t, 1, p - 1); v = substr(t, p + 1); ok = 1
+        } else if (t ~ /^-XX:[+-](UseG1GC|UseParallelGC|UseConcMarkSweepGC|UseNUMA)$/) { opt = "-XX:" substr(t, 6); v = substr(t, 5, 1) == "+" ? "true" : "false"; ok = 1 }
+        else if (t ~ /^-D[^=]+=/) {
+            p = index(t, "="); opt = substr(t, 1, p - 1); v = substr(t, p + 1)
+            if (opt == "-Dconfig.lev.web.appserver.logs.dir")
+                ok = v ~ /^\// && v !~ /[;"'&|<>`$@]/ && v !~ /(^|\/)\.\.(\/|$)/
+            else if (opt == "-Dcom.sas.log.config.url")
+                ok = v ~ /^file:\/+[^\/]/ && v !~ /^file:\/\/[^\/]/ && v !~ /[;"'&|<>`$@?#]/ && v !~ /(^|\/)\.\.(\/|$)/
+            else if (opt ~ /^-D(java[.]io[.]tmpdir|java[.]library[.]path|catalina[.]home|catalina[.]base|sas[.]home|sas[.]config|javax[.]net[.]ssl[.]trustStore|javax[.]net[.]ssl[.]keyStore)$/)
+                ok = v ~ /^[\/.]/ && v !~ /[;"'&|<>`$]/
+            else if (opt ~ /^-D(file[.]encoding|user[.]language|user[.]country|user[.]timezone|https[.]protocols|jdk[.]tls[.]client[.]protocols|javax[.]net[.]ssl[.]trustStoreType|javax[.]net[.]ssl[.]keyStoreType)$/)
+                ok = v ~ /^[A-Za-z0-9_.,\/:+-]+$/
+            else if (opt ~ /^-D(java[.]awt[.]headless|java[.]net[.]preferIPv4Stack|java[.]net[.]preferIPv6Addresses)$/)
+                ok = v ~ /^(true|false)$/
+        }
+        if (!ok || !safe(v)) { f_shell_omit(k, "unsupported_or_sensitive_JVM_option_omitted", line); continue }
+        obj = "{\"variable\":" jquote(k) ",\"option\":" jquote(opt) ",\"value\":" jquote(v) ",\"scope\":\"literal_source_not_executed\",\"effective_state_verified\":false}"
+        f_emit("sas.jvm.options", obj, "literal_source_not_executed", "Shell assignment:" k ";selected JVM option:" opt, line)
+        if (opt == "-Dconfig.lev.web.appserver.logs.dir" || opt == "-Dcom.sas.log.config.url")
+            f_emit("sas.configuration", "{" f_pair("key", substr(opt, 3)) "," f_pair("value", v) "}", "literal_source_not_executed", "Shell assignment:" k ";selected JVM option:" opt, line)
+    }
+}
+
+function f_shell_environment(    n,i,s,k,rhs,kind,start,continued,suffix,value,obj,cont,quoted,multiline) {
+    # A here-document may contain text that looks like assignments. Do not
+    # invent environment settings from its body or attempt a Shell grammar.
+    if (index(f_text, "<<")) { f_shell_omit("", "here_document_syntax_not_interpreted", 1); return }
+    n = split(f_text, f_lines, "\n")
+    if (f_lines[n] == "") n--
+    for (i = 1; i <= n; i++) {
+        s = f_lines[i]; sub(/^[[:space:]]+/, "", s); start = i
+        if (s == "" || s ~ /^#/) continue
+        continued = multiline = 0
+        cont = f_shell_continues(s); quoted = f_shell_open_quote
+        while ((cont || quoted != "") && i < n && continued++ < 64 && length(s) <= 16384) {
+            if (cont) s = substr(s, 1, length(s) - 1) f_lines[++i]
+            else { s = s "\n" f_lines[++i]; multiline = 1 }
+            cont = f_shell_continues(s); quoted = f_shell_open_quote
+        }
+        if (continued > 64 || length(s) > 16384 || cont || quoted != "") { f_shell_omit("", "statement_or_continuation_limit_or_unclosed_quote", start); return }
+        if (multiline) { f_shell_omit("", "multiline_quoted_statement_not_interpreted", start); continue }
+        if (s ~ /^export[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*$/) continue
+        sub(/^(export|readonly)[[:space:]]+/, "", s)
+        if (s !~ /^[A-Za-z_][A-Za-z0-9_]*=/) { f_shell_omit("", "unsupported_shell_statement_not_executed", start); continue }
+        k = s; sub(/=.*/, "", k); kind = f_shell_kind(k)
+        if (kind == "") { f_shell_omit("", "unrecognized_or_sensitive_variable_omitted", start); continue }
+        rhs = substr(s, length(k) + 2)
+        suffix = ";[[:space:]]*export[[:space:]]+" k "[[:space:]]*$"
+        sub(suffix, "", rhs)
+        if (!f_shell_rhs(rhs)) { f_shell_omit(k, "unsupported_expression_or_statement_not_executed", start); continue }
+        value = f_shell_value
+        if (kind == "jvm") { f_shell_jvm(k, value, start); continue }
+        if (kind == "path" && f_shell_dynamic && f_path_expression(value)) {
+            # Preserve an allowlisted expression literally; never expand it or
+            # publish it as a resolved path. Repeated assignments keep line order.
+            obj = "{\"key\":" jquote(k) ",\"value\":" jquote(value) ",\"expression\":true,\"effective_state_verified\":false}"
+            f_emit("sas.configuration.expressions", obj, "literal_source_not_executed", "Shell path expression; not expanded:" k, start)
+            continue
+        }
+        if (f_shell_dynamic || !safe(value) || value ~ /[`$]/) { f_shell_omit(k, "dynamic_or_sensitive_value_not_exported", start); continue }
+        if ((kind == "path" && (value !~ /^[\/.]/ || value ~ /[;&|<>]/)) ||
+            (kind == "name" && value !~ /^[A-Za-z0-9_.,@:+-]+$/)) {
+            f_shell_omit(k, "value_outside_technical_literal_subset", start); continue
+        }
+        obj = "{\"key\":" jquote(k) ",\"value\":" jquote(value) ",\"scope\":\"literal_source_not_executed\",\"effective_state_verified\":false}"
+        f_emit("sas.configuration", obj, "literal_source_not_executed", "Shell assignment:" k, start)
+    }
+}
+
+# Startup orchestration is distinct from environment assignments. Keep selected
+# source statements for review, never execute/source the file. Only a simple,
+# unconditional start_servers body can establish automatic membership here.
+function f_startup_expression(v,    rest,name) {
+    if (!safe(v) || v ~ /[`;&|<>]/ || v !~ /^[A-Za-z0-9_.\/${}:+-]+$/) return 0
+    rest=v
+    while (match(rest,/\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)) {
+        name=substr(rest,RSTART,RLENGTH)
+        if (substr(name,1,2)=="${" && substr(name,length(name),1)!="}") return 0
+        rest=substr(rest,1,RSTART-1) substr(rest,RSTART+RLENGTH)
+    }
+    return rest !~ /[$}{]/
+}
+
+# Export declared labels of literal argument-dispatch cases, not arbitrary code
+# or a claim that every branch will succeed. Nested cases remain separate.
+function f_service_control(    n,i,s,k,rhs,v,level,expression,labels,m,j,a,actions,refs,alias,sensitive) {
+    f_partial=1
+    if(index(f_text,"<<")) {
+        f_emit("sas.service.control_assessment","{\"complete\":false,\"reason\":\"here_document_requires_review\"}","collection_execution","Service control source not interpreted",1,"inferred")
+        return
+    }
+    n=split(f_text,f_service_lines,"\n")
+    for(i=1;i<=n;i++) {
+        s=f_trim(f_service_lines[i]);if(s=="" || s ~ /^#/)continue
+        if(f_shell_continues(s) || f_shell_open_quote!="" || s ~ /[;)][[:space:]]*case[[:space:]]/) {
+            f_emit("sas.service.control_assessment","{\"complete\":false,\"reason\":\"multiline_source_requires_review\"}","collection_execution","Service control source not interpreted",i,"inferred")
+            return
+        }
+    }
+    for(i=1;i<=n;i++) {
+        s=f_trim(f_service_lines[i]);if(s=="" || s ~ /^#/)continue
+        sensitive=(!safe(s) || tolower(s) ~ /password|passwd|metapass|secret|token|credential|private.?key/)
+        if(s ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
+            k=s;sub(/=.*/,"",k);rhs=substr(s,length(k)+2)
+            delete f_service_alias[k]
+            if(f_shell_rhs(rhs) && (f_shell_value=="$1" || f_shell_value=="${1}"))f_service_alias[k]=i
+            if(!sensitive && k ~ /^(SERVERUSER|RUN_AS_USER|SAS_USER)$/ && f_shell_rhs(rhs) && f_shell_value ~ /^[A-Za-z_][A-Za-z0-9_.-]*[$]?$/)
+                f_emit("sas.service.account","{\"name\":" jquote(f_shell_value) ",\"variable\":" jquote(k) ",\"effective_child_identity_verified\":false}","literal_source_not_executed","Literal control account declaration; not effective process identity",i)
+        }
+        if(s ~ /^case[[:space:]]/) {
+            level++;f_service_case[level]=0
+            if(sensitive)continue
+            expression=s;sub(/^case[[:space:]]+/,"",expression);sub(/[[:space:]]+in[[:space:]]*$/,"",expression)
+            expression=f_unquote(expression);alias=expression;sub(/^\$\{?/,"",alias);sub(/\}$/, "",alias)
+            if(expression=="$1" || expression=="${1}" || (expression ~ /^\$/ && alias in f_service_alias)) {
+                f_service_case[level]=i;f_service_expr[level]=expression;f_service_alias_line[level]=(alias in f_service_alias?f_service_alias[alias]:0)
+            }
+            continue
+        }
+        if(s ~ /^esac([;[:space:]]|$)/) {if(level>0)level--;continue}
+        if(sensitive)continue
+        if(!level || !f_service_case[level])continue
+        # Labels may share a line with their body. Discard the entire body.
+        if(!match(s,/^[A-Za-z0-9_| -]+\)/))continue
+        labels=substr(s,1,RLENGTH-1);gsub(/[[:space:]]/,"",labels)
+        m=split(labels,a,"|");actions=""
+        for(j=1;j<=m;j++) {
+            if(length(a[j])>64 || a[j] !~ /^[A-Za-z0-9][A-Za-z0-9_-]*$/) {actions="";break}
+            actions=actions (j>1?",":"") jquote(a[j])
+        }
+        if(actions!="")f_emit("sas.service.actions","{\"actions\":[" actions "],\"dispatcher_expression\":" jquote(f_service_expr[level]) ",\"dispatcher_line\":" f_service_case[level] ",\"argument_alias_line\":" f_service_alias_line[level] ",\"scope\":\"declared_argument_case_labels\",\"complete\":false,\"runtime_tested\":false}",
+            "literal_source_not_executed","Literal service argument-dispatch labels; body omitted",i)
+    }
+    f_emit("sas.service.control_assessment","{\"complete\":false,\"reason\":\"selected_dispatch_labels_only_no_runtime_validation\"}","collection_execution","Dynamic dispatch, aliases and delegated options may require review",1,"inferred")
+}
+
+function f_startup_statement(kind,text,line,context,details) {
+    f_emit("sas.startup.statements", "{\"kind\":" jquote(kind) ",\"text\":" jquote(text) ",\"function\":" jquote(context) details "}",
+           "literal_source_not_executed", "Selected startup source statement; not executed", line)
+}
+
+# Recognize a small source grammar, not a Shell evaluator. Conditions retain
+# their expressions and are NEVER reported as having passed on this host.
+function f_startup_guard(s,line,context,    test,op,path,a,n,left,right,neg) {
+    if (s !~ /^if[[:space:]]+\[[[:space:]]/ || s !~ /[[:space:]]\][[:space:]]*;?([[:space:]]*then)?$/) return 0
+    test=s;sub(/^if[[:space:]]+\[[[:space:]]+/,"",test)
+    sub(/[[:space:]]+\][[:space:]]*;?([[:space:]]*then)?$/,"",test)
+    neg=test ~ /^![[:space:]]/;if(neg)sub(/^![[:space:]]+/,"",test)
+    if(test ~ /^-[xrdf][[:space:]]/) {
+        op=substr(test,1,2);path=test;sub(/^-[xrdf][[:space:]]+/,"",path)
+        if(!f_shell_rhs(path) || !f_startup_expression(f_shell_value))return 0
+        path=f_shell_value;if(path !~ /^(\/|\$)/)return 0
+        f_startup_statement("file_guard",s,line,context,",\"test\":" jquote(op) ",\"path_expression\":" jquote(path) ",\"negated\":" (neg?"true":"false") ",\"condition_evaluated\":false")
+        return 1
+    }
+    if(neg)return 0
+    n=split(test,a,/[[:space:]]+/);if(n!=3)return 0
+    left=f_unquote(a[1]);op=a[2];right=f_unquote(a[3])
+    if(!((left ~ /^\$\{?(SCRIPT_PRE|SCRIPT_MID)\}?$/ && op=="=" && right ~ /^(YES|NO)$/) ||
+         (left=="$OSTYPE" && op=="=" && right ~ /^(rhel|aix|zos|linux)$/) ||
+         (left=="$IS_UP" && op=="=" && right ~ /^(true|false)$/) ||
+         (left=="$?" && op ~ /^-(eq|ne)$/ && right ~ /^[0-9]+$/)))return 0
+    f_startup_statement("condition",s,line,context,",\"left_expression\":" jquote(left) ",\"operator\":" jquote(op) ",\"right_literal\":" jquote(right) ",\"condition_evaluated\":false")
+    return 1
+}
+
+function f_startup_enumeration(s,line,context,    k,body,a,n,path,pattern) {
+    if(s !~ /^[A-Za-z_][A-Za-z0-9_]*=`cd[[:space:]]/ || substr(s,length(s),1)!="`")return 0
+    k=s;sub(/=.*/,"",k);body=substr(s,length(k)+3,length(s)-length(k)-3)
+    n=split(body,a,";");if(n!=2)return 0
+    path=a[1];sub(/^cd[[:space:]]+/,"",path);path=f_trim(path)
+    if(!f_shell_rhs(path) || !f_startup_expression(f_shell_value))return 0
+    path=f_shell_value;if(path !~ /^(\/|\$)/)return 0
+    pattern=f_trim(a[2]);if(pattern !~ /^(\/bin\/)?echo[[:space:]]/)return 0
+    sub(/^(\/bin\/)?echo[[:space:]]+/,"",pattern)
+    if(pattern !~ /^[A-Za-z0-9_.?*-]+$/)return 0
+    f_startup_statement("instance_enumeration",s,line,context,",\"result_variable\":" jquote(k) ",\"directory_expression\":" jquote(path) ",\"pattern\":" jquote(pattern) ",\"enumeration_executed\":false")
+    return 1
+}
+
+function f_startup_resolve(value,    step,token,name,line) {
+    f_startup_definition_lines=""
+    for(step=0;step<32 && match(value,/\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/);step++) {
+        token=substr(value,RSTART,RLENGTH);name=token;sub(/^\$\{?/,"",name);sub(/\}$/, "",name)
+        if (!(name in f_startup_vars) || f_startup_conflict[name]) return ""
+        line=f_startup_var_lines[name]
+        f_startup_definition_lines=f_startup_definition_lines (f_startup_definition_lines!=""?",":"") line
+        value=substr(value,1,RSTART-1) f_startup_vars[name] substr(value,RSTART+RLENGTH)
+    }
+    return value !~ /[$}{]/ ? value : ""
+}
+
+function f_startup_command(s,    space,path,action,tail,redirect,pos) {
+    # Only path + action, optionally redirected to /dev/null. Arbitrary args,
+    # credentials, hooks, substitutions and other output targets are not copied.
+    space=index(s," ");if(!space) return 0
+    path=substr(s,1,space-1);tail=f_trim(substr(s,space+1))
+    sub(/[[:space:]]*>[[:space:]]*\/dev\/null([[:space:]]+2>&1)?[[:space:]]*;?$/, "",tail)
+    # Standard Web controllers append to their instance execution log. Retain
+    # only the script/action; accept a literal technical output path, no args
+    # or command substitution. The redirect is never performed or followed.
+    pos=match(tail,/[[:space:]]+>>?[[:space:]]*/)
+    if(pos) {
+        redirect=substr(tail,RSTART+RLENGTH)
+        sub(/[[:space:]]+2>&1[[:space:]]*;?$/, "",redirect)
+        sub(/;$/, "",redirect)
+        if(!f_shell_rhs(f_trim(redirect)) || !f_startup_expression(f_shell_value) || f_shell_value !~ /^(\/|\$)/)return 0
+        tail=substr(tail,1,pos-1)
+    }
+    sub(/;$/, "",tail);action=f_trim(tail)
+    if (!f_shell_rhs(path) || !f_startup_expression(f_shell_value)) return 0
+    path=f_shell_value
+    if (!(path ~ /^\// || path ~ /^\$/)) return 0
+    if (action !~ /^(start|stop|restart|status|reload|\$\{?(STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD)\}?)$/) return 0
+    f_startup_path=path;f_startup_action=action
+    return 1
+}
+
+function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_control,seen_start,closed,bad,start_count,j,path,action,refs,obj,dispatch,arm,invoked,external) {
+    if (index(f_text,"<<")) {
+        f_partial=1
+        f_emit("sas.startup.assessment", "{\"complete\":false,\"reason\":\"here_document_not_interpreted\"}", "collection_execution", "Startup source requires review",1,"inferred")
+        return
+    }
+    n=split(f_text,f_lines,"\n")
+    for(i=1;i<=n;i++) {
+        s=f_trim(f_lines[i]);if(s=="" || s ~ /^#/)continue
+        if(f_shell_continues(s) || f_shell_open_quote!="") {
+            f_partial=1
+            f_emit("sas.startup.assessment","{\"complete\":false,\"reason\":\"multiline_shell_syntax_requires_source_review\"}",
+                   "collection_execution","Startup source not interpreted",i,"inferred")
+            return
+        }
+    }
+    for(i=1;i<=n;i++) {
+        s=f_trim(f_lines[i]);if(s=="" || s ~ /^#/) continue
+        # Generated mid-tier controllers annotate closing braces (e.g. Probe).
+        # Losing that brace would attribute all following functions to its body.
+        # Strip only this unambiguous comment form, never general quoted text.
+        if(s ~ /^[{}][[:space:]]+#/)s=substr(s,1,1)
+        if(!safe(s) || tolower(s) ~ /password|passwd|metapass|secret|token|credential|private.?key/) {
+            f_omitted++;if(context=="start_servers")bad=1;continue
+        }
+        if(context=="" && s ~ /^(\.|source|eval)[[:space:]]/)external=1
+        if(context=="" && s=="case \"$1\" in" && global_control==0)dispatch=1
+        if(context=="" && dispatch && s=="start)")arm=1
+        if(context=="" && dispatch && (s==";;" || s=="esac"))arm=0
+        if(context=="" && dispatch && arm && global_control==1 && s ~ /^start_servers;?$/)invoked=1
+        if(s ~ /^[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)[[:space:]]*\{?$/) {
+            name=s;sub(/[[:space:]]*\(\).*/,"",name)
+            if(context!="") {bad=1;f_omitted++;continue}
+            context=name;depth=s ~ /\{$/?1:0;pending=depth==0
+            if(context=="start_servers") {if(seen_start++ || global_control>0)bad=1}
+            f_startup_statement("function",s,i,context);continue
+        }
+        if(context!="" && s=="{") {depth++;pending=0;f_startup_statement("block",s,i,context);continue}
+        if(context!="" && s=="}") {
+            f_startup_statement("block",s,i,context);depth--
+            if(depth==0) {if(context=="start_servers")closed=1;context=""}
+            continue
+        }
+        if(f_startup_enumeration(s,i,context)) {if(context=="start_servers")bad=1;continue}
+        if(s ~ /^(\.|source)[[:space:]]/) {
+            rhs=s;sub(/^(\.|source)[[:space:]]+/,"",rhs)
+            if(f_shell_rhs(rhs) && f_startup_expression(f_shell_value) && f_shell_value ~ /^(\/|\$)/)
+                f_startup_statement("source_reference",s,i,context,",\"path_expression\":" jquote(f_shell_value) ",\"source_executed\":false")
+            else f_omitted++
+            if(context=="start_servers")bad=1
+            continue
+        }
+        if(s=="su \"$SERVERUSER\" -c \"$0 $1\"") {
+            f_startup_statement("controller_identity_switch",s,i,context,",\"account_expression\":\"$SERVERUSER\",\"scope\":\"controller_intent_only\",\"effective_child_identity_verified\":false")
+            if(context=="start_servers")bad=1
+            continue
+        }
+        if(s ~ /^return[[:space:]]+[1-9][0-9]*;?$/) {
+            f_startup_statement("return_status",s,i,context)
+            if(context=="start_servers")bad=1
+            continue
+        }
+        if(s ~ /^(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=/) {
+            rhs=s;sub(/^export[[:space:]]+/,"",rhs);k=rhs;sub(/=.*/,"",k);rhs=substr(rhs,length(k)+2)
+            if(k ~ /^(LEVELDIR|SCRIPTDIR|MYPATH|SCRIPT_PRE|SCRIPT_MID|SERVERUSER|STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD|OSTYPE|[A-Z][A-Z0-9_]*_(DIR|CMD|LOGS|CONTEXT))$/ &&
+                f_shell_rhs(rhs) && f_shell_value!="" && f_startup_expression(f_shell_value)) {
+                value=f_shell_value
+                if ((k ~ /CMD$/ && k !~ /^(STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD)$/ && value !~ /\// && value !~ /[.]sh$/ && value !~ /^\$/) ||
+                    (k ~ /(DIR|_LOGS|MYPATH)$/ && value !~ /^(\/|\$)/) ||
+                    (k ~ /^SCRIPT_(PRE|MID)$/ && value !~ /^(YES|NO)$/) ||
+                    (k ~ /_CONTEXT$/ && value !~ /^[A-Za-z0-9_.-]+$/) ||
+                    (k ~ /^(STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD)$/ && value !~ /^(start|stop|restart|reload|status)$/)) {f_omitted++;continue}
+                if(context=="" && global_control==0) {
+                    if(k in f_startup_vars && f_startup_vars[k]!=value)f_startup_conflict[k]=1
+                    f_startup_vars[k]=value;f_startup_var_lines[k]=i
+                } else f_startup_conflict[k]=1
+                f_startup_statement("assignment",s,i,context)
+            } else f_omitted++
+            if(context=="start_servers")bad=1
+            continue
+        }
+        if(f_startup_command(s)) {
+            f_startup_statement("command_reference",f_startup_path " " f_startup_action,i,context)
+            if(context=="start_servers" && depth==1 && !pending) {
+                start_count++;f_startup_paths[start_count]=f_startup_path;f_startup_actions[start_count]=f_startup_action;f_startup_lines[start_count]=i
+            }
+            continue
+        }
+        if(s ~ /^(if|for|while|until|case)([[:space:]]|$)/) {
+            if(context=="")global_control++
+            if(context=="start_servers")bad=1
+            if(!f_startup_guard(s,i,context)) {
+                # Unsupported conditions retain only their keyword, not args.
+                name=s;sub(/[[:space:]].*/,"",name);f_startup_statement("control",name,i,context);f_omitted++
+            }
+            continue
+        }
+        if(s ~ /^(fi|done|esac);?$/) {
+            if(context=="" && global_control>0)global_control--
+            f_startup_statement("control",s,i,context);continue
+        }
+        if(s ~ /^[A-Za-z_][A-Za-z0-9_]*;?$/ || s ~ /^(then|else|do|return 0;?)$/) {
+            f_startup_statement("call_or_control",s,i,context)
+            if(context=="start_servers" && s !~ /^return 0;?$/)bad=1
+            continue
+        }
+        f_omitted++;if(context=="start_servers")bad=1
+    }
+    # Companions need a proven call from the main controller. Never promote
+    # independent sas.servers.pre/mid files into main services automatically.
+    if(source ~ /\/sas[.]servers$/ && seen_start==1 && closed && invoked && !bad && !external && start_count) {
+        for(j=1;j<=start_count;j++) {
+            path=f_startup_resolve(f_startup_paths[j]);refs=f_startup_definition_lines
+            action=f_startup_resolve(f_startup_actions[j]);if(f_startup_definition_lines!="")refs=refs (refs!=""?",":"") f_startup_definition_lines
+            if(path !~ /^\// || path ~ /\/\.\.?($|\/)/ || action!="start" || !safe(path)) {f_partial=1;continue}
+            if(path ~ /\/sas[.]servers([.](pre|mid))?$/) {f_partial=1;continue}
+            obj="{\"script\":" jquote(path) ",\"operands\":\"start\",\"controller\":" jquote(source) ",\"membership\":\"direct_start_servers\",\"definition_lines\":[" refs "],\"runtime_tested\":false}"
+            f_emit("sas.startup.services",obj,"recorded_configuration","Direct start_servers invocation; variable definition lines in record",f_startup_lines[j])
+        }
+    }
+    # Selected excerpts are never represented as a complete script or a
+    # complete service list, even when direct invocations were established.
+    f_partial=1
+    f_emit("sas.startup.assessment","{\"complete\":false,\"reason\":\"selected_startup_statements_only_indirect_or_conditional_flow_requires_review\",\"omitted_lines\":" (f_omitted+0) "}",
+           "collection_execution","Startup source coverage; not a service health check",1,"inferred")
+}
+
+function f_path_expression(v,    rest,name) {
+    if (!safe(v)) return 0
+    rest=v
+    while (match(rest,/\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)) {
+        if (substr(rest,RSTART,2)=="${" && substr(rest,RSTART+RLENGTH-1,1)!="}") return 0
+        name=substr(rest,RSTART,RLENGTH); sub(/^\$\{?/,"",name); sub(/\}$/, "",name)
+        if (name !~ /^(OPENSSL_PATH|ODBCHOME|ORACLE_HOME|PATH|LD_LIBRARY_PATH)$/) return 0
+        rest=substr(rest,1,RSTART-1) "REF" substr(rest,RSTART+RLENGTH)
+    }
+    return rest ~ /^[A-Za-z0-9_.\/:+-]+$/
+}
+
+function f_java_wrapper(    n,i,s,k,v,p,unit,obj) {
+    n = split(f_text, f_lines, "\n")
+    for (i = 1; i <= n; i++) {
+        s = f_trim(f_lines[i])
+        if (s ~ /^#include/) { f_shell_omit("", "wrapper_include_not_resolved", i); continue }
+        if (s == "" || s ~ /^#/) continue
+        p = index(s, "=")
+        if (!p) { f_shell_omit("", "unsupported_wrapper_statement", i); continue }
+        k = f_trim(substr(s, 1, p - 1)); v = f_unquote(f_trim(substr(s, p + 1))); unit = ""
+        if (length(k) > 128) { f_shell_omit("", "wrapper_property_name_limit", i); continue }
+        if (!f_literal(v) || v ~ /%[A-Za-z_][A-Za-z0-9_]*%/) { f_shell_omit("", "dynamic_or_sensitive_wrapper_value_omitted", i); continue }
+        if (k ~ /^wrapper[.]java[.]additional[.][0-9]+$/) {
+            f_shell_dynamic = 0; f_shell_jvm(k, v, i); continue
+        }
+        if (k ~ /^wrapper[.]java[.](initmemory|maxmemory)$/) {
+            if (v !~ /^[0-9]+$/) { f_shell_omit("", "invalid_wrapper_memory_value", i); continue }
+            unit = ",\"unit\":\"MB\""
+        } else if (k == "wrapper.java.mainclass") {
+            if (v !~ /^[A-Za-z_][A-Za-z0-9_.$]*$/) { f_shell_omit("", "unsupported_wrapper_mainclass", i); continue }
+        } else if (k ~ /^wrapper[.]java[.](command|classpath[.][0-9]+|library[.]path[.][0-9]+)$/ ||
+                   k ~ /^wrapper[.](working[.]dir|logfile|pidfile)$/) {
+            if (v !~ /^[A-Za-z0-9_.\/:+* -]+$/) { f_shell_omit("", "unsupported_wrapper_path_value", i); continue }
+        } else { f_shell_omit("", "unrecognized_or_sensitive_wrapper_property_omitted", i); continue }
+        obj = "{\"key\":" jquote(k) ",\"value\":" jquote(v) ",\"configuration_format\":\"java_service_wrapper\",\"scope\":\"literal_source_not_executed\",\"effective_state_verified\":false" unit "}"
+        f_emit("sas.configuration", obj, "literal_source_not_executed", "wrapper property:" k, i)
+    }
+}
+
+function f_sas(    text,n,i,s,low,k,v,p,q,j,lib,engine) {
+    text = f_strip_comments(f_text, 1)
+    if (f_comment_incomplete) return
+    n = split(text, f_lines, "\n")
+    for (i = 1; i <= n; i++) {
+        s = f_trim(f_lines[i]); low = tolower(s)
+        if (low ~ /^%include[[:space:]]/) {
+            sub(/^%[Ii][Nn][Cc][Ll][Uu][Dd][Ee][[:space:]]+/, "", s)
+            k = "include"
+        } else if (low ~ /^libname[[:space:]]/) {
+            sub(/^[Ll][Ii][Bb][Nn][Aa][Mm][Ee][[:space:]]+/, "", s)
+            p = match(s, /[[:space:]]/); if (!p) continue
+            lib = substr(s, 1, p - 1); s = f_trim(substr(s, p))
+            if (lib !~ /^[A-Za-z_][A-Za-z0-9_]*$/) continue
+            if (tolower(s) ~ /^base[[:space:]]/) sub(/^[Bb][Aa][Ss][Ee][[:space:]]+/, "", s)
+            k = "libname"
+        } else continue
+        q = substr(s, 1, 1)
+        if (q != "'" && q != "\"") { f_omitted++; continue }
+        v = ""
+        for (j = 2; j <= length(s); j++) {
+            p = substr(s, j, 1)
+            if (p == q) {
+                if (substr(s, j + 1, 1) == q) { v = v q; j++; continue }
+                break
+            }
+            v = v p
+        }
+        if (j > length(s) || f_trim(substr(s, j + 1)) != ";" || !safe(v)) { f_omitted++; continue }
+        if (v ~ /[&%]/) { f_partial = 1; continue }
+        if (k == "include") f_emit("sas.configuration", "{\"key\":\"include\",\"value\":" jquote(v) ",\"resolution\":\"not_executed\"}", "literal_source_not_executed", "%include literal", i)
+        else f_emit("sas.libraries", "{\"libref\":" f_q(lib) ",\"engine\":\"BASE\",\"path\":" jquote(v) ",\"scope\":\"literal_source_not_executed\"}", "literal_source_not_executed", "LIBNAME literal", i)
+    }
+}
+
+function f_logs(    n,i,s,t,level,occ,sep,count) {
+    n = split(f_text, f_lines, "\n"); occ = ""; sep = ""
+    for (i = 1; i <= n; i++) {
+        s = f_trim(f_lines[i]); level = ""
+        if (s ~ /^\[[0-9]/) sub(/^\[[0-9TtZz +:.,\/-]+\][[:space:]]*/, "", s)
+        else if (s ~ /^[0-9]/) sub(/^[0-9TtZz +:.,\/-]+[[:space:]]+/, "", s)
+        t = toupper(s)
+        if (t ~ /^\[?(ERROR|WARNING|WARN|FATAL)(\]|:|[[:space:]]|$)/) {
+            sub(/^\[/, "", t); sub(/[].:[:space:]].*$/, "", t)
+            level = t == "WARN" ? "WARNING" : t
+            f_log_counts[level]++; count++
+            if (count <= f_occurrence_limit) { occ = occ sep "{\"severity\":" jquote(level) ",\"line\":" i "}"; sep = "," }
+        }
+    }
+    if (count > f_occurrence_limit) f_partial = 1
+    f_emit("sas.installation_logs", "{\"path\":" f_q(source) ",\"severity_line_counts\":{\"error\":" (f_log_counts["ERROR"] + 0) ",\"warning\":" (f_log_counts["WARNING"] + 0) ",\"fatal\":" (f_log_counts["FATAL"] + 0) "},\"occurrences\":[" occ "],\"occurrence_limit\":" f_occurrence_limit ",\"raw_lines_exported\":false,\"interpretation\":\"Severity tokens at line start or after a numeric timestamp; not installation success or availability\"}", "log_observation", "severity and line numbers only", 1)
+    f_emit("sas.log_locations", f_q(source), "log_observation", "source log path", 1)
+}
+
+function f_pam(    n,i,s,a,m,c,j,control,module,args,complete,t) {
+    n = split(f_text, f_lines, "\n")
+    for (i = 1; i <= n; i++) {
+        s = f_trim(f_lines[i]); if (s == "" || s ~ /^#/) continue
+        m = split(s, a, /[[:space:]]+/)
+        if (a[1] !~ /^-?(auth|account|password|session)$/ || m < 3) { f_omitted++; continue }
+        control=a[2]; j=3
+        if (a[2] ~ /^\[/) {
+            while (control !~ /\]$/ && j<=m) control=control " " a[j++]
+            t=control; sub(/^\[/,"",t); sub(/\]$/,"",t)
+            if (control !~ /\]$/ || t !~ /^[A-Za-z0-9_= -]+$/ || !safe(control)) { f_partial=1; f_omitted++; continue }
+        } else if (control !~ /^(required|requisite|sufficient|optional|include|substack)$/) { f_partial=1; f_omitted++; continue }
+        if (a[2] ~ /^(include|substack)$/) {
+            if (m != 3 || a[3] !~ /^[A-Za-z0-9_.-]+$/ || !safe(a[3])) { f_partial = 1; f_omitted++; continue }
+            f_emit("security.authentication", "{\"pam_type\":" jquote(a[1]) ",\"control\":" jquote(a[2]) ",\"include_reference\":" jquote(a[3]) ",\"reference_resolved\":false}", "file_configuration", "PAM include/substack reference; not resolved", i)
+            continue
+        }
+        module=a[j++]; args=""; complete=1
+        if (!safe(module) || module !~ /(^|\/)pam_[A-Za-z0-9_.-]+\.so$/) { f_omitted++; f_partial=1; continue }
+        for (;j<=m;j++) {
+            if (a[j] ~ /^#/) break
+            if ((a[j] !~ /^(try_first_pass|use_first_pass|forward_pass|isregular|issystem|use_authtok|quiet|debug|silent|nodelay|delay=[0-9]+)$/ &&
+                 !(module ~ /(^|\/)pam_faillock[.]so$/ && a[j] ~ /^(preauth|authfail|authsucc)$/)) || !safe(a[j])) { complete=0; f_omitted++; f_partial=1; continue }
+            args=args (args!=""?" ":"") a[j]
+        }
+        f_emit("security.authentication", "{\"pam_type\":" jquote(a[1]) ",\"control\":" jquote(control) ",\"module\":" jquote(module) ",\"arguments\":" jquote(args) ",\"arguments_exported\":" (complete?"true":"false") "}", "file_configuration", "PAM rule; allowlisted arguments only", i)
+    }
+}
+
+# Tokenize only literal configuration fields. Includes, substitution syntax and
+# executable expressions are never evaluated. Track quoting where it changes
+# PostgreSQL policy semantics (for example the quoted database name "all").
+function f_tokens(s, fields,    i,c,q,nextc,token,started,n,closed) {
+    f_clear(fields); f_clear(f_token_quoted)
+    q = ""; token = ""; started = n = closed = 0
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (q != "") {
+            if (c == "\\") { f_partial = 1; return 0 }
+            if (c == q) {
+                if (q == "'" && substr(s, i + 1, 1) == "'") { token = token "'"; i++ }
+                else { q = ""; closed = 1 }
+            } else token = token c
+        } else if (c == "#") break
+        else if (c == "'" || c == "\"") {
+            if (started) { f_partial = 1; return 0 }
+            q = c; started = 1; f_token_quoted[n + 1] = 1
+        } else if (c ~ /[[:space:]]/) {
+            if (started) { fields[++n] = token; token = ""; started = closed = 0 }
+        } else {
+            if (closed) { f_partial = 1; return 0 }
+            if (c == "\\") { f_partial = 1; return 0 }
+            token = token c; started = 1
+        }
+    }
+    if (q != "") { f_partial = 1; return 0 }
+    if (started) fields[++n] = token
+    return n
+}
+
+function f_literal(v) { return safe(v) && v !~ /[[:cntrl:]`$]/ && v !~ /%\{|&[A-Za-z_]/ }
+function f_endpoint_url(v) {
+    return f_literal(v) && v ~ /^(https?|ajp|balancer|wss?):\/\/[][A-Za-z0-9_.:-]+(\/[A-Za-z0-9_.\/%~+:-]*)?$/ && v !~ /[?#@]/
+}
+
+function f_httpd(    n,i,s,a,m,key,low,value,needed,j,obj,endpoint) {
+    n = split(f_text, f_lines, "\n")
+    for (i = 1; i <= n; i++) {
+        s = f_trim(f_lines[i]); if (s == "" || s ~ /^#/) continue
+        # Apache does not give an inline '#' PostgreSQL comment semantics.
+        # Reject it conservatively, including URL fragments, rather than let
+        # the shared tokenizer shorten a literal into a different endpoint.
+        if (index(s, "#")) { f_partial = 1; f_omitted++; continue }
+        # Conditional/container evaluation is outside the collector: records
+        # retain their source line and are not declared effective configuration.
+        if (s ~ /^</) { f_omitted++; continue }
+        m = f_tokens(s, a); if (!m) { f_omitted++; continue }
+        key = a[1]; low = tolower(key); needed = 2; endpoint = 0
+        if (low ~ /^(proxypass|proxypassreverse)$/) needed = 3
+        else if (low !~ /^(listen|servername|serveralias|serverroot|documentroot|errorlog|customlog|loglevel|include|includeoptional|sslengine|sslprotocol|sslciphersuite|sslcertificatefile|sslcacertificatefile|sslcertificatechainfile|sslproxyengine|balancermember)$/) { f_omitted++; continue }
+        if (m < needed) { f_partial = 1; f_omitted++; continue }
+        value = a[2]
+        if (!f_literal(value) || value ~ /^\|/) { f_partial = 1; f_omitted++; continue }
+        if (low ~ /^(proxypass|proxypassreverse)$/) {
+            if (a[2] !~ /^\// || (a[3] != "!" && !f_endpoint_url(a[3]))) { f_partial = 1; f_omitted++; continue }
+            value = a[2] " " a[3]; endpoint = a[3] != "!"
+        } else if (low == "balancermember") {
+            if (!f_endpoint_url(a[2])) { f_partial = 1; f_omitted++; continue }
+            endpoint = 1
+        } else if (low == "listen" || low == "servername") {
+            if (value !~ /^[][A-Za-z0-9_.:*-]+$/) { f_partial = 1; f_omitted++; continue }
+            endpoint = 1
+        } else if (low ~ /^(sslprotocol|sslciphersuite|serveralias)$/) {
+            for (j = 3; j <= m; j++) {
+                if (!f_literal(a[j])) { value = ""; break }
+                value = value " " a[j]
+            }
+            if (value == "") { f_partial = 1; f_omitted++; continue }
+            needed = m
+        }
+        # Options may include credentials; export no option text, even when the
+        # first URL is safe. Their omission is visible rather than silent.
+        if (m > needed) { f_partial = 1; f_omitted += m - needed }
+        obj = "{" f_pair("key", key) "," f_pair("value", value) ",\"scope\":\"literal_directive_not_effective_configuration\",\"trailing_fields_omitted\":" (m > needed ? "true" : "false") "}"
+        f_emit("sas.configuration", obj, "file_configuration", "Apache directive:" key, i)
+        if (low ~ /^ssl/) f_emit("security.tls", obj, "file_configuration", "Apache directive:" key, i)
+        if (low == "listen") f_emit("sas.ports", obj, "recorded_configuration", "Apache directive:" key, i)
+        if (low ~ /^(sslcertificatefile|sslcacertificatefile|sslcertificatechainfile)$/) f_cert_reference(a[2])
+        if (endpoint) f_component_endpoint("configured_httpd " key "=" value, "Apache directive:" key, i)
+    }
+}
+
+function f_pg_allowed(k) {
+    return k ~ /^(listen_addresses|port|max_connections|superuser_reserved_connections|shared_buffers|work_mem|maintenance_work_mem|effective_cache_size|temp_buffers|max_worker_processes|max_parallel_workers|max_parallel_workers_per_gather|max_files_per_process|max_locks_per_transaction|data_directory|hba_file|ident_file|unix_socket_directories|unix_socket_permissions|ssl|ssl_cert_file|ssl_ca_file|ssl_crl_file|ssl_ciphers|ssl_min_protocol_version|ssl_max_protocol_version|password_encryption|logging_collector|log_destination|log_directory|log_filename|log_rotation_age|log_rotation_size|log_min_messages|log_connections|log_disconnections|include|include_if_exists|include_dir)$/
+}
+
+function f_postgresql(    n,i,s,a,m,p,k,v,obj) {
+    n = split(f_text, f_lines, "\n")
+    for (i = 1; i <= n; i++) {
+        s = f_trim(f_lines[i]); if (s == "" || s ~ /^#/) continue
+        p = match(s, /[[:space:]=]/)
+        if (!p) { f_partial = 1; f_omitted++; continue }
+        k = tolower(substr(s, 1, p - 1)); v = f_trim(substr(s, p)); sub(/^=[[:space:]]*/, "", v)
+        if (!f_pg_allowed(k)) { f_omitted++; continue }
+        m = f_tokens(v, a)
+        if (m != 1 || !f_literal(a[1])) { f_partial = 1; f_omitted++; continue }
+        v = a[1]
+        if (k == "port" && (v !~ /^[0-9]+$/ || v + 0 < 1 || v + 0 > 65535)) { f_partial = 1; f_omitted++; continue }
+        if (k ~ /^(max_|superuser_reserved_connections)/ && v !~ /^[0-9]+$/) { f_partial = 1; f_omitted++; continue }
+        if (k ~ /^(shared_buffers|work_mem|maintenance_work_mem|effective_cache_size|temp_buffers)$/ && v !~ /^[0-9]+([.][0-9]+)?([kKmMgGtT][bB]?)?$/) { f_partial = 1; f_omitted++; continue }
+        if (k == "listen_addresses" && v !~ /^[A-Za-z0-9_.*:,[:space:]-]*$/) { f_partial = 1; f_omitted++; continue }
+        obj = "{" f_pair("key", k) "," f_pair("value", v) ",\"configuration_format\":\"postgresql\",\"effective_state_verified\":false}"
+        f_emit("sas.configuration", obj, "file_configuration", "PostgreSQL parameter:" k, i)
+        if (k == "port") f_emit("sas.ports", obj, "recorded_configuration", "PostgreSQL parameter:" k, i)
+        if (k ~ /^ssl/) f_emit("security.tls", obj, "file_configuration", "PostgreSQL parameter:" k, i)
+        if (k ~ /^include/) f_partial = 1
+        if (k ~ /^(port|listen_addresses)$/) f_component_endpoint("configured_postgresql " k "=" v, "PostgreSQL parameter:" k, i)
+        if (k ~ /^(ssl_cert_file|ssl_ca_file)$/) f_cert_reference(v)
+    }
+}
+
+function f_pg_method(v) { return v ~ /^(trust|reject|md5|password|scram-sha-256|gss|sspi|ident|peer|ldap|radius|cert|pam|bsd)$/ }
+function f_pg_hba(    n,i,s,a,m,method_pos,address,mask,obj,j,valid) {
+    n = split(f_text, f_lines, "\n")
+    for (i = 1; i <= n; i++) {
+        s = f_trim(f_lines[i]); if (s == "" || s ~ /^#/) continue
+        m = f_tokens(s, a)
+        if (m >= 2 && a[1] ~ /^(include|include_if_exists|include_dir)$/) {
+            if (m != 2 || !f_literal(a[2])) { f_partial = 1; f_omitted++; continue }
+            f_emit("security.authentication", "{\"format\":\"pg_hba\",\"include_directive\":" jquote(a[1]) ",\"reference\":" f_q(a[2]) ",\"reference_resolved\":false}", "file_configuration", "PostgreSQL HBA include reference", i)
+            f_partial = 1; continue
+        }
+        if (m < 4 || a[1] !~ /^(local|host|hostssl|hostnossl|hostgssenc|hostnogssenc)$/) { f_partial = 1; f_omitted++; continue }
+        method_pos = a[1] == "local" ? 4 : 5; address = a[1] == "local" ? "" : a[4]; mask = ""
+        if (a[1] != "local" && m >= 6 && !f_pg_method(a[5]) && a[5] ~ /^[0-9a-fA-F:.]+$/) { method_pos = 6; mask = a[5] }
+        if (m < method_pos || !f_pg_method(a[method_pos])) { f_partial = 1; f_omitted++; continue }
+        valid = 1
+        for (j = 2; j < method_pos; j++) if (!f_literal(a[j])) valid = 0
+        if (!valid || (address != "" && address !~ /^[A-Za-z0-9_.\/:@-]+$/)) { f_partial = 1; f_omitted++; continue }
+        obj = "{\"format\":\"pg_hba\",\"record_type\":" jquote(a[1]) ",\"database\":" f_q(a[2]) ",\"database_quoted\":" (f_token_quoted[2] ? "true" : "false") ",\"user\":" f_q(a[3]) ",\"user_quoted\":" (f_token_quoted[3] ? "true" : "false") ",\"address\":" (address == "" ? "null" : f_q(address)) ",\"netmask\":" (mask == "" ? "null" : f_q(mask)) ",\"auth_method\":" jquote(a[method_pos]) ",\"options_exported\":false,\"options_omitted\":" (m > method_pos ? "true" : "false") ",\"effective_access_verified\":false}"
+        f_emit("security.authentication", obj, "file_configuration", "PostgreSQL HBA record", i)
+        if (m > method_pos || a[2] ~ /^@/ || a[3] ~ /^@/) { f_partial = 1; f_omitted += m - method_pos }
+    }
+}
+
+function f_pg_ident(    n,i,s,a,m,obj) {
+    n = split(f_text, f_lines, "\n")
+    for (i = 1; i <= n; i++) {
+        s = f_trim(f_lines[i]); if (s == "" || s ~ /^#/) continue
+        m = f_tokens(s, a)
+        if (m != 3 || !f_literal(a[1]) || !f_literal(a[2]) || !f_literal(a[3]) || a[2] ~ /^\//) { f_partial = 1; f_omitted++; continue }
+        obj = "{\"format\":\"pg_ident\",\"map\":" f_q(a[1]) ",\"system_user\":" f_q(a[2]) ",\"database_user\":" f_q(a[3]) ",\"effective_access_verified\":false}"
+        f_emit("security.authentication", obj, "file_configuration", "PostgreSQL literal identity map", i)
+    }
+}
+
+function f_limits(    n,i,s,a,m,obj) {
+    n = split(f_text, f_lines, "\n")
+    for (i = 1; i <= n; i++) {
+        s = f_trim(f_lines[i]); if (s == "" || s ~ /^#/) continue
+        m = f_tokens(s, a)
+        if (m != 4 || a[1] !~ /^[A-Za-z0-9_@*%:.-]+$/ || a[2] !~ /^(soft|hard|-)$/ ||
+            a[3] !~ /^(core|data|fsize|memlock|nofile|rss|stack|cpu|nproc|as|maxlogins|maxsyslogins|priority|locks|sigpending|msgqueue|nice|rtprio|rttime)$/ ||
+            a[4] !~ /^(-?[0-9]+|unlimited|infinity)$/ || !safe(a[1])) { f_partial = 1; f_omitted++; continue }
+        obj = "{\"domain\":" f_q(a[1]) ",\"limit_type\":" jquote(a[2]) ",\"item\":" jquote(a[3]) ",\"value\":" jquote(a[4]) ",\"effective_limit_verified\":false}"
+        f_emit("system.resource_limits", obj, "file_configuration", "Linux configured resource limit", i)
+    }
+}
+
+function f_nsswitch(    n,i,s,p,k,v,a,m,j,obj,order,valid) {
+    n = split(f_text, f_lines, "\n")
+    for (i = 1; i <= n; i++) {
+        s = f_trim(f_lines[i]); if (s == "" || s ~ /^#/) continue
+        p = index(s, ":"); if (!p) { f_partial = 1; f_omitted++; continue }
+        k = f_trim(substr(s, 1, p - 1)); v = f_trim(substr(s, p + 1))
+        if (k !~ /^(passwd|group|shadow|hosts|netgroup|services)$/) { f_omitted++; continue }
+        m = f_tokens(v, a); valid = m > 0; order = ""
+        for (j = 1; j <= m; j++) {
+            if (a[j] !~ /^[][A-Za-z0-9_!=.-]+$/ || !safe(a[j])) valid = 0
+            order = order (j > 1 ? " " : "") a[j]
+        }
+        if (!valid) { f_partial = 1; f_omitted++; continue }
+        obj = "{\"format\":\"nsswitch\",\"database\":" jquote(k) ",\"configured_order\":" f_q(order) ",\"resolution_tested\":false}"
+        f_emit("security.authentication", obj, "file_configuration", "Linux name-service selection:" k, i)
+    }
+}
+
+function f_grid(    n,i,s,l,p,k,v,a,ncol,section,header,headers,obj,sep,j) {
+    n = split(f_text, f_lines, "\n"); section = ""; header = 0
+    for (i = 1; i <= n; i++) {
+        s = f_trim(f_lines[i]); if (s == "" || s ~ /^#/) continue
+        sub(/[[:space:]]+#.*$/, "", s); l = tolower(s)
+        if (l ~ /^begin[[:space:]]+/) { section = s; sub(/^[^[:space:]]+[[:space:]]+/, "", section); header = 0; continue }
+        if (l ~ /^end[[:space:]]+/) { section = ""; header = 0; continue }
+        p = index(s, "=")
+        if (p) {
+            k = f_trim(substr(s, 1, p - 1)); v = f_unquote(substr(s, p + 1))
+            if (f_allowed(k)) f_setting(k, v, "LSF assignment:" k, i)
+            else if (k ~ /^(QUEUE_NAME|HOST_NAME|HOSTS|USERS|PRIORITY|NICE|MAX|JL_U|RUNLIMIT|CPULIMIT|MEMLIMIT|DATALIMIT|STACKLIMIT|PROCLIMIT|SLOTS|RES_REQ|DESCRIPTION|DEFAULT_QUEUE|DEFAULT_HOST_SPEC|MBD_SLEEP_TIME|SBD_SLEEP_TIME)$/ && safe(v))
+                f_emit("sas.grid", "{" f_pair("section", section) "," f_pair("key", k) "," f_pair("value", v) "}", "file_configuration", "LSF assignment:" k, i)
+            else f_omitted++
+            continue
+        }
+        if (tolower(section) !~ /^(host|hostgroup|hosttype|hostmodel|resource|cluster|queue)$/) { f_omitted++; continue }
+        ncol = split(s, a, /[[:space:]]+/)
+        if (!header) {
+            if (ncol > 20) { f_partial = 1; continue }
+            for (j = 1; j <= ncol; j++) if (a[j] !~ /^[A-Z_][A-Z0-9_\/!.-]*$/) break
+            if (j <= ncol) { f_partial = 1; continue }
+            header = ncol; f_clear(headers)
+            for (j = 1; j <= ncol; j++) headers[j] = a[j]
+            continue
+        }
+        if (ncol != header) { f_partial = 1; continue }
+        obj = ""; sep = ""
+        for (j = 1; j <= ncol; j++) {
+            if (!safe(a[j]) || headers[j] ~ /PASSWORD|SECRET|TOKEN|PRE_EXEC|POST_EXEC|JOB_STARTER|LOGIN_SHELL/) { f_omitted++; continue }
+            obj = obj sep jquote(headers[j]) ":" jquote(a[j]); sep = ","
+        }
+        if (obj != "") f_emit("sas.grid", "{" f_pair("section", section) ",\"configured_row\":{" obj "}}", "file_configuration", "LSF table:" section, i)
+    }
+}
+
+function f_registry_text(    n,i,s,p,k,v) {
+    if (index(f_text, "SAS Installed Software And Components") != 1) { f_error = "unrecognized_deployment_registry_header"; return }
+    n = split(f_text, f_lines, "\n")
+    for (i = 1; i <= n + 1; i++) {
+        s = i <= n ? f_lines[i] : "---"
+        if (s ~ /^---/) { f_registry_text_emit(); continue }
+        p = index(s, ":"); if (!p) continue
+        k = f_trim(substr(s, 1, p - 1)); v = f_trim(substr(s, p + 1))
+        if (k !~ /^(Host|Product|Version|Display Name|Display Version|Hot Fix Entry|SASHOME|MAINTENANCE)$/ || !safe(v)) { f_omitted++; continue }
+        if (k == "SASHOME" || k == "MAINTENANCE") {
+            f_emit(k == "SASHOME" ? "sas.paths.home" : "sas.maintenance", jquote(v), "installation_registry", k, i); continue
+        }
+        if (!f_reg_line) f_reg_line = i
+        if (k == "Hot Fix Entry") { f_reg_hot[++f_reg_hot_count] = v; f_reg_hot_line[f_reg_hot_count] = i }
+        else f_reg[k] = v
+    }
+}
+
+function f_registry_text_emit(    obj,i) {
+    if (!f_reg_line) return
+    obj = "{" f_pair("platform", f_reg["Host"]) "," f_pair("product_id", f_reg["Product"]) "," f_pair("version", f_reg["Version"]) "," f_pair("displayname", f_reg["Display Name"]) "," f_pair("display_version", f_reg["Display Version"]) "}"
+    f_emit("sas.products", obj, "installation_registry", "product record; Host denotes SAS platform code", f_reg_line)
+    for (i = 1; i <= f_reg_hot_count; i++) f_emit("sas.hotfixes", "{" f_pair("product_id", f_reg["Product"]) "," f_pair("product_version", f_reg["Version"]) "," f_pair("displayname", f_reg_hot[i]) "}", "installation_registry", "Hot Fix Entry", f_reg_hot_line[i])
+    f_clear(f_reg); f_clear(f_reg_hot); f_clear(f_reg_hot_line); f_reg_line = 0; f_reg_hot_count = 0
+}
+
+function f_date(s,    d,m,y,pos,days) {
+    s = toupper(s)
+    if (s !~ /^[0-9][0-9]?[A-Z][A-Z][A-Z][0-9][0-9][0-9][0-9]$/) return ""
+    y = substr(s, length(s) - 3) + 0; m = substr(s, length(s) - 6, 3); d = substr(s, 1, length(s) - 7) + 0
+    pos = index("JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC", m)
+    if (!pos || (pos - 1) % 3) return ""
+    m = (pos + 2) / 3
+    days = m == 2 ? (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) ? 29 : 28) : (m == 4 || m == 6 || m == 9 || m == 11 ? 30 : 31)
+    if (y < 1900 || d < 1 || d > days) return ""
+    return sprintf("%04d-%02d-%02d", y, m, d)
+}
+
+function f_sid_assignment(text, token, field, quoted, datefield,    upper,pos,offset,chunk,value,i,c,line,pat,original) {
+    original = text; upper = toupper(text); offset = 1
+    pat = "(^|[^A-Z0-9_])" token "[[:space:]]*=[[:space:]]*"
+    while (match(upper, pat)) {
+        pos = RSTART + RLENGTH; chunk = substr(text, pos); value = ""
+        if (quoted) {
+            if (substr(chunk, 1, 1) != "'") { f_partial = 1; break }
+            for (i = 2; i <= length(chunk); i++) {
+                c = substr(chunk, i, 1)
+                if (c == "'") { if (substr(chunk, i + 1, 1) == "'") { value = value "'"; i++; continue }; break }
+                if (c == "\n" || c == "\r") break
+                value = value c
+            }
+            if (i > length(chunk) || substr(chunk, i, 1) != "'") { f_partial = 1; break }
+        } else { value = chunk; sub(/[^0-9].*$/, "", value) }
+        line = (f_sid_base_line ? f_sid_base_line : 1) + f_count_newlines(substr(original, 1, offset + RSTART - 2))
+        if (datefield) value = f_date(value)
+        if (value != "" && safe(value)) f_sid_store(field, value, line)
+        else f_omitted++
+        offset += pos - 1; text = substr(text, pos); upper = toupper(text)
+    }
+}
+
+function f_sid_store(k,v,line) {
+    if (k in f_sid_conflicts) return
+    if ((k in f_sid_values) && f_sid_values[k] != v) { delete f_sid_values[k]; delete f_sid_lines[k]; f_sid_conflicts[k] = 1; f_partial = 1; return }
+    f_sid_values[k] = v; f_sid_lines[k] = line
+}
+
+function f_sid(    n,i,s,k,v,p,statement,begin,stream,body,fields,obj,lines,sep,products,productsep,count,expiry,name,datepos,siteblock,start) {
+    # NAME is scoped to a SITEINFO statement. Other selected assignments are
+    # matched as whole identifiers; CPU/MODEL/authorization statements are absent.
+    n = split(f_text, f_lines, "\n")
+    for (i = 1; i <= n; i++) {
+        s = f_lines[i]
+        if (toupper(s) ~ /(^|[^A-Z0-9_])SITEINFO[[:space:]]/) {
+            statement = s; start = i
+            while (index(statement, ";") == 0 && i < n && length(statement) < 8192) statement = statement "\n" f_lines[++i]
+            siteblock = statement
+            # Preserve absolute line numbers while matching the small statement.
+            f_sid_base_line = start
+            f_sid_assignment(siteblock, "NAME", "site_name", 1, 0)
+            f_sid_assignment(siteblock, "SITE", "site_number", 0, 0)
+            f_sid_base_line = 1
+        }
+        if (s ~ /^(Order|Release)[[:space:]]*=/) {
+            p = index(s, "="); k = f_trim(substr(s, 1, p - 1)); v = f_trim(substr(s, p + 1))
+            if (v ~ /^[A-Za-z0-9_.-]+$/ && safe(v)) f_sid_store(k == "Order" ? "order_number" : "sas_version", v, i)
+        }
+    }
+    f_sid_assignment(f_text, "OSNAME", "platform", 1, 0)
+    f_sid_assignment(f_text, "BIRTHDAY", "birthday", 1, 1)
+    f_sid_assignment(f_text, "EXPIRE", "expiry_date", 1, 1)
+    if (!("site_number" in f_sid_values)) { f_error = "no_supported_unambiguous_SID_site_identity"; return }
+    products = ""; productsep = ""
+    for (i = 1; i <= n; i++) {
+        s = f_lines[i]
+        if (s ~ /^\$_Filename=/) { stream = tolower(f_trim(substr(s, index(s, "=") + 1))) == "tletter.txt"; body = 0; continue }
+        if (stream && s ~ /^\$_Stream=/) { body = toupper(s) ~ /BEGIN/; continue }
+        if (!body || !index(s, "\t")) continue
+        datepos = match(s, /[0-9][0-9]?[A-Za-z][A-Za-z][A-Za-z][0-9][0-9][0-9][0-9][[:space:]]*$/)
+        if (!datepos) continue
+        expiry = f_date(f_trim(substr(s, datepos))); name = f_trim(substr(s, 1, datepos - 1))
+        if (expiry == "" || !safe(name) || length(name) > 512 || toupper(name) ~ /^(CPU|MODEL|SERIAL|PASSWORD|SETINIT|AUTHORIZATION)([[:space:]]|$)/) continue
+        if (++count > 5000) { f_partial = 1; break }
+        products = products productsep "{" f_pair("name", name) "," f_pair("expiry_date", expiry) "," f_pair("site_number", f_sid_values["site_number"]) "," f_pair("platform", f_sid_values["platform"]) ",\"line\":" i ",\"field_lines\":{\"name\":" i ",\"expiry_date\":" i "}}"; productsep = ","
+    }
+    obj = ""; lines = ""; sep = ""
+    for (k in f_sid_values) { obj = obj sep f_pair(k, f_sid_values[k]); lines = lines sep jquote(k) ":" f_sid_lines[k]; sep = "," }
+    obj = "{" obj ",\"products\":[" products "],\"field_lines\":{" lines "},\"applied_to_host\":null,\"interpretation\":\"Supplied entitlement; not proof of application or host hardware\"}"
+    f_emit("sas.supplied_license", obj, "supplied_license", "SID selected labels and tletter summaries", f_sid_lines["site_number"], f_partial ? "inferred" : "confirmed")
+}
+
+function f_xml(validate,    i,n,start,end,c,q,tag,trimmed,closing,selfclose,name,pos,rest,k,v,j,parent,path,roots,tags,textstart,textpart,pi,oldline,doctype) {
+    f_clear(f_xnames); f_clear(f_xkeys); f_clear(f_xpaths); f_clear(f_xcounts); f_clear(f_xlines); f_clear(f_xattrs)
+    f_clear(f_xtexts); f_clear(f_appender)
+    f_xdepth = 0; f_xline = 1; roots = 0; tags = 0; n = length(f_text); i = 1
+    while (i <= n) {
+        c = substr(f_text, i, 1)
+        if (c != "<") {
+            if (f_xdepth == 0 && c !~ /[[:space:]]/) { f_error = "XML_text_outside_root"; return }
+            if (!validate && f_xdepth && tolower(f_xnames[f_xdepth]) ~ /^(filename|filepattern)$/)
+                f_xtexts[f_xdepth] = f_xtexts[f_xdepth] c
+            if (c == "\n") f_xline++
+            i++; continue
+        }
+        start = i; oldline = f_xline
+        if (substr(f_text, i, 4) == "<!--") {
+            end = index(substr(f_text, i + 4), "-->")
+            if (!end) { f_error = "XML_unclosed_comment"; return }
+            tag = substr(f_text, i, end + 6); if (substr(tag, 5, length(tag) - 7) ~ /--/) { f_error = "XML_invalid_comment"; return }
+            f_xline += f_count_newlines(tag); i += length(tag); continue
+        }
+        if (substr(f_text, i, 2) == "<!") {
+            # Recognize only this common Log4j declaration. It is never loaded;
+            # internal subsets, arbitrary URIs and entity definitions are rejected.
+            end = index(substr(f_text, i), ">")
+            tag = end ? substr(f_text, i, end) : ""
+            if (!roots && !doctype && tag ~ /^<!DOCTYPE[[:space:]]+log4j:configuration[[:space:]]+SYSTEM[[:space:]]+("log4j[.]dtd"|'log4j[.]dtd')[[:space:]]*>$/) {
+                doctype = 1; f_xline += f_count_newlines(tag); i += end; continue
+            }
+            f_error = "XML_DTD_entities_CDATA_not_supported"; return
+        }
+        if (substr(f_text, i, 2) == "<?") {
+            end = index(substr(f_text, i + 2), "?>")
+            if (!end) { f_error = "XML_unclosed_processing_instruction"; return }
+            tag = substr(f_text, i, end + 3)
+            if (tag !~ /^<\?xml[[:space:]]/ || roots || tag ~ /encoding[[:space:]]*=[[:space:]]*['"][^'"]*[Uu][Tt][Ff]-?16/) { f_error = "XML_unsupported_processing_instruction_or_encoding"; return }
+            f_xline += f_count_newlines(tag); i += length(tag); continue
+        }
+        q = ""
+        for (j = i + 1; j <= n; j++) {
+            c = substr(f_text, j, 1)
+            if (q != "") { if (c == q) q = ""; else if (c == "<") { f_error = "XML_invalid_attribute"; return } }
+            else if (c == "'" || c == "\"") q = c
+            else if (c == ">") break
+        }
+        if (j > n) { f_error = "XML_unclosed_tag"; return }
+        tag = substr(f_text, i + 1, j - i - 1); i = j + 1
+        f_xline += f_count_newlines(tag)
+        trimmed = f_trim(tag); closing = substr(trimmed, 1, 1) == "/"; selfclose = substr(trimmed, length(trimmed), 1) == "/"
+        if (closing) trimmed = f_trim(substr(trimmed, 2))
+        if (selfclose) trimmed = f_trim(substr(trimmed, 1, length(trimmed) - 1))
+        pos = match(trimmed, /[[:space:]]/); name = pos ? substr(trimmed, 1, pos - 1) : trimmed; rest = pos ? substr(trimmed, pos) : ""
+        # SAS logging uses a namespaced root with unqualified appender/param
+        # children. Accept only that known root; do not ignore arbitrary namespaces.
+        if (name !~ /^[A-Za-z_][A-Za-z0-9_.-]*$/ && name != "logging:configuration" && name != "log4j:configuration") { f_error = "XML_unsupported_name_or_namespace"; return }
+        if ((name == "logging:configuration" || name == "log4j:configuration") && ((!closing && f_xdepth != 0) || (closing && f_xdepth != 1))) { f_error = "XML_invalid_logging_namespace_scope"; return }
+        if (closing) {
+            if (selfclose || f_trim(rest) != "" || f_xdepth < 1 || f_xnames[f_xdepth] != name) { f_error = "XML_unbalanced_tags"; return }
+            if (!validate) f_xml_close()
+            f_xdepth--; continue
+        }
+        f_clear(f_xattrs)
+        while (f_trim(rest) != "") {
+            rest = f_trim(rest)
+            pos = match(rest, /^[A-Za-z_][A-Za-z0-9_.:-]*/)
+            if (!pos) { f_error = "XML_invalid_attribute_name"; return }
+            k = substr(rest, 1, RLENGTH); rest = f_trim(substr(rest, RLENGTH + 1))
+            if ((k in f_xattrs) || (k ~ /:|^xmlns$/ && !((name == "logging:configuration" && k == "xmlns:logging") || (name == "log4j:configuration" && k == "xmlns:log4j")))) { f_error = "XML_duplicate_attribute_or_namespace"; return }
+            if (substr(rest, 1, 1) != "=") { f_error = "XML_missing_attribute_equals"; return }
+            rest = f_trim(substr(rest, 2)); q = substr(rest, 1, 1)
+            if (q != "'" && q != "\"") { f_error = "XML_unquoted_attribute"; return }
+            end = index(substr(rest, 2), q)
+            if (!end) { f_error = "XML_unclosed_attribute"; return }
+            v = substr(rest, 2, end - 1); rest = substr(rest, end + 2)
+            gsub(/[\t\r\n]/, " ", v); f_decode_error = 0; v = f_entities(v)
+            if (f_decode_error) { f_error = "XML_unsupported_entity_or_character"; return }
+            f_xattrs[k] = v
+            if (rest != "" && substr(rest, 1, 1) !~ /[[:space:]]/) { f_error = "XML_missing_attribute_separator"; return }
+        }
+        if (name == "logging:configuration" && f_xattrs["xmlns:logging"] !~ /^http:\/\/www[.]sas[.]com\/xml\/logging\/1[.]0\/?$/) { f_error = "XML_unsupported_logging_namespace"; return }
+        if (name == "log4j:configuration" && f_xattrs["xmlns:log4j"] !~ /^http:\/\/jakarta[.]apache[.]org\/log4j\/?$/) { f_error = "XML_unsupported_log4j_namespace"; return }
+        if (doctype && !f_xdepth && name != "log4j:configuration") { f_error = "XML_doctype_root_mismatch"; return }
+        if (++tags > 100000 || f_xdepth >= 64) { f_error = "XML_structure_limit"; return }
+        parent = f_xdepth ? f_xpaths[f_xdepth] : ""
+        if (!f_xdepth && ++roots > 1) { f_error = "XML_multiple_roots"; return }
+        f_xdepth++; f_xnames[f_xdepth] = name; f_xkeys[f_xdepth] = ("name" in f_xattrs) ? f_xattrs["name"] : ""; f_xlines[f_xdepth] = oldline; f_xtexts[f_xdepth] = ""
+        f_xcounts[parent SUBSEP name]++; f_xpaths[f_xdepth] = parent "/" name "[" f_xcounts[parent SUBSEP name] "]"
+        if (!validate) f_xml_open()
+        if (selfclose) { if (!validate) f_xml_close(); f_xdepth-- }
+    }
+    if (f_xdepth || roots != 1) f_error = "XML_missing_root_or_closing_tag"
+}
+
+function f_xml_open(    d,n,k,v,path,obj,fields,i,a,field,sep,key,component,value_attribute,has_value,endpoint,endpoint_sep,logging_owner) {
+    d = f_xdepth; n = f_xnames[d]; path = f_xpaths[d]
+    if (f_xnames[1] == "order") {
+        # An explicit allowlist prevents a depot order from exporting keys or
+        # arbitrary installation data. The media timestamp is NOT Order Date.
+        fields = ""
+        if (d == 1) fields = "number maint_level time mediatype ship_event depot_version"
+        else if (d == 2 && n == "description") fields = "v"
+        else if (d == 3 && n == "sid" && f_xnames[2] == "sids") fields = "setnumid ver rev fmtype"
+        component = split(fields, a, " ")
+        for (i = 1; i <= component; i++) {
+            k = a[i]; v = f_xattrs[k]
+            if (v == "" || !safe(v)) continue
+            key = d == 3 ? "sid." k : d == 2 ? "description.v" : k == "maint_level" ? "maintenance" : k == "time" ? "media_timestamp" : k == "mediatype" ? "media_type" : k
+            f_emit("order." key, jquote(v), "software_order", path "/@" k, f_xlines[d])
+        }
+        return
+    }
+    if (f_xnames[1] == "Registry") {
+        if (n == "Key" && d == 6 && f_xkeys[2] == "Machine" && f_xkeys[3] == "INSTALL") {
+            f_clear(f_product); f_product["platform"] = f_xkeys[4]; f_product["product_id"] = f_xkeys[5]; f_product["version"] = f_xkeys[6]
+        }
+        if (n == "Key" && d == 8 && f_xkeys[3] == "INSTALL" && f_xkeys[7] == "maintenance") { f_clear(f_maintenance); f_maintenance["sequence"] = f_xkeys[8] }
+        if (n != "Value" || f_xkeys[2] != "Machine") return
+        if (!("data" in f_xattrs)) { f_partial = 1; return }
+        k = f_xattrs["name"]; v = f_xattrs["data"]
+        if (!safe(v)) { f_omitted++; return }
+        if (d == 4 && f_xkeys[3] == "COMMON") {
+            key = k == "sashome" ? "sas.paths.home" : k == "last_order" ? "sas.order" : k == "install_user" ? "sas.installer_recorded" : ""
+            if (key != "") f_emit(key, jquote(v), "installation_registry", path "/@data", f_xlines[d])
+        } else if (d == 5 && f_xkeys[3] == "CONFIG" && k == "location") f_emit("sas.paths.config", jquote(v), "installation_registry", path "/@data", f_xlines[d])
+        else if (d == 7 && f_xkeys[3] == "INSTALL" && k ~ /^(displayname|location|order|status|timestamp|logfile)$/) f_product[k] = v
+        else if (d == 9 && f_xkeys[3] == "INSTALL" && f_xkeys[7] == "maintenance" && k ~ /^(id|displayname|status)$/) f_maintenance[k] = v
+        return
+    }
+    if (f_xnames[1] == "Metadata" && (f_xnames[2] == "Group" || (d == 2 && n == "Group"))) {
+        if (d == 2 && n == "Group" && f_xattrs["Name"] != "") f_emit("sas.plan", "{\"key\":\"plan_name\",\"value\":" f_q(f_xattrs["Name"]) "}", "planned_configuration", path "/@Name", f_xlines[d])
+        if (d == 4 && n == "SoftwareComponent" && f_xnames[3] == "Members" && f_xattrs["Id"] != "") {
+            obj = "{" f_pair("id", f_xattrs["Id"]) "," f_pair("name", f_xattrs["Name"]) "," f_pair("product_name", f_xattrs["ProductName"]) "," f_pair("product_id", f_xattrs["ProductIdentifier"]) "," f_pair("version", f_xattrs["SoftwareVersion"]) "}"
+            f_emit("sas.planned_components", obj, "planned_configuration", path, f_xlines[d])
+        }
+        if (d == 4 && n == "Machine" && f_xnames[3] == "Members" && f_xattrs["Id"] != "") { f_clear(f_machine); f_clear(f_machine_props); f_machine["id"] = f_xattrs["Id"]; f_machine["name"] = f_xattrs["Name"] }
+        if (d == 6 && n == "DeployedComponent" && f_xnames[5] == "DeployedComponents" && f_xattrs["Id"] != "") {
+            obj = "{" f_pair("id", f_xattrs["Id"]) "," f_pair("name", f_xattrs["Name"]) "," f_pair("machine_id", f_machine["id"]) "," f_pair("machine_name", f_machine["name"]) "," f_pair("class_identifier", f_xattrs["ClassIdentifier"]) "}"
+            f_emit("sas.planned_deployments", obj, "planned_configuration", path, f_xlines[d])
+        }
+        if (n == "Property") {
+            if (!("DefaultValue" in f_xattrs)) return
+            k = f_xattrs["Name"]; v = f_xattrs["DefaultValue"]
+            if (k !~ /^(CustomerName|OrderNumber|TSSiteNumber|SiteID|SasVersion|MaintLevel|ShipEvent|Purpose|DerivedPurpose|Platform|PlatformName|PhysicalMachineName|PhysicalMachineOS|PhysicalMachineOSVersion|CPUCount|RAM|DiskSpace|HostName|OperatingSystem|OSVersion|MachineName|CPU|Memory|MachineType|Name)$/ || !safe(v)) return
+            if (d == 4 && f_xnames[3] == "Properties") f_emit("sas.plan", "{" f_pair("key", k) "," f_pair("value", v) "}", "planned_configuration", path "/@DefaultValue", f_xlines[d])
+            if (d == 6 && f_xnames[4] == "Machine" && f_xnames[5] == "Properties") f_machine_props[k] = f_machine_props[k] (f_machine_props[k] == "" ? "" : ",") jquote(v)
+        }
+        return
+    }
+    k = "name" in f_xattrs ? f_xattrs["name"] : "Name" in f_xattrs ? f_xattrs["Name"] : f_xattrs["PropertyName"]
+    has_value = ("value" in f_xattrs || "data" in f_xattrs || "DefaultValue" in f_xattrs)
+    value_attribute = "value" in f_xattrs ? "value" : "data" in f_xattrs ? "data" : "DefaultValue"
+    v = f_xattrs[value_attribute]
+    if (k != "" && has_value) f_setting(k, v, path "/@" value_attribute, f_xlines[d])
+    if (n == "Context" && d == 1) {
+        # External Tomcat context descriptors may have arbitrary filenames.
+        # Only deployment path references are projected; nested Resources,
+        # Valves and their credentials are not treated as endpoint evidence.
+        split("path docBase", a, " ")
+        for (i = 1; i <= 2; i++) if (a[i] in f_xattrs && safe(f_xattrs[a[i]])) {
+            obj = "{" f_pair("key", "web.context." a[i]) "," f_pair("value", f_xattrs[a[i]]) ",\"reference_resolved\":false}"
+            f_emit("sas.configuration", obj, "file_configuration", path "/@" a[i], f_xlines[d])
+        }
+    }
+    if (n == "Connector") {
+        fields = "port protocol address redirectPort scheme secure SSLEnabled sslEnabledProtocols clientAuth certificateFile certificateKeystoreFile"; obj = ""; sep = ""
+        split(fields, a, " ")
+        for (i = 1; i <= 12; i++) if (a[i] in f_xattrs) { obj = obj sep f_pair(a[i], f_xattrs[a[i]]); sep = "," }
+        if (obj != "") f_emit("security.tls", "{" obj "}", "recorded_configuration", path, f_xlines[d])
+        if ("certificateFile" in f_xattrs) f_cert_reference(f_xattrs["certificateFile"])
+        endpoint = ""; endpoint_sep = ""
+        split("port protocol address", a, " ")
+        for (i = 1; i <= 3; i++) if (a[i] in f_xattrs && safe(f_xattrs[a[i]]) && f_xattrs[a[i]] !~ /[[:cntrl:]]/) {
+            endpoint = endpoint endpoint_sep a[i] "=" f_xattrs[a[i]]; endpoint_sep = ";"
+        }
+        if (endpoint != "") f_component_endpoint("configured_Connector " endpoint, path, f_xlines[d])
+    }
+    if (tolower(n) == "appender" || (f_xnames[1] == "Configuration" && n ~ /^(File|RollingFile|RandomAccessFile|RollingRandomAccessFile)$/)) f_appender[d] = f_xattrs["name"]
+    logging_owner = d > 1 && tolower(f_xnames[d - 1]) == "appender" ? d - 1 : 0
+    if (f_xnames[1] == "log4j:configuration" && d > 2 && tolower(f_xnames[d - 1]) == "rollingpolicy" && tolower(f_xnames[d - 2]) == "appender") logging_owner = d - 2
+    if (logging_owner && tolower(k) ~ /^(file|filename|filenamepattern|filenameprefix|logfile)$/)
+        f_log_destination(f_appender[logging_owner], v, k, path "/@" value_attribute, f_xlines[d])
+    if (f_xnames[1] == "Configuration" && n ~ /^(File|RollingFile|RandomAccessFile|RollingRandomAccessFile)$/) {
+        if ("fileName" in f_xattrs) f_log_destination(f_appender[d], f_xattrs["fileName"], "fileName", path "/@fileName", f_xlines[d])
+        if ("filePattern" in f_xattrs) f_log_destination(f_appender[d], f_xattrs["filePattern"], "filePattern", path "/@filePattern", f_xlines[d])
+    }
+    if (tolower(n) ~ /^(oma|metadataserver|repository|repositorymanager|authentication)$/) {
+        for (k in f_xattrs) if (f_allowed(k)) f_setting(k, f_xattrs[k], path "/@" k, f_xlines[d])
+    }
+}
+
+function f_log_destination(appender, value, field, locator, line,    kind,obj) {
+    if (value == "" || !safe(value) || value ~ /`|\$\(/) { f_partial = 1; return }
+    kind = tolower(field) ~ /pattern/ ? "rotation_pattern" : "configured_file"
+    obj = "{" f_pair("appender", appender) "," f_pair("path", value) "," f_pair("property", field) "," f_pair("record_type", kind) ",\"variables_expanded\":false,\"existence_verified\":false}"
+    f_emit("sas.log_locations", obj, "file_configuration", locator, line)
+}
+
+function f_xml_close(    d,n,obj,sep,k,props,value) {
+    d = f_xdepth; n = f_xnames[d]
+    if (f_xnames[1] == "Configuration" && tolower(n) ~ /^(filename|filepattern)$/ && d > 1 && f_xnames[d - 1] ~ /^(File|RollingFile|RandomAccessFile|RollingRandomAccessFile)$/) {
+        f_decode_error = 0; value = f_entities(f_trim(f_xtexts[d]))
+        if (f_decode_error) f_partial = 1
+        else f_log_destination(f_appender[d - 1], value, n, f_xpaths[d] "/text()", f_xlines[d])
+    }
+    if (f_xnames[1] == "Registry" && n == "Key" && f_xkeys[3] == "INSTALL") {
+        if (d == 8 && f_xkeys[7] == "maintenance") {
+            obj = "{" f_pair("product_id", f_product["product_id"]) "," f_pair("product_version", f_product["version"])
+            for (k in f_maintenance) obj = obj "," f_pair(k, f_maintenance[k])
+            f_emit(tolower(f_maintenance["displayname"]) ~ /^hotfix/ ? "sas.hotfixes" : "sas.maintenance", obj "}", "installation_registry", f_xpaths[d], f_xlines[d])
+        } else if (d == 6) {
+            obj = ""; sep = ""
+            for (k in f_product) { obj = obj sep f_pair(k, f_product[k]); sep = "," }
+            f_emit("sas.products", "{" obj "}", "installation_registry", f_xpaths[d], f_xlines[d])
+        }
+    }
+    if (f_xnames[1] == "Metadata" && f_xnames[2] == "Group" && d == 4 && n == "Machine" && f_xnames[3] == "Members" && f_machine["id"] != "") {
+        props = ""; sep = ""
+        for (k in f_machine_props) { props = props sep jquote(k) ":[" f_machine_props[k] "]"; sep = "," }
+        obj = "{" f_pair("id", f_machine["id"]) "," f_pair("name", f_machine["name"]) ",\"properties\":{" props "},\"platform\":[" f_machine_props["Platform"] "],\"purposes\":[" f_machine_props["Purpose"] "]}"
+        f_emit("sas.planned_machines", obj, "planned_configuration", f_xpaths[d], f_xlines[d])
+        f_clear(f_machine); f_clear(f_machine_props)
+    }
+}

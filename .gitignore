@@ -1,0 +1,22 @@
+# Operator-managed private cases; only the usage guide is source-controlled.
+/cases/*
+!/cases/README.md
+
+# Application state and generated diagnostics.
+/app-state/
+/diagnostics/
+
+# Local configuration and Python tooling.
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
+*.egg-info/

@@ -1,0 +1,245 @@
+"""Software Order evidence semantics; synthetic sources, no live SAS."""
+from copy import deepcopy
+import json
+from zipfile import ZipFile
+
+from lxml import etree
+import pytest
+
+from app.documents.text_ranges import text_of
+from app.platforms.sas94.evidence import analyze_sources
+from app.platforms.sas94.report import NS, Resolver, generate_report
+from app.platforms.sas94.software_order import (
+    SoftwareOrderData, revise_software_order, table_span, _order_table, catalog,
+)
+from app.platforms.sas94.template import DEFAULT_TEMPLATE
+from tests.test_sas94_shell_files import parse, values
+from tests.test_sas94_shell_entry import run, package
+
+
+ORDER = '''<?xml version="1.0"?>
+<order number="TEST01" time="2026-10-01T11:22:33" maint_level="TS1M9" installation_key="MUST_NOT_LEAVE_SOURCE">
+ <description v="Example Site"/>
+ <sids><sid setnumid="12345678" ver="9.4" rev="9.4" password="MUST_NOT_LEAVE_SOURCE"/></sids>
+</order>'''
+SID = """Order=TEST01
+Release=9.4
+SITEINFO NAME='Example Site' SITE=12345678 OSNAME='LIN X64';
+BIRTHDAY='01OCT2026'D;
+EXPIRE='01JAN2027'D;
+"""
+
+
+def bundle(tmp_path):
+    tmp_path.mkdir(exist_ok=True)
+    (tmp_path / 'order.xml').write_text(ORDER)
+    (tmp_path / 'SAS94_example.txt').write_text(SID)
+    return analyze_sources(tmp_path, client='Example Customer', environment='TEST')
+
+
+def record(data, suffix):
+    return SoftwareOrderData(Resolver(data, {})).resolve('software_order.' + suffix)
+
+
+def test_five_fields_resolved_with_exact_sid_and_order_locators(tmp_path):
+    data = bundle(tmp_path)
+    mapping = SoftwareOrderData(Resolver(data, {})).page_mapping()
+    assert mapping['summary'] == {'confirmed': 5, 'not_found': 4, 'withheld': 1, 'provided': 1}
+    order = record(data, 'order_number')
+    assert order['value'] == 'TEST01'
+    assert {s['locator'] for s in order['sources']} == {'license-field:order_number', '/order/@number'}
+    assert {s['line'] for s in order['sources']} == {1, 2}
+    assert all(s['sha256'] and s['source_id'] for s in order['sources'])
+    expiry = record(data, 'expiration_date')
+    assert expiry['value'] == '2027-01-01'
+    assert expiry['sources'][0]['locator'] == 'license-field:expiry_date'
+    assert 'MUST_NOT_LEAVE_SOURCE' not in json.dumps(data) + json.dumps(mapping)
+    assert record(data, 'order_date')['value'] is None  # neither order time nor SID birthday
+    assert record(data, 'site_number')['value'] is None  # SID SITE is the technical site
+    assert record(data, 'operating_systems')['value'] == 'LIN X64'
+
+
+def test_manual_commercial_answers_attributed_but_installation_key_never_used(tmp_path):
+    data = bundle(tmp_path)
+    model = SoftwareOrderData(Resolver(data, {
+        'software_order.order_date': {'value': '2026-09-30', 'provided_by': 'customer contact',
+            'source': {'path': '/redacted/order-summary.json', 'locator': 'Order Date'}},
+        'software_order.installation_key': 'MUST_NOT_LEAVE_SOURCE'}))
+    date = model.resolve('software_order.order_date')
+    assert date['status'] == 'provided' and date['sources'][0]['provided_by'] == 'customer contact'
+    assert 'MUST_NOT_LEAVE_SOURCE' not in json.dumps(model.page_mapping())
+    assert model.resolve('software_order.installation_key')['status'] == 'withheld'
+
+
+def test_multitier_licences_keep_site_associations_and_duplicate_sources(tmp_path):
+    data = bundle(tmp_path)
+    row = data['inventories']['licenses'][0]
+    second = deepcopy(row)
+    second.update(site_number='87654321', order_number='TEST02', expiry_date='2028-01-01')
+    data['inventories']['licenses'] += [second, deepcopy(row)]
+    expiry = record(data, 'expiration_date')
+    assert expiry['value'] == 'TEST01 / 12345678: 2027-01-01\nTEST02 / 87654321: 2028-01-01'
+    assert len(expiry['license_records']) == 2
+    assert record(data, 'order_number')['value'] == 'TEST01\nTEST02'
+    conflicting = deepcopy(row)
+    conflicting['expiry_date'] = '2029-01-01'
+    data['inventories']['licenses'].append(conflicting)
+    assert record(data, 'expiration_date')['status'] == 'conflict'
+
+
+def test_plan_values_and_measured_disk_usage_cannot_fill_commercial_gaps(tmp_path):
+    data = bundle(tmp_path)
+    prototype = data['facts'][0]
+    for key, value, evidence in [('software_order.site_number', '999', 'planned_configuration'),
+                                 ('software_order.site_number', '123', 'planned'),
+                                 ('software_order.order_date', '2026-10-01', 'installation_registry'),
+                                 ('software_order.depot_space_required', '10 GiB', 'live_system')]:
+        data['facts'].append(dict(prototype, key=key, value=value, status='confirmed', evidence_class=evidence))
+        assert record(data, key.removeprefix('software_order.'))['value'] is None
+    assert len(SoftwareOrderData(Resolver(data, {})).page_mapping()['excluded_planning_observations']) == 2
+
+
+def test_revision_preserves_every_byte_outside_table_and_original_geometry(tmp_path):
+    data = bundle(tmp_path / 'inputs')
+    base, revised = tmp_path / 'base.docx', tmp_path / 'page6.docx'
+    generate_report(data, base)
+    result = revise_software_order(data, base, revised)
+    assert result['validation']['status'] == 'passed'
+    with ZipFile(base) as b, ZipFile(revised) as r, ZipFile(DEFAULT_TEMPLATE) as t:
+        assert b.namelist() == r.namelist()
+        for name in b.namelist():
+            if name != 'word/document.xml':
+                assert b.read(name) == r.read(name)
+        before, after = b.read('word/document.xml'), r.read('word/document.xml')
+        lo, hi = table_span(before, 4)
+        new_lo, new_hi = table_span(after, 4)
+        assert before[:lo] == after[:new_lo]
+        assert before[hi:] == after[new_hi:]
+        table = _order_table(etree.fromstring(after))
+        original = _order_table(etree.fromstring(t.read('word/document.xml')))
+        assert 'Por confirmar' not in text_of(table)
+        assert 'Withheld — confidential' in text_of(table)
+        assert text_of(table).count('To be confirmed') == 4
+        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 4
+        for tag in ('tblPr', 'tblGrid', 'trPr', 'tcPr', 'pPr'):
+            canonical = lambda x: etree.tostring(x, method='c14n', exclusive=True)
+            assert [canonical(e) for e in table.findall('.//w:' + tag, NS)] == [
+                canonical(e) for e in original.findall('.//w:' + tag, NS)]
+    with pytest.raises(FileExistsError):
+        revise_software_order(data, base, revised)
+
+
+def test_full_generation_uses_the_reviewed_page_rules_and_yellow_gaps(tmp_path):
+    data = bundle(tmp_path / 'inputs')
+    result = generate_report(data, tmp_path / 'full.docx')
+    fields = [f for f in result['coverage']['fields'] if f['field'].startswith('software_order.')]
+    assert len(fields) == len(catalog()['fields']) == 11
+    assert sum(f['rendered'] == 'To be confirmed' for f in fields) == 4
+    with ZipFile(tmp_path / 'full.docx') as z:
+        table = _order_table(etree.fromstring(z.read('word/document.xml')))
+        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 4
+
+
+def test_customer_slot_uses_operator_customer_not_licence_site(tmp_path):
+    data = bundle(tmp_path)
+    customer = record(data, 'customer_representative')
+    assert customer['value'] == 'Example Customer'
+    assert customer['status'] == 'provided'
+    assert customer['sources'] == Resolver(data, {}).pick('identity.client')['sources']
+    assert 'Example Site' not in customer['value']
+
+
+def depot_fact(data, value, *, human=True, host='depot.example', status='confirmed'):
+    return dict(data['facts'][0], key='sas.paths.depot_size_' + ('human' if human else 'bytes'),
+                value=value, status=status, evidence_class='live_system',
+                scope={'host':host}, source=dict(data['facts'][0]['source'],
+                command=['du -sh /sas/depot' if human else 'du -sk /sas/depot']))
+
+
+def test_occupied_depot_usage_preserves_measurement_and_scope(tmp_path):
+    data = bundle(tmp_path)
+    data['facts'].append(depot_fact(data, '21G'))
+    result = record(data, 'depot_space_required')
+    assert result['value'] == '21G (occupied)'
+    assert result['sources'][0]['command'] == ['du -sh /sas/depot']
+    data['facts'].append(depot_fact(data, '21G', host='other-depot.example'))
+    assert record(data, 'depot_space_required')['status'] == 'conflict'
+
+
+def test_depot_numeric_fallback_rejects_partial_and_offline_measurements(tmp_path):
+    data = bundle(tmp_path)
+    fact = depot_fact(data, {'allocated_bytes':21474836480,'complete':False}, human=False)
+    data['facts'].append(fact)
+    assert record(data, 'depot_space_required')['value'] is None
+    fact['value']['complete'] = True
+    fact['scope']['host'] = None
+    assert record(data, 'depot_space_required')['value'] is None
+    fact['scope']['host'] = 'depot.example'
+    assert record(data, 'depot_space_required')['value'] == '20.00 GiB (occupied)'
+
+
+def test_provisional_size_is_case_specific_and_yellow_in_both_generation_paths(tmp_path):
+    data = bundle(tmp_path / 'inputs')
+    answers = {'software_order.depot_space_required':{'value':'20GB','provided_by':'report owner',
+                                                    'provisional':True,'note':'Temporary supplied value; not measured.'}}
+    assert record(data, 'depot_space_required')['value'] is None
+    model = SoftwareOrderData(Resolver(data, answers))
+    assert model.resolve('software_order.depot_space_required')['highlight'] is True
+    base, output = tmp_path / 'base.docx', tmp_path / 'revised.docx'
+    generate_report(data, base, manual_answers=answers)
+    revised = revise_software_order(data, base, output, manual_answers=answers)
+    assert revised['page_mapping']['summary'] == {'confirmed':5,'not_found':3,'withheld':1,'provided':2}
+    for path in (base, output):
+        with ZipFile(path) as archive:
+            table = _order_table(etree.fromstring(archive.read('word/document.xml')))
+            paragraphs = table.xpath('.//w:p[w:r/w:t[contains(.,"20GB")]]', namespaces=NS)
+            assert len(paragraphs) == 1
+            assert paragraphs[0].xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)
+
+
+def test_real_measurement_replaces_only_a_provisional_manual_size(tmp_path):
+    data = bundle(tmp_path)
+    data['facts'].append(depot_fact(data, '19G'))
+    answer = {'software_order.depot_space_required':{'value':'20GB','provisional':True}}
+    measured = SoftwareOrderData(Resolver(data, answer)).resolve('software_order.depot_space_required')
+    assert measured['value'] == '19G (occupied)'
+    assert measured['provisional_answer_superseded'] is True
+    assert not measured.get('highlight')
+    answer['software_order.depot_space_required']['provisional'] = False
+    assert SoftwareOrderData(Resolver(data, answer)).resolve('software_order.depot_space_required')['value'] == '20GB'
+
+
+@pytest.mark.parametrize('engine', [['awk'], ['busybox', 'awk']])
+def test_order_xml_portable_projection_preserves_meaning_and_omits_secrets(engine):
+    import shutil
+    if not shutil.which(engine[0]):
+        pytest.skip('Optional AWK verifier not available')
+    rows, text = parse(ORDER, 'xml', executable=engine, source='/sas/depot/order_data/TEST01/order.xml')
+    assert values(rows, 'order.number') == ['TEST01']
+    assert values(rows, 'order.sid.setnumid') == ['12345678']
+    assert values(rows, 'order.media_timestamp') == ['2026-10-01T11:22:33']
+    facts = [r for r in rows if r['key'].startswith('order.')]
+    assert all(r['host'] is None and r['evidence_class'] == 'software_order' for r in facts)
+    assert 'MUST_NOT_LEAVE_SOURCE' not in text
+    assert not any('order_date' in r['key'] for r in rows)
+    assert next(r for r in rows if r['key'] == 'order.number')['source']['locator'] == '/order[1]/@number'
+
+
+def test_shell_depot_order_collection_imports_without_python(tmp_path):
+    depot = tmp_path / 'depot'
+    order = depot / 'order_data/TEST01'
+    order.mkdir(parents=True)
+    (order / 'order.xml').write_text(ORDER)
+    (order / 'order_ext.xml').write_text('<order_ext><creation user="NOT_CUSTOMER_CONTACT"/></order_ext>')
+    sid = depot / 'sid_files'
+    sid.mkdir()
+    (sid / 'SAS94_example.txt').write_text(SID)
+    result, destination = run(tmp_path, '--offline', '--depot', depot)
+    assert result.returncode == 0, result.stderr
+    directory, _, data = package(destination)
+    assert record(data, 'order_number')['value'] == 'TEST01'
+    assert any(f['key'] == 'order.number' for f in data['facts'])
+    assert record(data, 'order_date')['value'] is None
+    text = '\n'.join(p.read_text() for p in directory.rglob('*') if p.is_file())
+    assert 'MUST_NOT_LEAVE_SOURCE' not in text
+    assert 'NOT_CUSTOMER_CONTACT' not in text
