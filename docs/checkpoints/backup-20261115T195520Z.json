@@ -1,0 +1,53 @@
+{
+  "status": "verified",
+  "verified_utc": "2026-11-15T20:06:37.128693+00:00",
+  "archive": "backups/ViyaDocSAS_20261115T195520Z.tar.gz",
+  "archive_sha256": "0993f695405e2769cf1f5c6a633385c109e20c07716d3d21c2b4bb30b60ba247",
+  "archive_bytes": 1189443349,
+  "snapshot_commit": "8c6b7d13e4582ef08ca5654301d446063cdf90e0",
+  "manifest": "backups/ViyaDocSAS_20261115T195520Z.tar.gz.manifest.json",
+  "manifest_sha256": "30410e996ab672236ba8b367fb9c9790d0a9bedc1187080019c1038ac9109df7",
+  "regular_file_count": 11433,
+  "member_count": 17728,
+  "source_file_bytes": 3314203006,
+  "all_member_hashes_verified": true,
+  "isolated_git_restore": {
+    "head": "8c6b7d13e4582ef08ca5654301d446063cdf90e0",
+    "fsck": "passed",
+    "tracked_tree": "clean",
+    "tracked_files_restored": 310
+  },
+  "sqlite_snapshots": [
+    {
+      "path": "app-state/reports.sqlite3",
+      "method": "SQLite online backup API",
+      "integrity_check": "ok"
+    }
+  ],
+  "unchanged_code_template_test_files_verified": 229,
+  "audit_tests": {
+    "passed": 81,
+    "duration_seconds": 21.85,
+    "scope": "Existing architecture, SAS94 parsing/generation, diagrams, identity, installation distribution and remaining-section tests"
+  },
+  "exclusions": [
+    ".cache",
+    ".mypy_cache",
+    ".nox",
+    ".pytest_cache",
+    ".ruff_cache",
+    ".tox",
+    ".venv",
+    "__pycache__",
+    "htmlcov",
+    "node_modules",
+    "venv",
+    "backups/",
+    ".coverage*",
+    "*.pyc",
+    "*.pyo",
+    "SQLite transient WAL/SHM replaced by consistent database snapshot"
+  ],
+  "symlink_policy": "Preserved without dereferencing; external system tools not embedded.",
+  "restore_limit": "Git/code/template restore and SQLite integrity tested; application startup and live SAS execution were not tested."
+}
