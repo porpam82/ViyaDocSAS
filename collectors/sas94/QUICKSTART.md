@@ -1,12 +1,32 @@
-# SAS 9.4 technical collector — 5.2.34
+# SAS 9.4 technical collector — 5.2.38
 
-Copy this complete package to the Linux SAS server. Extract it and run:
+Copy **SAS94_Collector_v5.2.38.tar.gz** to the Linux SAS server. This one archive
+contains all required companion files. In the directory containing the archive,
+paste the following block; `&&` stops the sequence if extraction or directory
+selection fails:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.34.tar.gz
-cd SAS94_Collector_v5.2.34
-sh collect_sas94.sh
+tar -xzf SAS94_Collector_v5.2.38.tar.gz &&
+cd SAS94_Collector_v5.2.38 &&
+sh collect_sas94.sh --output-root /tmp/sas94-resultados
 ```
+
+The optional `.tar.gz.sha256` file is not required to start collection. If you
+copied it too and `sha256sum` is available, you can check the archive separately
+with `sha256sum -c SAS94_Collector_v5.2.38.tar.gz.sha256` in the archive's directory.
+Do not run that optional command when the checksum file has not been copied.
+
+The collector starts with `SAS 9.4 — recolha técnica (Shell, sem Python)` and the
+`Cliente:` prompt. Answer the dialogue in the same terminal. If it is already
+showing this prompt, collection setup has started; do not paste shell commands
+into that prompt. The selected output directory is suggested during the dialogue
+and is created by the collector when needed.
+
+Run the package on every SAS machine in a multi-machine environment. Keep the
+same customer/environment spelling across those machines, choose `A` for all
+discovered local components, and declare `Multi-Machine Deployment`. Choose
+`7` / All in One only when the complete environment is on that machine. Return
+each machine's intact result archive, keeping different environments separate.
 
 No Python, jq or additional software installation is required. Keep the shell,
 AWK, TSV and SAS companion files together. Use an account authorised to read

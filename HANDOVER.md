@@ -1,3 +1,27 @@
+# Collector startup instructions — 5.2.38, 15 November 2026
+
+The user received a missing .sha256 error before the collector started. The
+archive was already sufficient to start collection. The distributed Quickstart
+also still referenced 5.2.34. Release 5.2.38 fixes the package instructions and
+version labels. Copy only dist/SAS94_Collector_v5.2.38.tar.gz; extraction, cd and
+startup are joined with &&. The checksum sidecar is optional. At Cliente: the
+operator answers the dialogue; it is no longer a shell prompt.
+
+Archive SHA-256:
+744469ce365cba6e4da88786f6df51f7f78bd82181d7d4aae1991c6bc6aafefb
+
+All 12 archive members match current collector sources. The collector script
+is byte-identical to 5.2.37 apart from VERSION. Exact Quickstart commands were
+executed from a temporary directory containing only the archive and reached
+Cliente: without error. Missing/damaged archives stopped before startup. Full
+interactive tests passed with simulated SAS and with SAS unavailable, using a
+PATH without Python; result archive integrity passed. No live customer SAS
+execution was tested. The original v5.2.37 archive/hash remains unchanged.
+Evidence: diagnostics/operations/sas94-startup-guide-20261115/Validation.json.
+
+The architecture risks in CHECKPOINT.md remain pending; this release does not
+change consolidation or report generation. The earlier backup remains intact.
+
 # Identity correction and future delivery gate — 15 November 2026
 
 The owner asked to prevent future hostname/alias inconsistencies. Read AGENTS.md

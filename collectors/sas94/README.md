@@ -1,3 +1,22 @@
+# Copy and start instructions — collector 5.2.38
+
+Copy the single `SAS94_Collector_v5.2.38.tar.gz` archive. From its directory:
+
+```sh
+tar -xzf SAS94_Collector_v5.2.38.tar.gz &&
+cd SAS94_Collector_v5.2.38 &&
+sh collect_sas94.sh --output-root /tmp/sas94-resultados
+```
+
+The separate checksum file is optional; its absence does not indicate a
+collector failure. The command sequence stops if extraction fails. At the
+`Cliente:` prompt, answer the collector dialogue rather than pasting more shell
+commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
+
+This release corrects the startup instructions and version references. Collection
+logic and target dependencies are unchanged from 5.2.37. The distributed archive
+is tested after extraction; previous packages retain their original bytes/hashes.
+
 # PAM authentication phases — collector 5.2.37
 
 The PAM parser retains the literal `preauth`, `authfail` and `authsucc` arguments
