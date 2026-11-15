@@ -189,8 +189,8 @@ def test_interactive_invalid_executable_messages_allow_retry_and_omission(tmp_pa
     nonexecutable = tmp_path / 'nonexecutable'
     nonexecutable.write_text('#!/bin/sh\nexit 99\n')
     nonexecutable.chmod(0o600)
-    # Include the existing website, author, participant and deployment prompts.
-    answers = ['Fixture Shell', '', 'TEST', '', '', '', str(output), '9', '', '-', '-',
+    # The report-details block was removed; author is followed by collection reference.
+    answers = ['Fixture Shell', '', 'TEST', '', '', str(output), '9', '', '-', '-',
                'relative/sas', str(missing), str(dangling), str(directory), str(nonexecutable), '-',
                '-', '-', '-', '-', '', '-', 's']
     result = subprocess.run(

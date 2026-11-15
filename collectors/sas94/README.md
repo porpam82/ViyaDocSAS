@@ -1,10 +1,10 @@
-# Copy and start instructions — collector 5.2.40
+# Copy and start instructions — collector 5.2.41
 
-Copy the single `SAS94_Collector_v5.2.40.tar.gz` archive. From its directory:
+Copy the single `SAS94_Collector_v5.2.41.tar.gz` archive. From its directory:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.40.tar.gz &&
-cd SAS94_Collector_v5.2.40 &&
+tar -xzf SAS94_Collector_v5.2.41.tar.gz &&
+cd SAS94_Collector_v5.2.41 &&
 sh collect_sas94.sh --output-root /tmp/sas94-resultados
 ```
 
@@ -13,27 +13,27 @@ collector failure. The command sequence stops if extraction fails. At the
 `Cliente:` prompt, answer the collector dialogue rather than pasting more shell
 commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
 
-Version 5.2.40 shows the running collector version at startup, uses full environment
-names and presents one menu option per line under an explicit question. Option 9
-is recommended when local components are unknown; A is labelled as the same
-collection. The environment-wide one/many-machine question has its own heading.
-Website errors are spaced apart and include an example address.
+Version 5.2.41 lets the operator select one environment with a mouse click or
+number: [x] marks the selection and Enter/Confirmar accepts it. Arrow keys plus
+Space/x also work. No environment is selected by default. Other accepts an
+organisation-specific name. The bundled select_environment.sh implements the
+menu with POSIX shell, dd and optional stty; no dialog, whiptail or Python is
+required. Compatible xterm-style terminals use mouse reporting; a plain numbered
+menu is used for unsupported/small terminals or missing stty. Press 0 or Escape
+to use that numbered menu explicitly. Existing --environment values bypass it.
 
-The dialogue retains the spaced Portuguese sections introduced in 5.2.39 and explains
-installation paths, Deployment Plan, Enter/defaults, explicit omission and missing
-Metadata queries. All yes/no questions retry invalid text instead of silently
-skipping report details or cancelling. Portuguese and English yes/no answers are
-accepted; Enter retains each question's existing default. The summary displays
-participant declarations so omissions are visible before collection confirmation.
+The optional participants/custom-changes/group-purpose questions have been
+removed from the collector dialogue. They can be completed at the report
+workstation; existing CLI options still preserve explicitly supplied values.
+Document author remains an input. The server field is now clearly labelled
+“Referência da recolha”: Enter keeps the suggested reference, while the actual
+hostname is detected separately. Server identification and output directory
+have separate headings. See [the current field guide](QUICKSTART.md#guia-dos-campos).
 
-In 5.2.38, entering a team name at the optional-details yes/no prompt silently
-skipped that block. Answer `s`, then provide `Team name | Role` at the participants
-question (`Team name |` if the role is unknown). Invalid text is not converted
-into a participant declaration. See [the field guide](QUICKSTART.md#guia-dos-campos).
-
-Collection scope, CLI flags, schemas, credential safeguards and target dependencies
-are unchanged. The distributed archive is tested after extraction; previous
-packages retain their original bytes/hashes.
+All yes/no questions still validate answers. Source collection, CLI flags,
+JSONL schemas and credential safeguards are unchanged. The package now includes
+13 files, including the environment selector. Keep them together. Earlier
+archives retain their bytes/hashes; this is a new release.
 
 # PAM authentication phases — collector 5.2.37
 
@@ -577,8 +577,8 @@ diagram rendering occurs only on the report workstation.
 
 The report owner confirmed section 3.3 as standard template text: only the
 customer, environment and SAS version vary. The engagement date now reuses
-Document History and remains yellow. The optional dialogue asks only customer
-and SAS participant names/roles. It no longer asks engagement dates, planning,
+Document History and remains yellow. The historical optional dialogue asked customer
+and SAS participant names/roles; that block was removed in 5.2.41. It no longer asks engagement dates, planning,
 collaboration or scope. Legacy CLI options still preserve explicitly supplied
 observations, but those observations do not replace the approved standard prose
 or Document History date. See [PAGE_08.md](../../docs/sas94/PAGE_08.md).

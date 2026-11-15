@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.40
+VERSION=5.2.41
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -18,6 +18,7 @@ RESULTS_AWK=$SCRIPT_DIR/parse_sas94_results.awk
 CATALOG=$SCRIPT_DIR/file_catalog.tsv
 COMPONENTS_AWK=$SCRIPT_DIR/classify_sas94_components.awk
 DISCOVERY_LIB=$SCRIPT_DIR/discovery_sas94.sh
+ENVIRONMENT_LIB=$SCRIPT_DIR/select_environment.sh
 CLIENT= ENVIRONMENT= SERVER_LABEL= ROLES= OUTPUT_ROOT= SAS_HOME= CONFIG_ROOT= SAS_EXE= SAS_CONFIG=
 DEPLOYMENT_TYPE=
 ALL_IN_ONE_SELECTED=no
@@ -34,6 +35,7 @@ SAS_HOMES= CONFIG_ROOTS= SELECTED_ROLES= INCLUDE_ADDITIONAL=yes INCLUDE_SET=no
 META_COLLECTED=no CANCELLED=no OUTPUT_ROOT_CREATED=no
 MAX_FILES=5000 MAX_DEPTH=8 MAX_FILE_BYTES=8388608 MAX_TOTAL_BYTES=67108864 MAX_LOG_BYTES=2097152 MAX_LOG_TOTAL=16777216 LOG_DAYS=7 SAS_TIMEOUT=900 COMMAND_TIMEOUT=6 SCAN_SECONDS=60
 S94_PRIVATE= OUT= CURRENT_PID= SECRET_FILE= TTY_STATE= GROUPED=no
+S94_MENU_ACTIVE=no
 TAB=$(printf '\t')
 NL='
 '
@@ -193,6 +195,7 @@ stop_child() {
   CURRENT_PID=
 }
 cleanup() {
+  [ "$S94_MENU_ACTIVE" != yes ] || environment_menu_restore || :
   [ -z "$TTY_STATE" ] || stty "$TTY_STATE" 2>/dev/null || :
   TTY_STATE=
   if [ -n "$CURRENT_PID" ]; then stop_child; fi
@@ -228,19 +231,6 @@ engagement_contacts_valid() {
 report_changes_valid() {
   clean_text "$1" || return 1
   printf '%s\n' "$1" | awk -F ';' '{for(i=1;i<=NF;i++){n=split($i,c,"|");if(n!=5 || c[3]!~/[^[:space:]]/)exit 1}}'
-}
-engagement_prompt() {
-  while :; do
-    prompt "$1 (descrições em inglês para o relatório; Enter se desconhecido): "
-    [ -n "$ANSWER" ] || return 0
-    if [ "${2:-text}" = contacts ]; then
-      engagement_contacts_valid "$ANSWER" && return 0
-      say 'Use dois campos separados por |; separe registos com ;. Pode deixar o segundo campo vazio se desconhecido.'
-    else
-      clean_text "$ANSWER" && return 0
-      say 'Use até 4096 caracteres, sem caracteres de controlo.'
-    fi
-  done
 }
 usage() {
   cat <<'EOF'
@@ -306,7 +296,8 @@ while [ "$#" -gt 0 ]; do
 done
 apply_single_machine_selection
 for dep in awk sed grep cat wc mkdir chmod rm rmdir cp mv date uname tr sort dirname dd ls sleep find env; do has "$dep" || fail "Comando básico necessário indisponível: $dep"; done
-for resource in "$JSON_AWK" "$SYSTEM_AWK" "$FILES_AWK" "$RESULTS_AWK" "$CATALOG" "$COMPONENTS_AWK" "$DISCOVERY_LIB" "$SCRIPT_DIR/Collect-SAS94-Runtime.sas" "$SCRIPT_DIR/Collect-SAS94-Metadata.sas"; do readable_file "$resource" || fail 'Pacote incompleto; manter os ficheiros distribuídos juntos.'; done
+for resource in "$JSON_AWK" "$SYSTEM_AWK" "$FILES_AWK" "$RESULTS_AWK" "$CATALOG" "$COMPONENTS_AWK" "$DISCOVERY_LIB" "$ENVIRONMENT_LIB" "$SCRIPT_DIR/Collect-SAS94-Runtime.sas" "$SCRIPT_DIR/Collect-SAS94-Metadata.sas"; do readable_file "$resource" || fail 'Pacote incompleto; manter os ficheiros distribuídos juntos.'; done
+. "$ENVIRONMENT_LIB" || fail 'Menu de ambientes indisponível; pacote incompleto.'
 for bound in "$MAX_FILES" "$MAX_DEPTH" "$MAX_FILE_BYTES" "$MAX_TOTAL_BYTES" "$MAX_LOG_BYTES" "$MAX_LOG_TOTAL" "$LOG_DAYS" "$SAS_TIMEOUT" "$COMMAND_TIMEOUT" "$SCAN_SECONDS"; do
   case $bound in ''|*[!0-9]*) fail 'Os limites devem ser inteiros positivos.';; esac
   [ "$bound" -gt 0 ] && [ "$bound" -le 1073741824 ] || fail 'Limite fora do intervalo permitido.'
@@ -329,7 +320,7 @@ if [ "$NONINTERACTIVE" = no ]; then
       say 'Use HTTPS, sem utilizador/password, parâmetros (?) ou fragmento (#).'
     done
   fi
-  [ -n "$ENVIRONMENT" ] || { prompt 'Ambiente (Development/Test/Pre-Production/Production/Other): '; ENVIRONMENT=$ANSWER; }
+  [ -n "$ENVIRONMENT" ] || select_environment
   if [ -z "$DOCUMENT_AUTHOR" ]; then
     while :; do
       prompt 'Autor do documento (nome completo; Enter se ainda não confirmado): '
@@ -338,27 +329,13 @@ if [ "$NONINTERACTIVE" = no ]; then
       say 'Indique um nome sem caracteres de controlo.'
     done
   fi
-  section 'Detalhes opcionais do relatório'
-  say 'Responda primeiro s ou n. Se escolher s, os nomes/equipas e funções são pedidos a seguir.'
-  say 'Enter omite estes detalhes nesta execução; a recolha técnica continua.'
-  yes_no_prompt 'Preencher participantes, alterações e grupos? [s/N]: ' no
-  if [ "$YES_NO_RESULT" = yes ]; then
-      say 'Formato dos participantes: Nome ou equipa | Função; Nome ou equipa | Função.'
-      say 'Se só conhece a equipa, indique Nome da equipa | e deixe a função vazia.'
-      [ -n "$CUSTOMER_CONTACTS" ] || { engagement_prompt 'Participantes do cliente: Nome ou equipa | Função; ...' contacts; CUSTOMER_CONTACTS=$ANSWER; }
-      [ -n "$SAS_CONTACTS" ] || { engagement_prompt 'Participantes SAS: Nome ou equipa | Função; ...' contacts; SAS_CONTACTS=$ANSWER; }
-      while [ -z "$REPORT_CUSTOM_CHANGES" ]; do
-        say 'Indique apenas alterações conhecidas. Os valores atuais dos ficheiros não comprovam o histórico de alterações.'
-        say 'Sem declaração, o relatório usa Modification; motivo Performance para setenv.sh e Configuration para os restantes.'
-        prompt 'Alterações nesta máquina: Tipo | Diretoria | Ficheiro | Alteração | Motivo; ... (em inglês; Enter para omitir): '
-        [ -n "$ANSWER" ] || break
-        if report_changes_valid "$ANSWER"; then REPORT_CUSTOM_CHANGES=$ANSWER; break; fi
-        say 'Use cinco campos separados por | em cada alteração; separe registos com ;. Não inclua credenciais.'
-      done
-      [ -n "$REPORT_GROUP_PURPOSES" ] || { engagement_prompt 'Grupos do sistema operativo e finalidade: Grupo | Finalidade; ...' contacts; REPORT_GROUP_PURPOSES=$ANSWER; }
-  fi
-  section 'Máquina e destino da recolha'
-  prompt "Nome do servidor [$SERVER_LABEL]: "; SERVER_LABEL=${ANSWER:-$SERVER_LABEL}
+  section 'Identificação do servidor'
+  say "Nome detetado automaticamente: $OBSERVED_HOST"
+  say 'A referência abaixo identifica a recolha. É opcional alterá-la.'
+  say 'Enter mantém o valor entre [ ]; o nome real da máquina é recolhido à parte.'
+  prompt "Referência da recolha [$SERVER_LABEL]: "; SERVER_LABEL=${ANSWER:-$SERVER_LABEL}
+  section 'Onde guardar os resultados'
+  say 'Indique a pasta onde guardar o pacote; será criada se ainda não existir.'
   prompt "Diretoria de resultados [${OUTPUT_ROOT:-$(pwd -P)}]: "; OUTPUT_ROOT=${ANSWER:-${OUTPUT_ROOT:-$(pwd -P)}}
   if [ -z "$ROLES" ]; then
     section 'Que componentes SAS pretende recolher nesta máquina?'
@@ -518,13 +495,9 @@ say "Website oficial do cliente: ${CUSTOMER_WEBSITE:-não indicado}"
 say 'O website fica registado para procurar o logótipo na estação de geração do relatório.'
 say "Autor do documento: ${DOCUMENT_AUTHOR:-ainda não confirmado}"
 say "Data sugerida para o relatório: ${STARTED%%T*} (data da recolha; sujeita a revisão)"
-say "Nome indicado: $SERVER_LABEL | Funções: $ROLES | Saída: $OUTPUT_ROOT"
+say "Referência da recolha: $SERVER_LABEL | Funções: $ROLES | Saída: $OUTPUT_ROOT"
 say "SASHome: ${SAS_HOME:-não indicado} | Configuração: ${CONFIG_ROOT:-não indicada}"
 say "SAS batch: ${SAS_EXE:-indisponível} | Metadata: ${META_HOST:-omitido} | Repositório: $META_REPOSITORY"
-if [ "$NONINTERACTIVE" = no ]; then
-  say "Participantes do cliente: ${CUSTOMER_CONTACTS:-não indicados}"
-  say "Participantes SAS: ${SAS_CONTACTS:-não indicados}"
-fi
 say 'Recolha de leitura; sem autoexec da instalação, alterações de serviços ou dados das tabelas.'
 say 'A descobrir componentes locais antes da confirmação. Esta etapa pode demorar alguns minutos.'
 if [ -n "$META_HOST" ]; then say 'A consulta Metadata usa a ligação indicada durante esta descoberta.'

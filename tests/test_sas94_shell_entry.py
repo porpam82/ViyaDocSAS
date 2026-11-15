@@ -4,6 +4,7 @@ Python is only the test harness. Child PATHs deliberately contain no Python,
 jq or xmlstarlet, and the fake SAS executable itself is a POSIX shell program.
 """
 import hashlib
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ import select
 import shlex
 import shutil
 import stat
+import struct
 import subprocess
 import tarfile
 import termios
@@ -290,8 +292,8 @@ exit 0
 def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, interrupt_after=None,
                 metadata_defaults=None, tools=None, output=None, include_additional='',
                 expect_early_failure=False, config_setup=None, roles='metadata,workspace,object-spawner',
-                sas_home_setup=None, executable_answer=None, deployment_answer='2', engagement_answers=None,
-                report_details_answers=None, metadata_answer=None, batch_config_answer=None):
+                sas_home_setup=None, executable_answer=None, deployment_answer='2', metadata_answer=None, batch_config_answer=None,
+                environment_answer='TEST', server_answer='Friendly display alias', terminal='dumb'):
     tools = tools or tools_path(tmp_path, optional=('sha256sum', 'gzip', 'stty', 'setsid', 'basename'))
     config = fixture_config(tmp_path)
     if config_setup:
@@ -307,15 +309,11 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
         sas_home_setup(sas_home)
     output = output or tmp_path / "operator's results"
     sequence = [
-        ('Cliente: ', 'Fixture Shell'), ('Website oficial do cliente (', 'https://www.example.com/'), ('Ambiente (', 'TEST'),
+        ('Cliente: ', 'Fixture Shell'), ('Website oficial do cliente (', 'https://www.example.com/'),
+        ('Ambiente (' if terminal == 'dumb' else 'Selecione apenas um ambiente. Nenhum esta marcado ainda.', environment_answer),
         ('Autor do documento (', 'Fixture Report Author'),
     ]
-    details_answers = report_details_answers if report_details_answers is not None else ['y' if engagement_answers else '']
-    sequence += [('Preencher participantes, alterações e grupos?', answer) for answer in details_answers]
-    if engagement_answers:
-        sequence += list(zip(('Participantes do cliente:', 'Participantes SAS:'), engagement_answers))
-        sequence += [('Alterações nesta máquina:', ''), ('Grupos do sistema operativo e finalidade:', '')]
-    sequence += [('Nome do servidor [', 'Friendly display alias'), ('Diretoria de resultados [', str(output)), ('Opção (', roles)]
+    sequence += [('Referência da recolha [', server_answer), ('Diretoria de resultados [', str(output)), ('Opção (', roles)]
     if not {'7', 'all-in-one'} & set(roles.replace(',', ' ').split()):
         sequence.append(('Arquitetura (1/2;', deployment_answer))
     sequence += [
@@ -345,11 +343,14 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
     }
     optional_positions = {prompt: 0 for prompt in optional_dialogue}
     master, slave = pty.openpty()
+    fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 24, 80, 0, 0))
     original = termios.tcgetattr(slave)
+    process_env = environment(tools, tmp_path)
+    process_env['TERM'] = terminal
     proc = subprocess.Popen(['/bin/sh', str(SCRIPT), '--command-timeout', '1', '--scan-seconds', '5',
                              '--sas-timeout', '2' if mode == 'timeout' else '8'],
                             stdin=slave, stdout=slave, stderr=slave, cwd=tmp_path,
-                            env=environment(tools, tmp_path), start_new_session=True)
+                            env=process_env, start_new_session=True)
     received = bytearray()
     position, cursor = 0, 0
     deadline = time.monotonic() + timeout
@@ -542,28 +543,17 @@ def test_metadata_prompts_detect_selected_configuration_values_and_accept_enter(
     assert_no_secret(directory, transcript)
 
 
-def test_report_details_reprompts_invalid_text_and_records_team_with_unknown_role(tmp_path):
-    code, transcript, output, _ = interactive(
-        tmp_path, report_details_answers=['BCP Team', ' Sim '],
-        engagement_answers=('BCP Team |', ''))
+def test_dialogue_omits_report_details_and_enter_preserves_detected_server(tmp_path):
+    code, transcript, output, _ = interactive(tmp_path, server_answer='', environment_answer='4')
     assert code == 0, transcript
-    assert transcript.count('Preencher participantes, alterações e grupos?') == 2
-    assert 'Resposta inválida. Escreva s (sim) ou n (não)' in transcript
-    _, _, bundle = package(output)
-    contact = next(f for f in bundle['facts'] if f['key'] == 'engagement.customer_contacts')
-    assert contact['value'] == 'BCP Team |'
-    assert not any(f['key'] == 'engagement.sas_contacts' for f in bundle['facts'])
-    assert 'Participantes do cliente: BCP Team |' in transcript
-
-
-@pytest.mark.parametrize('answer', ['', 'Não'])
-def test_report_details_no_or_enter_omits_only_optional_declarations(tmp_path, answer):
-    code, transcript, output, _ = interactive(tmp_path, report_details_answers=[answer])
-    assert code == 0, transcript
-    _, _, bundle = package(output)
-    assert not any(f['key'] == 'engagement.customer_contacts' for f in bundle['facts'])
-    assert 'Participantes do cliente: Nome ou equipa' not in transcript
-    assert 'Participantes do cliente: não indicados' in transcript
+    assert 'Detalhes opcionais' not in transcript and 'Preencher participantes' not in transcript
+    assert 'Participantes do cliente:' not in transcript and 'Alterações nesta máquina:' not in transcript
+    assert 'Enter mantém o valor entre [ ]' in transcript
+    directory, _, bundle = package(output)
+    envelope = json.loads((directory / 'collection.json').read_text())
+    assert envelope['server_label'] == envelope['hostname'] == os.uname().nodename
+    assert envelope['environment'] == 'Production'
+    assert not any(f['key'] in {'engagement.customer_contacts', 'report.custom_changes'} for f in bundle['facts'])
 
 
 def test_invalid_final_confirmation_reprompts_before_accepting_explicit_no(tmp_path):

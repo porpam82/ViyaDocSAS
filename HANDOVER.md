@@ -1,3 +1,43 @@
+# Environment selection and shorter dialogue — 5.2.41, 15 November 2026
+
+The environment is now a single-choice menu with [x], selected by left mouse
+click, number, or arrow keys plus Space/x. Enter or the Confirmar button accepts
+the selection; nothing is selected by default. Other accepts a custom name.
+The optional select_environment.sh UI uses xterm/SGR mouse events and stty/dd,
+without Python/dialog/whiptail. Unknown or small terminals, or missing stty, use
+the plain numbered menu; 0/Escape also returns to that menu. Existing explicit
+--environment values and custom typed names remain accepted.
+
+The mouse screen uses temporary terminal modes and consumes a full Confirmar
+click before returning to ordinary prompts. Timed character reads allow signal
+handling while idle. Exit/interruption restores mouse reporting, the original
+screen and terminal attributes. The selector is a thirteenth package file;
+keep all companion files together.
+
+As requested, the entire optional report-details dialogue was removed:
+participants, custom changes and group purposes are left for report preparation.
+Existing explicit CLI inputs still work. Document author remains a question.
+The old server-name field is now Referência da recolha, with the automatically
+detected name and an explanation that Enter keeps the suggested reference.
+It does not replace the observed hostname. Identificação do servidor and
+Onde guardar os resultados are separate sections.
+
+Archive: dist/SAS94_Collector_v5.2.41.tar.gz
+SHA-256: b664968b2b965d7d31069017777bb219eefe0ebdac8b8aabad19eda7b51cf2f8
+The 5.2.37 through 5.2.40 archives/checksums remain unchanged. All 13 new archive
+members match source. Exact archive-only Quickstart startup, synthetic mouse
+click/release events, numeric fallback without stty, full SAS/Metadata simulation
+and credential protection passed after extracting the new archive. Actual menu
+and shortened dialogue transcripts were inspected. All 87 distinct source
+regression tests passed (one old static-input test was updated for the removed
+question and rerun successfully). Physical SSH mouse support
+and customer SAS connectivity still depend on the target terminal/environment;
+no live customer SAS test was performed.
+Evidence: diagnostics/operations/sas94-environment-20261115/Validation.json.
+
+The JSONL schema and report importer are unchanged. Architecture/report risks
+in CHECKPOINT.md remain pending; the earlier verified backup is preserved.
+
 # Collector menu usability — 5.2.40, 15 November 2026
 
 The operator was still running 5.2.38 and requested a vertical, clearly titled

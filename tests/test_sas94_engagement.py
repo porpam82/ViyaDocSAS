@@ -127,9 +127,9 @@ def test_conflicting_tier_declarations_are_not_silently_selected(tmp_path):
     assert model.resolve('engagement.customer_contacts[].name')['status'] == 'conflict'
 
 
-def test_interactive_questions_store_answers_and_leave_blank_items_unresolved(tmp_path):
+def test_interactive_collection_leaves_report_participants_for_report_workstation(tmp_path):
     from tests.test_sas94_shell_entry import interactive, package
-    result = interactive(tmp_path, engagement_answers=('Customer A | DBA', 'SAS A | Consultant'))
+    result = interactive(tmp_path)
     # interactive helper verifies the dialogue/terminal and returns output.
     assert result[0] == 0
     assert 'Contractual SAS technical support confirmed?' not in result[1]
@@ -138,7 +138,8 @@ def test_interactive_questions_store_answers_and_leave_blank_items_unresolved(tm
     assert model.resolve('engagement.dates')['highlight']
     assert 'Actual engagement dates' not in result[1] and 'Confirmed planning/preparation' not in result[1]
     assert model.resolve('engagement.preparation_summary')['method'] == 'template_standard'
-    assert model.contacts('sas_contacts')[0]['engagement.sas_contacts[].name']['value'] == 'SAS A'
+    assert not any(f['key'] == 'engagement.sas_contacts' for f in data['facts'])
+    assert 'Preencher participantes' not in result[1]
 
 
 def test_xml_byte_bounds_handle_nested_and_empty_elements():

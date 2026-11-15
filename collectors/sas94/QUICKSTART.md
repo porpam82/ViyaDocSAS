@@ -1,22 +1,22 @@
-# SAS 9.4 technical collector — 5.2.40
+# SAS 9.4 technical collector — 5.2.41
 
-Copy **SAS94_Collector_v5.2.40.tar.gz** to the Linux SAS server. This one archive
+Copy **SAS94_Collector_v5.2.41.tar.gz** to the Linux SAS server. This one archive
 contains all required companion files. In the directory containing the archive,
 paste the following block; `&&` stops the sequence if extraction or directory
 selection fails:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.40.tar.gz &&
-cd SAS94_Collector_v5.2.40 &&
+tar -xzf SAS94_Collector_v5.2.41.tar.gz &&
+cd SAS94_Collector_v5.2.41 &&
 sh collect_sas94.sh --output-root /tmp/sas94-resultados
 ```
 
 The optional `.tar.gz.sha256` file is not required to start collection. If you
 copied it too and `sha256sum` is available, you can check the archive separately
-with `sha256sum -c SAS94_Collector_v5.2.40.tar.gz.sha256` in the archive's directory.
+with `sha256sum -c SAS94_Collector_v5.2.41.tar.gz.sha256` in the archive's directory.
 Do not run that optional command when the checksum file has not been copied.
 
-The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.40` and the
+The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.41` and the
 `Cliente:` prompt. Answer the dialogue in the same terminal. If it is already
 showing this prompt, collection setup has started; do not paste shell commands
 into that prompt. The selected output directory is suggested during the dialogue
@@ -36,21 +36,42 @@ the installation and, if applicable, execute SAS batch and read Metadata.
 
 O arranque mostra a versão em execução. Se ainda aparecer 5.2.38 no nome da
 pasta, copie e extraia o novo arquivo e execute o script dentro de
-`SAS94_Collector_v5.2.40`. Uma cópia antiga não se atualiza automaticamente.
+`SAS94_Collector_v5.2.41`. Uma cópia antiga não se atualiza automaticamente.
 
-O campo Ambiente apresenta Development/Test/Pre-Production/Production/Other;
-também aceita a designação usada pela sua organização, sem a alterar.
+Na escolha do ambiente, marque **uma** opção:
 
+```text
+1 [ ] Development
+2 [ ] Test
+3 [ ] Pre-Production
+4 [ ] Production
+5 [ ] Other
+```
+
+- Num terminal compatível, clique na linha ou prima 1–5: surge `[x]` nessa opção.
+- Prima Enter ou clique em **Confirmar** para aceitar. As setas movem o foco;
+  Espaço ou `x` marcam a opção. Nenhum ambiente fica selecionado à partida.
+- **Other** permite escrever a designação usada pela sua organização.
+- **0** ou Escape abre o menu simples: escreva o número e prima Enter.
+- Em terminais sem suporte, sem `stty` ou com menos de 72 colunas/18 linhas,
+  o menu simples aparece automaticamente. Também aceita nomes como `QA` ou `TEST`.
+
+O rato depende do suporte do terminal SSH a eventos de rato do tipo xterm/SGR.
+Não exige instalação de Python, dialog ou whiptail no servidor. O modo do
+terminal e do rato é reposto ao sair do menu, incluindo em caso de interrupção.
+`--environment 'Nome'` continua a aceitar valores explícitos sem abrir o menu.
+
+O collector já não pede participantes, alterações ou finalidades de grupos.
+Esses detalhes ficam para a preparação do relatório.
+
+Em **Identificação do servidor**, o nome detetado é mostrado automaticamente.
+**Referência da recolha** permite uma etiqueta opcional: Enter mantém o valor
+entre `[ ]`. Esta referência não altera nem substitui o hostname observado.
+A pasta de resultados é pedida a seguir, em **Onde guardar os resultados**.
 
 O diálogo está dividido em secções. Nas perguntas de sim/não, responda `s` ou `n`;
 Enter escolhe a letra em maiúscula (`[s/N]` = não; `[S/n]` = sim). Também são aceites
 `sim`, `não`, `nao`, `y`, `yes` e `no`. Texto inválido faz repetir a pergunta.
-
-Para registar uma equipa, responda primeiro `s` aos detalhes opcionais. Na pergunta
-**Participantes do cliente**, use `Nome da equipa | Função` ou `Nome da equipa |`
-se a função não estiver confirmada. Não escreva o nome na pergunta de sim/não.
-Os nomes introduzidos aparecem no resumo; uma resposta omitida fica como
-“não indicados”. As descrições destinadas ao relatório devem ser em inglês.
 
 Nos campos de caminhos e no servidor Metadata:
 
@@ -81,7 +102,7 @@ antes da confirmação final; a password continua oculta e não é pedida se omi
 ## Report information
 
 The dialogue asks for customer/project, official customer website, environment, **deployment of the complete
-environment**, server label, output directory, local roles and actual SAS paths.
+environment**, optional collection reference, output directory, local roles and actual SAS paths.
 The SAS executable is suggested from the selected SASHome. If available, supply
 Metadata connection details; its password is entered without terminal echo.
 Review discovered local components and confirm collection. Local roles guide
@@ -98,21 +119,11 @@ version 1.00 and the standard distribution rows SAS Project Team and
 SAS® 9.4 CustomerName - Environment - Post-Engagement Implementation Report v1.00.
 These defaults do not assert a completed human review or distribution.
 
-For **Engagement Summary**, the optional question is
-`Preencher participantes, alterações e grupos? [s/N]:`.
-Choose `s` (or `y`) to enter customer and SAS participant names/roles in English, using
-`Name | Role; Name | Role`. Leave unknown values blank; unresolved names or
-roles remain yellow. Do not use `;` or `|` within a name/role. Names and roles
-are not inferred from accounts or document authorship.
-
-The same optional block asks for this host's confirmed custom changes
-(`Type | Directory | Filename | Change | Reason; ...`), group purposes
-(`Group | Purpose; ...`). Leave anything unknown blank. These are owner declarations, never
-automatic observations. Do not enter credentials or include `;`/`|` inside a field.
-For unattended use, supply `--report-custom-changes`, `--report-group-purposes`
-as needed. The support-inclusion sentence is owner-approved standard template
-text and needs no confirmation prompt. Legacy `--support-entitlement` remains
-available to record an optional observation; it does not control that sentence.
+Participant names, custom changes and group purposes are no longer requested in
+the collector dialogue. Complete these at the report workstation. Existing
+--customer-contacts, --sas-contacts, --report-custom-changes and
+--report-group-purposes flags remain available for explicit automated input;
+these declarations are never inferred from accounts or current file settings.
 No questions are added after collection starts.
 
 For section 4.1.9, report defaults are Modification; Performance for setenv.sh;
