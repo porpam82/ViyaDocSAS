@@ -314,7 +314,7 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
         ('Autor do documento (', 'Fixture Report Author'),
     ]
     sequence += [('Diretoria de resultados [', str(output) if output_answer is None else output_answer),
-                 ('Tier deste servidor (', roles)]
+                 ('Tiers deste servidor (', roles)]
     sequence += [
         ('SASHome [', str(sas_home)),
         ('Configuração SAS (raiz ou nível Lev1/Lev2) [', str(config)),

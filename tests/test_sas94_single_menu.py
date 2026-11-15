@@ -1,8 +1,12 @@
 """Exercise the actual menu and package; SAS production access is not simulated here."""
 import pytest
+from zipfile import ZipFile
+from lxml import etree
 
+from app.documents.text_ranges import text_of
 from app.platforms.sas94.cover import CoverData, mapping_markdown
-from app.platforms.sas94.report import Resolver
+from app.platforms.sas94.report import Resolver, generate_report, NS
+from app.platforms.sas94.installation_distribution import DistributionData, distribution_bounds
 from app.platforms.sas94.branding import prepare_branding
 from app.platforms.sas94.evidence import validate_bundle
 from tests.test_sas94_shell_entry import interactive, run, package
@@ -15,7 +19,7 @@ def test_all_in_one_tier_collects_every_local_component_without_a_layout_questio
     assert result == 0, transcript
     assert '7 Single Machine (All in One)' in transcript
     assert 'Instalação (' not in transcript
-    assert transcript.count('Tier deste servidor (') == 1
+    assert transcript.count('Tiers deste servidor (') == 1
     _, _, bundle = package(destination)
     fact = next(f for f in bundle['facts'] if f['key'] == 'deployment.type')
     assert fact['value'] == 'Single Machine Deployment'
@@ -27,16 +31,16 @@ def test_all_in_one_tier_collects_every_local_component_without_a_layout_questio
     assert CoverData(Resolver(bundle, {})).resolve('deployment.topology', 11)['value'] == 'Single Machine Deployment'
 
 
-@pytest.mark.parametrize('selection,expected', [('8\n9', 'auto'), ('A\n9', 'auto'), ('10\n9', 'auto'), ('5', 'grid-execution'), ('1,2', 'metadata,compute')])
+@pytest.mark.parametrize('selection,expected', [('9\n2', 'compute'), ('auto\n2', 'compute'), ('A\n2', 'compute'), ('10\n2', 'compute'), ('5', 'grid-execution'), ('1, 2,1', 'metadata,compute')])
 def test_other_menu_options_keep_discovery_without_declaring_topology(tmp_path, selection, expected):
     result, transcript, destination, _ = interactive(tmp_path, roles=selection)
     assert result == 0, transcript
     assert '8 Outros' not in transcript
     if '\n' in selection:
         assert 'Seleção inválida.' in transcript
-    assert '9 Deteção automática' in transcript
+    assert '9 Deteção automática' not in transcript
     assert 'Instalação (' not in transcript
-    menu = transcript.split('--- Qual é o tier deste servidor? ---', 1)[1].split('Tier deste servidor (', 1)[0]
+    menu = transcript.split('--- Quais são os tiers deste servidor? ---', 1)[1].split('Tiers deste servidor (', 1)[0]
     assert '—' not in menu and 'Serve para orientar' not in menu
     assert 'A Todos os componentes' not in menu
     _, _, bundle = package(destination)
@@ -44,11 +48,48 @@ def test_other_menu_options_keep_discovery_without_declaring_topology(tmp_path, 
     policy = next(f['value'] for f in bundle['facts'] if f['key'] == 'collection.discovery.policy')
     assert set(expected.split(',')) <= set(policy['selected_roles'].split(','))
     assert any(f['key'] == 'configuration.MEMSIZE' for f in bundle['facts'])
+    declared = next(f for f in bundle['facts'] if f['key'] == 'collection.roles')
+    assert declared['value'] == expected
+    assert declared['method'] == 'manual' and declared['scope']['host']
+    assert DistributionData(Resolver(bundle, {})).role(bundle['hosts'][0]['hostname'])['value']
+
+
+@pytest.mark.parametrize('selection,expected', [
+    ('1,2', 'Metadata Server / Compute Server'),
+    ('1,2,3', 'Metadata Server / Compute Server / Middle Tier'),
+    ('4,5', 'Grid Control / Management / Grid Node'),
+])
+def test_multiple_selected_tiers_survive_discovery_import_and_word_generation(tmp_path, selection, expected):
+    def add_metadata(root):
+        metadata = root / 'SASMeta/MetadataServer'
+        metadata.mkdir(parents=True)
+        (metadata / 'omaconfig.xml').write_text('<OMA PORT="8561"/>\n')
+    code, transcript, output, _ = interactive(tmp_path, roles=selection, config_setup=add_metadata)
+    assert code == 0, transcript
+    _, _, bundle = package(output)
+    assert len(bundle['hosts']) == 1
+    assert not any(f['key'] == 'deployment.type' for f in bundle['facts'])
+    policy = next(f['value'] for f in bundle['facts'] if f['key'] == 'collection.discovery.policy')
+    assert 'custom' in policy['effective_roles'].split(','), 'Exercise the discovered internal-role regression'
+    declared = next(f for f in bundle['facts'] if f['key'] == 'collection.roles')
+    assert 'custom' not in declared['value'] and 'workspace' not in declared['value']
+    host = bundle['hosts'][0]['hostname']
+    assert DistributionData(Resolver(bundle, {})).role(host)['value'] == expected
+    document = tmp_path / 'synthetic-multiple-tiers.docx'
+    generate_report(bundle, document)
+    with ZipFile(document) as archive:
+        tree = etree.fromstring(archive.read('word/document.xml'))
+    _, _, headings = distribution_bounds(tree)
+    body = list(tree.find('w:body', NS))
+    assert len(headings) == 1
+    heading = text_of(body[headings[0]])
+    assert heading.startswith(expected + ' ('), heading
+    assert 'To be confirmed' not in heading and 'custom' not in heading
 
 
 @pytest.mark.parametrize('declared,expected', [('multi', 'Multi-Machine Deployment'), ('auto', None)])
 def test_identifying_compute_locally_does_not_decide_environment_layout(tmp_path, declared, expected):
-    result, transcript, destination, _ = interactive(tmp_path, roles='9', cli_args=('--deployment-type', declared))
+    result, transcript, destination, _ = interactive(tmp_path, roles='2', cli_args=('--deployment-type', declared))
     assert result == 0, transcript
     _, _, bundle = package(destination)
     facts = [f for f in bundle['facts'] if f['key'] == 'deployment.type']

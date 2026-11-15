@@ -1,10 +1,10 @@
-# Copy and start instructions — collector 5.2.44
+# Copy and start instructions — collector 5.2.45
 
-Copy the single `SAS94_Collector_v5.2.44.tar.gz` archive. From its directory:
+Copy the single `SAS94_Collector_v5.2.45.tar.gz` archive. From its directory:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.44.tar.gz &&
-cd SAS94_Collector_v5.2.44 &&
+tar -xzf SAS94_Collector_v5.2.45.tar.gz &&
+cd SAS94_Collector_v5.2.45 &&
 sh collect_sas94.sh
 ```
 
@@ -13,7 +13,7 @@ collector failure. The command sequence stops if extraction fails. At the
 `Cliente:` prompt, answer the collector dialogue rather than pasting more shell
 commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
 
-Version 5.2.44 keeps the environment menu inline in the existing terminal
+Version 5.2.45 keeps the environment menu inline in the existing terminal
 dialogue, without switching screens or clearing previous questions. The default
 output is `SAS94-RESULTADOS` inside the collector directory, even when launched
 from elsewhere. Enter accepts that folder; type another absolute path to change
@@ -21,15 +21,22 @@ it. An explicit `--output-root /path/to/results` overrides the default suggestio
 The website prompt explains its use for the report logo; the author prompt
 explains that it fills the report author field.
 
-After the output directory, version 5.2.44 asks only which tier is on this
-server. Options contain just their names: Metadata, Compute, Middle Tier,
-Grid Control/Management, Grid Node, Visual Analytics/VAAR, Single Machine
-(All in One) and Deteção automática. There is no separate installation-layout
-question or descriptive text beneath the tier names. Multiple tiers can be
-entered as 1,2. Option 7 declares Single Machine and includes all discovered
-local components. Other tier selections do not declare a complete-environment
-topology; explicit --deployment-type values remain available for automation.
-Legacy --roles CLI mappings are preserved.
+After the output directory, version 5.2.45 asks which tiers are on this server.
+Choose one or more numbers separated by commas: 1,2 selects Metadata and Compute
+on the same server. The options contain names only; option 9 has been removed
+and is rejected if entered. Option 7 remains Single Machine (All in One).
+Selecting several tiers does not declare that the complete environment is on
+this machine. There is no separate installation-layout question.
+
+The collector records the explicitly selected roles for the report separately
+from additional components found during discovery. Discovery remains active for
+all tier choices. Internal labels such as custom no longer contaminate the
+reported tier declaration. Generic Grid scope accompanying a selected Grid
+controller/node stays in the collection policy, not in the tier declaration.
+The existing JSONL importer/report generator reads these declarations without
+an adapter change. Old collected packages retain their previous values.
+Explicit --deployment-type values and legacy --roles CLI mappings remain
+available for automation.
 
 The server name is detected automatically and is displayed without a question.
 The previous optional collection-reference prompt has been removed. Explicit

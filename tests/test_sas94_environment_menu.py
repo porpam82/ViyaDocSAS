@@ -25,7 +25,7 @@ def click(row, *, top=5, column=7):
 
 def finish_steps(value):
     return [('Ambiente selecionado: [x] ' + value, b''),
-            ('Diretoria de resultados [', b'\n'), ('Tier deste servidor (', b'0\n')]
+            ('Diretoria de resultados [', b'\n'), ('Tiers deste servidor (', b'0\n')]
 
 
 def environment_dialogue(tmp_path, steps, *, term='xterm-256color', size=(24, 80), stty=True,

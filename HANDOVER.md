@@ -1,3 +1,47 @@
+# Multiple explicit tiers and report declaration — 5.2.45, 15 November 2026
+
+The tier menu now asks "Quais são os tiers deste servidor?" and shows choices
+1 through 7 plus 0 to exit. Option 9 is removed and rejected; typing auto in the
+interactive menu is rejected too. The prompt explicitly accepts several numbers
+separated by commas, e.g. 1,2 for Metadata and Compute on the same server.
+Spaces and duplicate selections are handled. Selecting several tiers does not
+declare Single Machine; the explicit option 7 retains that declaration.
+Discovery remains active internally. Legacy --roles CLI values remain accepted.
+
+A preceding read-only probe found that 5.2.44 exported discovered internal roles
+such as custom together with the operator's selection in collection.roles.
+The report correctly rejected that mixed list as a tier declaration, so even a
+manual Compute choice could leave the Installation Distribution heading unknown.
+Version 5.2.45 now exports only the pre-discovery operator selection in that
+manual fact, with a descriptive source locator. Generic Grid scope accompanying
+an explicit controller/node selection is excluded from the report declaration.
+The discovery policy still preserves selected/effective collection roles and
+the component inventories retain their findings. Existing JSONL import/report
+code needs no adapter change. Earlier collected packages retain their original
+values and are not silently repaired by this release.
+
+Archive: dist/SAS94_Collector_v5.2.45.tar.gz
+SHA-256: b5fe57c4f9471633398dd0e1bf4dad7ac7660b8f6a9f5732688b2d0962480c0c
+Previous 5.2.37 through 5.2.44 archives/checksums remain unchanged; all 13 new
+archive members match source. 48 source regression cases passed. Actual Word
+generation from collected fixture packages verifies 1,2; 1,2,3; and 4,5 as
+multiple declared tiers under a single host heading, with discovery still
+containing custom but the heading containing neither custom nor To be confirmed.
+Other checks cover invalid option 9, multiple choices, Grid roles, All in One,
+discovery, environment mouse/keyboard, output defaults/overrides, cancellation,
+invalid executable retry and simulated SAS/Metadata credential protection.
+Shell syntax and whitespace checks passed. Extracted-package validation passed
+for the exact Quickstart startup, option 9 rejection, collection/import, internal
+output directory and the generated Metadata Server / Compute Server Word heading.
+Terminal transcripts and the generated heading were inspected. No live customer
+SAS or physical SSH mouse session was tested; the synthetic Word is test evidence,
+not a customer report delivery or full architecture approval.
+Evidence: diagnostics/operations/sas94-multiple-tiers-20261115/Validation.json,
+startup-and-menu.txt, tier-3.txt, word-tier-heading.txt and synthetic-multiple-tiers.docx.
+
+The wider architecture/report risks in CHECKPOINT.md remain pending. The earlier
+verified project backup remains preserved.
+
 # One simple tier question — 5.2.44, 15 November 2026
 
 After the output directory, the collector asks only "Qual é o tier deste

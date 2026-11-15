@@ -1,25 +1,25 @@
-# SAS 9.4 technical collector — 5.2.44
+# SAS 9.4 technical collector — 5.2.45
 
-Copy **SAS94_Collector_v5.2.44.tar.gz** to the Linux SAS server. This one archive
+Copy **SAS94_Collector_v5.2.45.tar.gz** to the Linux SAS server. This one archive
 contains all required companion files. In the directory containing the archive,
 paste the following block; `&&` stops the sequence if extraction or directory
 selection fails:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.44.tar.gz &&
-cd SAS94_Collector_v5.2.44 &&
+tar -xzf SAS94_Collector_v5.2.45.tar.gz &&
+cd SAS94_Collector_v5.2.45 &&
 sh collect_sas94.sh
 ```
 
 The optional `.tar.gz.sha256` file is not required to start collection. If you
 copied it too and `sha256sum` is available, you can check the archive separately
-with `sha256sum -c SAS94_Collector_v5.2.44.tar.gz.sha256` in the archive's directory.
+with `sha256sum -c SAS94_Collector_v5.2.45.tar.gz.sha256` in the archive's directory.
 Do not run that optional command when the checksum file has not been copied.
 
-The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.44` and the
+The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.45` and the
 `Cliente:` prompt. Answer the dialogue in the same terminal. If it is already
 showing this prompt, collection setup has started; do not paste shell commands
-into that prompt. Results default to `SAS94_Collector_v5.2.44/SAS94-RESULTADOS`,
+into that prompt. Results default to `SAS94_Collector_v5.2.45/SAS94-RESULTADOS`,
 inside the extracted collector folder. Enter accepts this location; type another
 absolute path at the output prompt to change it. The collector creates the folder
 when needed. This default also applies when started from another directory or
@@ -29,7 +29,8 @@ default suggestion; omit that option to use the internal folder.
 Run the package on every SAS machine in a multi-machine environment. Keep the
 same customer/environment spelling across those machines and select the tier
 of the current server. Choose 7 / Single Machine (All in One) only when the
-complete environment is on this machine. Choose 9 if the local tier is unknown.
+complete environment is on this machine. Enter 1,2 when Metadata and Compute
+share the current server.
 Return each machine's intact result archive, keeping environments separate.
 
 No Python, jq or additional software installation is required. Keep the shell,
@@ -40,7 +41,7 @@ the installation and, if applicable, execute SAS batch and read Metadata.
 
 O arranque mostra a versão em execução. Se ainda aparecer 5.2.38 no nome da
 pasta, copie e extraia o novo arquivo e execute o script dentro de
-`SAS94_Collector_v5.2.44`. Uma cópia antiga não se atualiza automaticamente.
+`SAS94_Collector_v5.2.45`. Uma cópia antiga não se atualiza automaticamente.
 
 Na escolha do ambiente, a lista aparece no próprio diálogo, sem mudar de ecrã
 nem apagar as perguntas anteriores. Marque **uma** opção:
@@ -171,10 +172,10 @@ compatibility; the approved report rules no longer consume them.
 
 ## Tier deste servidor
 
-Depois da pasta de resultados, surge apenas esta pergunta:
+Depois da pasta de resultados, selecione um ou vários tiers:
 
 ```text
---- Qual é o tier deste servidor? ---
+--- Quais são os tiers deste servidor? ---
 
 1 Metadata
 2 Compute
@@ -183,17 +184,20 @@ Depois da pasta de resultados, surge apenas esta pergunta:
 5 Grid Node
 6 Visual Analytics/VAAR
 7 Single Machine (All in One)
-9 Deteção automática
 0 Sair
 
-Tier deste servidor (1-7 ou 9; vários: 1,2):
+Tiers deste servidor (1-7; ex.: 1,2):
 ```
 
-Pode indicar vários tiers, por exemplo `1,2`. **7** declara que o ambiente completo
-está nesta máquina e inclui todos os componentes locais encontrados. **9** procura
-as funções locais nos ficheiros, processos e serviços; não declara Single Machine.
-A revisão apresenta os componentes encontrados. Não existe uma pergunta separada
-sobre a instalação completa.
+Indique os números separados por vírgulas: **1,2** seleciona Metadata e Compute
+no mesmo servidor; **1,2,3** acrescenta Middle Tier. Selecionar vários tiers não
+afirma que o ambiente completo está nesta máquina. **7** declara Single Machine
+(All in One). A opção **9** foi removida do menu.
+
+A descoberta de componentes continua a funcionar internamente. Os tiers que
+escolheu são guardados separadamente dos componentes adicionais encontrados,
+para preencher o relatório sem misturar classificações internas. Os pacotes
+anteriores mantêm os seus valores originais.
 
 Na automação, `--deployment-type single|multi|auto` aceita uma declaração explícita.
 Os nomes e números antigos de `--roles` mantêm os seus significados CLI; prefira

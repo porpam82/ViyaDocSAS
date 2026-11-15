@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.44
+VERSION=5.2.45
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -155,8 +155,8 @@ parse_menu_roles() {
       1) pm=metadata;; 2) pm=compute;; 3) pm=middle-tier;;
       4) pm=grid-control;; 5) pm=grid-execution;; 6) pm=visual-analytics,vaar;;
       7) pm=all-in-one,all;;
-      9) pm=auto;; 0) exit 0;;
-      8|10|a|A|all|all-in-one|custom) return 1;; # Preserve other legacy mappings only in the CLI.
+      0) exit 0;;
+      8|9|10|a|A|auto|all|all-in-one|custom) return 1;; # Preserve other legacy mappings only in the CLI.
     esac
     pm_roles=${pm_roles:+$pm_roles,}$pm
   done
@@ -361,7 +361,7 @@ if [ "$NONINTERACTIVE" = no ]; then
   say 'A pasta será criada automaticamente se ainda não existir.'
   prompt "Diretoria de resultados [$OUTPUT_ROOT]: "; OUTPUT_ROOT=${ANSWER:-$OUTPUT_ROOT}
   if [ -z "$ROLES" ]; then
-    section 'Qual é o tier deste servidor?'
+    section 'Quais são os tiers deste servidor?'
     say ''
     say '1 Metadata'
     say '2 Compute'
@@ -370,12 +370,11 @@ if [ "$NONINTERACTIVE" = no ]; then
     say '5 Grid Node'
     say '6 Visual Analytics/VAAR'
     say '7 Single Machine (All in One)'
-    say '9 Deteção automática'
     say '0 Sair'
     while :; do
-      prompt 'Tier deste servidor (1-7 ou 9; vários: 1,2): '
+      prompt 'Tiers deste servidor (1-7; ex.: 1,2): '
       parse_menu_roles "$ANSWER" && break
-      say 'Seleção inválida. Escolha 1 a 7 ou 9; 0 para sair.'
+      say 'Seleção inválida. Escolha 1 a 7, separados por vírgulas; 0 para sair.'
     done
     apply_single_machine_selection
   fi
@@ -1150,6 +1149,16 @@ for operation in discovery_add_root discovery_path_in_roots discovery_signal dis
   command -v "$operation" >/dev/null 2>&1 || fail 'Biblioteca de descoberta incompleta; recolha não iniciada.'
 done
 SELECTED_ROLES=$ROLES
+# Preserve the operator's declaration separately from discovery additions.
+# The generic Grid selector accompanies a precise controller/node choice but
+# is not an additional tier name for the report.
+DECLARED_ROLES=
+for declared_role in $(printf '%s' "$SELECTED_ROLES" | tr ',' ' '); do
+  case $declared_role in
+    grid) case ,$SELECTED_ROLES, in *,grid-control,*|*,grid-execution,*) continue;; esac;;
+  esac
+  DECLARED_ROLES=${DECLARED_ROLES:+$DECLARED_ROLES,}$declared_role
+done
 discover_components || fail 'Descoberta interrompida; recolha não iniciada.'
 if [ "$OFFLINE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$META_HOST" ] && [ -n "$SECRET_FILE" ] && readable_executable "$SAS_EXE"; then
   say 'A consultar Metadata para a descoberta (somente leitura)...'
@@ -1159,7 +1168,7 @@ if [ "$OFFLINE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$META_HOST" ] && [ -n "$
 fi
 confirm_discovered_components || fail 'Não foi possível confirmar o âmbito; recolha não iniciada.'
 scalar_fact system collection.server_label "$SERVER_LABEL" operator_prompt server_label confirmed manual_user
-scalar_fact system collection.roles "$ROLES" operator_prompt roles confirmed manual_user
+scalar_fact system collection.roles "$DECLARED_ROLES" operator_prompt 'roles; operator selection before discovery' confirmed manual_user
 [ -z "$REPORT_CUSTOM_CHANGES" ] || scalar_fact system report.custom_changes "$REPORT_CUSTOM_CHANGES" operator_prompt 'custom_changes; scope=this_host; owner declaration' confirmed manual_user
 [ -z "$REPORT_GROUP_PURPOSES" ] || scalar_fact system report.group_purposes "$REPORT_GROUP_PURPOSES" operator_prompt 'group_purposes; scope=this_host; owner declaration' confirmed manual_user
 [ -z "$SUPPORT_ENTITLEMENT" ] || FACT_HOST= scalar_fact system support.entitlement_confirmed "$SUPPORT_ENTITLEMENT" operator_prompt 'support_entitlement; scope=environment; owner declaration, not contract validation' confirmed manual_user
