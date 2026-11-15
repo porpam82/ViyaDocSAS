@@ -1,10 +1,10 @@
-# Copy and start instructions — collector 5.2.39
+# Copy and start instructions — collector 5.2.40
 
-Copy the single `SAS94_Collector_v5.2.39.tar.gz` archive. From its directory:
+Copy the single `SAS94_Collector_v5.2.40.tar.gz` archive. From its directory:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.39.tar.gz &&
-cd SAS94_Collector_v5.2.39 &&
+tar -xzf SAS94_Collector_v5.2.40.tar.gz &&
+cd SAS94_Collector_v5.2.40 &&
 sh collect_sas94.sh --output-root /tmp/sas94-resultados
 ```
 
@@ -13,7 +13,13 @@ collector failure. The command sequence stops if extraction fails. At the
 `Cliente:` prompt, answer the collector dialogue rather than pasting more shell
 commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
 
-Version 5.2.39 groups the Portuguese dialogue into spaced sections and explains
+Version 5.2.40 shows the running collector version at startup, uses full environment
+names and presents one menu option per line under an explicit question. Option 9
+is recommended when local components are unknown; A is labelled as the same
+collection. The environment-wide one/many-machine question has its own heading.
+Website errors are spaced apart and include an example address.
+
+The dialogue retains the spaced Portuguese sections introduced in 5.2.39 and explains
 installation paths, Deployment Plan, Enter/defaults, explicit omission and missing
 Metadata queries. All yes/no questions retry invalid text instead of silently
 skipping report details or cancelling. Portuguese and English yes/no answers are

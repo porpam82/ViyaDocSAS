@@ -315,9 +315,9 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
     if engagement_answers:
         sequence += list(zip(('Participantes do cliente:', 'Participantes SAS:'), engagement_answers))
         sequence += [('Alterações nesta máquina:', ''), ('Grupos do sistema operativo e finalidade:', '')]
-    sequence += [('Nome do servidor [', 'Friendly display alias'), ('Diretoria de resultados [', str(output)), ('Funções (', roles)]
+    sequence += [('Nome do servidor [', 'Friendly display alias'), ('Diretoria de resultados [', str(output)), ('Opção (', roles)]
     if not {'7', 'all-in-one'} & set(roles.replace(',', ' ').split()):
-        sequence.append(('Deployment (1/2;', deployment_answer))
+        sequence.append(('Arquitetura (1/2;', deployment_answer))
     sequence += [
         ('SASHome [', str(sas_home)),
         ('Configuração SAS (raiz ou nível Lev1/Lev2) [', str(config)),

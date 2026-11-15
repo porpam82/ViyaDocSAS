@@ -15,7 +15,7 @@ def test_menu_seven_declares_single_without_a_second_topology_question(tmp_path)
     assert result == 0, transcript
     assert '7 Single Machine (All in One)' in transcript
     assert '5 Grid Node' in transcript
-    assert 'Deployment (1/2;' not in transcript
+    assert 'Arquitetura (1/2;' not in transcript
     _, _, bundle = package(destination)
     fact = next(f for f in bundle['facts'] if f['key'] == 'deployment.type')
     assert fact['value'] == 'Single Machine Deployment'
@@ -33,7 +33,7 @@ def test_other_menu_options_keep_discovery_without_declaring_topology(tmp_path, 
     assert '8 Outros' not in transcript
     if selection == '8\n9':
         assert 'Seleção inválida.' in transcript
-    assert '9 Deteção automática: descobre componentes' in transcript
+    assert '9 Deteção automática — procurar os componentes SAS nesta máquina' in transcript
     _, _, bundle = package(destination)
     assert not any(f['key'] == 'deployment.type' for f in bundle['facts'])
     policy = next(f['value'] for f in bundle['facts'] if f['key'] == 'collection.discovery.policy')

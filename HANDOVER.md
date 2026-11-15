@@ -1,3 +1,41 @@
+# Collector menu usability — 5.2.40, 15 November 2026
+
+The operator was still running 5.2.38 and requested a vertical, clearly titled
+menu with understandable guidance. Version 5.2.40 prints its own version in the
+startup banner and uses Development/Test/Pre-Production/Production/Other in the
+environment prompt, while preserving free-text environment values.
+
+After the output directory, the menu asks which SAS components to collect.
+Every option is on its own line with a short purpose. Option 9 is recommended
+when installed components are unknown; its explanation describes searching
+the supplied paths/processes/services and reviewing the findings. A explicitly
+states that it collects the same components as 9. The separate one/many-machine
+question has a plain-language heading. Option 7 retains the existing declaration
+that the complete environment is on this machine. Dense LASR/internal-scope
+explanations were removed from the menu. Website validation now has blank lines
+and an example address. Existing menu mappings, discovery, CLI and JSONL format
+are unchanged.
+
+Archive: dist/SAS94_Collector_v5.2.40.tar.gz
+SHA-256: 1db3c0505a291b6e093b0ce9a93f7c52d7b64931ebff8e6c3b9e561d838a6edd
+Copy this archive, extract it and run the script inside SAS94_Collector_v5.2.40;
+an already-extracted old collector does not update itself. The 5.2.37, 5.2.38
+and 5.2.39 archives/checksums were verified unchanged.
+
+Validation: 12 relevant menu/discovery/interactive tests passed. All 12 archive
+files match their sources. The exact Quickstart commands were executed from a
+directory containing only the archive; a terminal test retried an invalid
+website, checked the titled vertical menu/full environment names and exited
+with 0. Extracted-package tests passed for both simulated SAS queries with
+protected credentials, and automatic discovery with the separate architecture
+question and verified result package. The actual terminal transcript was
+inspected; menu lines fit within 80 columns. No live SAS connectivity was tested.
+Evidence: diagnostics/operations/sas94-menu-20261115/Validation.json and
+startup-and-menu.txt in that directory.
+
+The architecture/report risks in CHECKPOINT.md remain pending. The previous
+verified project backup remains intact.
+
 # Collector dialogue and input validation — 5.2.39, 15 November 2026
 
 The operator's 5.2.38 run entered `BCP Team` at the optional-details yes/no

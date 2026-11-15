@@ -1,30 +1,30 @@
-# SAS 9.4 technical collector — 5.2.39
+# SAS 9.4 technical collector — 5.2.40
 
-Copy **SAS94_Collector_v5.2.39.tar.gz** to the Linux SAS server. This one archive
+Copy **SAS94_Collector_v5.2.40.tar.gz** to the Linux SAS server. This one archive
 contains all required companion files. In the directory containing the archive,
 paste the following block; `&&` stops the sequence if extraction or directory
 selection fails:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.39.tar.gz &&
-cd SAS94_Collector_v5.2.39 &&
+tar -xzf SAS94_Collector_v5.2.40.tar.gz &&
+cd SAS94_Collector_v5.2.40 &&
 sh collect_sas94.sh --output-root /tmp/sas94-resultados
 ```
 
 The optional `.tar.gz.sha256` file is not required to start collection. If you
 copied it too and `sha256sum` is available, you can check the archive separately
-with `sha256sum -c SAS94_Collector_v5.2.39.tar.gz.sha256` in the archive's directory.
+with `sha256sum -c SAS94_Collector_v5.2.40.tar.gz.sha256` in the archive's directory.
 Do not run that optional command when the checksum file has not been copied.
 
-The collector starts with `SAS 9.4 — recolha técnica (Shell, sem Python)` and the
+The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.40` and the
 `Cliente:` prompt. Answer the dialogue in the same terminal. If it is already
 showing this prompt, collection setup has started; do not paste shell commands
 into that prompt. The selected output directory is suggested during the dialogue
 and is created by the collector when needed.
 
 Run the package on every SAS machine in a multi-machine environment. Keep the
-same customer/environment spelling across those machines, choose `A` for all
-discovered local components, and declare `Multi-Machine Deployment`. Choose
+same customer/environment spelling across those machines, choose `9` for automatic
+collection of discovered local components (`A` has the same scope), and declare `Multi-Machine Deployment`. Choose
 `7` / All in One only when the complete environment is on that machine. Return
 each machine's intact result archive, keeping different environments separate.
 
@@ -33,6 +33,14 @@ AWK, TSV and SAS companion files together. Use an account authorised to read
 the installation and, if applicable, execute SAS batch and read Metadata.
 
 ## Guia dos campos
+
+O arranque mostra a versão em execução. Se ainda aparecer 5.2.38 no nome da
+pasta, copie e extraia o novo arquivo e execute o script dentro de
+`SAS94_Collector_v5.2.40`. Uma cópia antiga não se atualiza automaticamente.
+
+O campo Ambiente apresenta Development/Test/Pre-Production/Production/Other;
+também aceita a designação usada pela sua organização, sem a alterar.
+
 
 O diálogo está dividido em secções. Nas perguntas de sim/não, responda `s` ou `n`;
 Enter escolhe a letra em maiúscula (`[s/N]` = não; `[S/n]` = sim). Também são aceites
@@ -136,21 +144,66 @@ participant lists require resolution at the report workstation. The legacy
 and `--engagement-scope` options still record supplied observations for backwards
 compatibility; the approved report rules no longer consume them.
 
-The role menu now includes:
+## Escolher os componentes a recolher
+
+Depois da diretoria de resultados, surge um menu com título e uma opção por linha:
 
 ```text
-1 Metadata | 2 Compute | 3 Middle Tier | 4 Grid Control/Management
-5 Grid Node | 6 Visual Analytics/VAAR | 7 Single Machine (All in One)
-9 Deteção automática | A Todos os componentes locais | 0 Sair
+--- Que componentes SAS pretende recolher nesta máquina? ---
+Se não souber quais estão instalados, escolha 9.
+
+1 Metadata — definições de servidores, bibliotecas e permissões
+2 Compute — execução de programas SAS
+3 Middle Tier — aplicações e serviços Web
+4 Grid Control/Management — gestão do Grid
+5 Grid Node — execução de trabalhos no Grid
+6 Visual Analytics/VAAR — análise e relatórios visuais
+7 Single Machine (All in One) — ambiente completo nesta máquina
+
+9 Deteção automática — procurar os componentes SAS nesta máquina
+A Todos os componentes locais — mesma recolha que a opção 9
+0 Sair
+
+A opção 9 procura nos caminhos que indicar a seguir e nos processos/serviços.
+Depois mostra os componentes encontrados para rever antes de confirmar.
+
+Use 7 apenas se TODO o ambiente SAS estiver nesta única máquina.
+Com 1 a 6, também poderá incluir outros componentes encontrados.
+
+Opção (ou várias, por exemplo 1,2):
 ```
 
-- **7 Single Machine (All in One):** declares that this machine contains the complete SAS environment. Selects Metadata, Compute, Workspace/Object Spawner, Stored Process, Middle Tier and Web collection, while retaining discovery of additional components. Records `Single Machine Deployment` as an operator declaration and skips the separate deployment question. Installed component presence is still determined by discovery, not assumed from the selection.
-- **9 Automatic detection:** starts without operator-selected roles; inspects the supplied installation roots, available process/service evidence and authorised Metadata results, then proposes collection of discovered local components.
-- **A All local components:** explicitly requests all discovered local components. Currently 9 and A have the same inclusive local collection scope; the recorded operator intent differs. Neither declares that the whole environment has only one machine.
+A opção **9** permite avançar sem saber que componentes estão instalados.
+Os caminhos SAS são pedidos a seguir; os componentes encontrados são apresentados
+antes da confirmação. A consulta Metadata também contribui quando a ligação é
+fornecida. A recolha continua sujeita aos acessos e limites do collector.
 
-The Other option has been removed; the remaining menu numbers are unchanged. All choices preserve discovery of additional components, including custom or unclassified components. LASR still has catalogue/discovery support and the named `--roles lasr` option; it no longer occupies menu position 7. Menu 5 uses the existing `grid-execution` collection internally.
+A opção **A** faz atualmente a mesma recolha que **9**; fica registada a opção
+escolhida. Ambas podem ser usadas numa instalação com uma ou várias máquinas.
+Execute o collector em cada máquina que pretenda documentar.
 
-For other menu choices, the optional deployment question remains: enter 1 for Single Machine Deployment, 2 for Multi-Machine Deployment, or leave blank for automatic evidence analysis at the report workstation. The legacy numeric `--roles` CLI mapping is preserved and differs from the interactive menu; use named roles in automation. `--roles all-in-one` declares Single Machine, and `--roles grid-node` is accepted. A contradictory `--deployment-type multi` with All in One is rejected.
+A opção **7** regista a sua confirmação de que todo o ambiente está nesta máquina.
+As restantes opções são seguidas de uma pergunta separada:
+
+```text
+--- O ambiente SAS está numa ou em várias máquinas? ---
+Considere todos os servidores que fazem parte deste ambiente.
+
+1 Uma máquina (Single Machine Deployment)
+2 Várias máquinas (Multi-Machine Deployment)
+
+Arquitetura (1/2; Enter se não souber):
+```
+
+Enter deixa a arquitetura por confirmar para análise das evidências na geração
+do relatório. As opções 1 a 6 permitem indicar componentes conhecidos; os restantes
+componentes encontrados podem ser incluídos na revisão.
+
+Os números do menu e as opções CLI existentes são preservados. Na automação,
+use nomes em `--roles`, pois os números CLI históricos diferem dos do menu.
+`--roles all-in-one` regista Single Machine; combiná-lo com `--deployment-type multi`
+continua a ser rejeitado. A descoberta de LASR continua disponível sem acrescentar
+texto técnico ao menu inicial.
 
 You select the output directory. To suggest it while keeping the dialogue:
 

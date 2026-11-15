@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.39
+VERSION=5.2.40
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -317,7 +317,7 @@ clean_text "$OBSERVED_HOST" || OBSERVED_HOST=unknown
 STARTED=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 SERVER_LABEL=${SERVER_LABEL:-$OBSERVED_HOST}
 if [ "$NONINTERACTIVE" = no ]; then
-  say 'SAS 9.4 — recolha técnica (Shell, sem Python)'
+  say "SAS 9.4 — recolha técnica | Collector v$VERSION"
   section 'Identificação do cliente e do relatório'
   [ -n "$CLIENT" ] || { prompt 'Cliente: '; CLIENT=$ANSWER; }
   if [ -z "$CUSTOMER_WEBSITE" ]; then
@@ -325,10 +325,11 @@ if [ "$NONINTERACTIVE" = no ]; then
       prompt 'Website oficial do cliente (HTTPS; Enter para omitir): '
       [ -n "$ANSWER" ] || break
       if website_url "$ANSWER"; then CUSTOMER_WEBSITE=$ANSWER; break; fi
-      say 'Use um website público HTTPS, sem credenciais, parâmetros ou fragmento.'
+      printf '\n%s\n' 'Endereço inválido. Exemplo: https://www.exemplo.pt/'
+      say 'Use HTTPS, sem utilizador/password, parâmetros (?) ou fragmento (#).'
     done
   fi
-  [ -n "$ENVIRONMENT" ] || { prompt 'Ambiente (DEV/TEST/QA/PROD/outro): '; ENVIRONMENT=$ANSWER; }
+  [ -n "$ENVIRONMENT" ] || { prompt 'Ambiente (Development/Test/Pre-Production/Production/Other): '; ENVIRONMENT=$ANSWER; }
   if [ -z "$DOCUMENT_AUTHOR" ]; then
     while :; do
       prompt 'Autor do documento (nome completo; Enter se ainda não confirmado): '
@@ -360,25 +361,37 @@ if [ "$NONINTERACTIVE" = no ]; then
   prompt "Nome do servidor [$SERVER_LABEL]: "; SERVER_LABEL=${ANSWER:-$SERVER_LABEL}
   prompt "Diretoria de resultados [${OUTPUT_ROOT:-$(pwd -P)}]: "; OUTPUT_ROOT=${ANSWER:-${OUTPUT_ROOT:-$(pwd -P)}}
   if [ -z "$ROLES" ]; then
-    section 'Componentes desta máquina'
-    say '1 Metadata | 2 Compute | 3 Middle Tier | 4 Grid Control/Management'
-    say '5 Grid Node | 6 Visual Analytics/VAAR | 7 Single Machine (All in One)'
-    say '9 Deteção automática | A Todos os componentes locais | 0 Sair'
+    section 'Que componentes SAS pretende recolher nesta máquina?'
+    say 'Se não souber quais estão instalados, escolha 9.'
     say ''
-    say '7: declara que o ambiente SAS completo está nesta máquina; inclui Metadata, Compute e Middle Tier.'
-    say '9 Deteção automática: descobre componentes nos caminhos, processos, serviços e Metadata acessível, sem indicar funções à partida.'
-    say 'A Todos os componentes locais: propõe recolher todos os componentes descobertos nesta máquina; não declara Single Machine.'
-    say 'Todas as opções mantêm a descoberta de componentes adicionais. LASR continua a ser detetado.'
-    while :; do prompt 'Funções (números separados por vírgulas): '; parse_menu_roles "$ANSWER" && break; say 'Seleção inválida.'; done
+    say '1 Metadata — definições de servidores, bibliotecas e permissões'
+    say '2 Compute — execução de programas SAS'
+    say '3 Middle Tier — aplicações e serviços Web'
+    say '4 Grid Control/Management — gestão do Grid'
+    say '5 Grid Node — execução de trabalhos no Grid'
+    say '6 Visual Analytics/VAAR — análise e relatórios visuais'
+    say '7 Single Machine (All in One) — ambiente completo nesta máquina'
+    say ''
+    say '9 Deteção automática — procurar os componentes SAS nesta máquina'
+    say 'A Todos os componentes locais — mesma recolha que a opção 9'
+    say '0 Sair'
+    say ''
+    say 'A opção 9 procura nos caminhos que indicar a seguir e nos processos/serviços.'
+    say 'Depois mostra os componentes encontrados para rever antes de confirmar.'
+    say ''
+    say 'Use 7 apenas se TODO o ambiente SAS estiver nesta única máquina.'
+    say 'Com 1 a 6, também poderá incluir outros componentes encontrados.'
+    while :; do prompt 'Opção (ou várias, por exemplo 1,2): '; parse_menu_roles "$ANSWER" && break; printf '\n%s\n' 'Seleção inválida. Escolha 1 a 7, 9, A ou 0 para sair.'; done
   fi
   apply_single_machine_selection
   if [ -z "$DEPLOYMENT_TYPE" ]; then
-    section 'Arquitetura do ambiente completo'
-    say 'Indique se o ambiente SAS completo está numa máquina ou distribuído por várias.'
-    say '1) Single Machine Deployment — uma máquina'
-    say '2) Multi-Machine Deployment — várias máquinas'
+    section 'O ambiente SAS está numa ou em várias máquinas?'
+    say 'Considere todos os servidores que fazem parte deste ambiente.'
+    say ''
+    say '1 Uma máquina (Single Machine Deployment)'
+    say '2 Várias máquinas (Multi-Machine Deployment)'
     while :; do
-      prompt 'Deployment (1/2; Enter para analisar as evidências): '
+      prompt 'Arquitetura (1/2; Enter se não souber): '
       [ -n "$ANSWER" ] || break
       deployment_type "$ANSWER" && break
       say 'Escolha 1 ou 2; deixe vazio se a arquitetura do ambiente completo ainda não estiver confirmada.'
