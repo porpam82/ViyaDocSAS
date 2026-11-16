@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.46
+VERSION=5.2.47
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -33,6 +33,7 @@ ENGAGEMENT_DATES= CUSTOMER_CONTACTS= SAS_CONTACTS= ENGAGEMENT_PREPARATION= ENGAG
 DEPOT= PLAN= LOG_ROOTS= ADDITIONAL_ROOTS= GRID_ROOT= META_HOST= META_PORT=8561 META_REPOSITORY=Foundation META_USER= ACCOUNT_TYPE=technical TLS_CA=
 META_PORT_SET=no META_REPOSITORY_SET=no
 OFFLINE=no NONINTERACTIVE=no YES=no SKIP_SAS=no
+SKIP_METADATA=no
 SAS_HOMES= CONFIG_ROOTS= SELECTED_ROLES= INCLUDE_ADDITIONAL=yes INCLUDE_SET=no
 META_COLLECTED=no CANCELLED=no OUTPUT_ROOT_CREATED=no
 MAX_FILES=5000 MAX_DEPTH=8 MAX_FILE_BYTES=8388608 MAX_TOTAL_BYTES=67108864 MAX_LOG_BYTES=2097152 MAX_LOG_TOTAL=16777216 LOG_DAYS=7 SAS_TIMEOUT=900 COMMAND_TIMEOUT=6 SCAN_SECONDS=60
@@ -115,6 +116,13 @@ path_prompt() {
     fi
     [ -n "$ANSWER" ] || ANSWER=$pp_default
     case $ANSWER in ''|-) P_RESULT=; return;; esac
+    if [ "$pp_kind" = plan ]; then
+      if readable_dir "$ANSWER"; then
+        if readable_file "${ANSWER%/}/plan.xml"; then P_RESULT=${ANSWER%/}/plan.xml; return; fi
+        say 'Não foi encontrado um plan.xml legível nessa pasta.' >&2
+        continue
+      elif readable_file "$ANSWER"; then P_RESULT=$ANSWER; return; fi
+    fi
     if { [ "$pp_kind" = dir ] && readable_dir "$ANSWER"; } || { [ "$pp_kind" = file ] && readable_file "$ANSWER"; } || { [ "$pp_kind" = executable ] && readable_executable "$ANSWER"; }; then P_RESULT=${ANSWER%/}; [ -n "$P_RESULT" ] || P_RESULT=/; return; fi
     if [ "$pp_kind" = executable ]; then executable_error "$ANSWER" >&2
     else say 'Caminho indisponível, sem permissão ou com links simbólicos. Indique o caminho absoluto real.' >&2; fi
@@ -303,6 +311,7 @@ Opções: --client --environment --server-label --roles --output-root
         --logs (repetível) --additional (repetível) --grid-config --tls-ca
         --metadata-server --metadata-port --metadata-repository --metadata-user
         --account-type --skip-sas --offline --non-interactive --yes
+        --skip-metadata (recolher ficheiros e SAS local sem consulta Metadata)
         --include-additional yes|no
 --sas-home e --config-root são repetíveis; --roles orienta, não limita a descoberta.
 Limites: --max-files --max-depth --max-file-bytes --max-total-bytes
@@ -314,6 +323,7 @@ while [ "$#" -gt 0 ]; do
   case $1 in
     --help|-h) usage; exit 0;; --version) say "$VERSION"; exit 0;;
     --offline) OFFLINE=yes; SKIP_SAS=yes; shift; continue;; --skip-sas) SKIP_SAS=yes; shift; continue;;
+    --skip-metadata) SKIP_METADATA=yes; shift; continue;;
     --non-interactive) NONINTERACTIVE=yes; shift; continue;; --yes) YES=yes; shift; continue;;
   esac
   [ "$#" -ge 2 ] || fail 'Falta o valor de uma opção.'
@@ -416,7 +426,6 @@ if [ "$NONINTERACTIVE" = no ]; then
     fi
   fi
   if [ "$SKIP_SAS" = no ] && [ -n "$SAS_EXE" ]; then
-    say "Executável SAS: $SAS_EXE"
     if [ "$SAS_CONFIG_SET" = no ]; then
       suggest_batch_config
       if [ -n "$SUGGESTION" ]; then
@@ -431,18 +440,10 @@ if [ "$NONINTERACTIVE" = no ]; then
         SAS_CONFIG=$P_RESULT
       fi
     fi
-    say "Configuração batch: ${SAS_CONFIG:-padrão do SAS}"
   fi
   section 'Caminhos opcionais'
   if [ -z "$DEPOT" ]; then suggest "${SAS_DEPOT:-}" /opt/sas/depot /app/sas/depot; path_prompt 'SAS Software Depot' "$SUGGESTION" dir; DEPOT=$P_RESULT; fi
-  if [ -z "$PLAN" ]; then suggest "${DEPOT:+$DEPOT/plan.xml}" "${CONFIG_ROOT:+$CONFIG_ROOT/Utilities/plan.xml}"; path_prompt 'Deployment Plan (plan.xml)' "$SUGGESTION" file; PLAN=$P_RESULT; fi
-  if [ -z "$LOG_ROOTS" ]; then path_prompt 'Diretoria adicional de logs' '' dir; LOG_ROOTS=$P_RESULT; fi
-  if [ -z "$ADDITIONAL_ROOTS" ]; then path_prompt 'Diretoria adicional de configurações/certificados' '' dir; ADDITIONAL_ROOTS=$P_RESULT; fi
-  while :; do
-    path_prompt 'Outra raiz SAS' '' dir
-    [ -n "$P_RESULT" ] || break
-    ADDITIONAL_ROOTS=${ADDITIONAL_ROOTS:+$ADDITIONAL_ROOTS$NL}$P_RESULT
-  done
+  if [ -z "$PLAN" ]; then suggest "${DEPOT:+$DEPOT/plan.xml}" "${CONFIG_ROOT:+$CONFIG_ROOT/Utilities/plan.xml}"; path_prompt 'Deployment Plan (pasta ou plan.xml)' "$SUGGESTION" plan; PLAN=$P_RESULT; fi
   if [ -z "$GRID_ROOT" ]; then suggest "${LSF_ENVDIR:-}" "${LSF_CONFDIR:-}"; path_prompt 'Configuração Grid/LSF' "$SUGGESTION" dir; GRID_ROOT=$P_RESULT; fi
 fi
 if [ "$NONINTERACTIVE" = yes ] && [ "$SKIP_SAS" = no ] && [ -z "$SAS_EXE" ] && [ -n "$SAS_HOME" ]; then
@@ -453,6 +454,10 @@ if [ "$NONINTERACTIVE" = yes ] && [ "$SKIP_SAS" = no ] && [ -z "$SAS_EXE" ] && [
 fi
 SAS_HOMES=${SAS_HOMES:-$SAS_HOME}
 CONFIG_ROOTS=${CONFIG_ROOTS:-$CONFIG_ROOT}
+if [ -n "$PLAN" ] && readable_dir "$PLAN"; then
+  PLAN=${PLAN%/}/plan.xml
+  readable_file "$PLAN" || fail 'Não foi encontrado um plan.xml legível na pasta indicada.'
+fi
 clean_text "$CLIENT" && clean_text "$ENVIRONMENT" && clean_text "$SERVER_LABEL" && [ -n "$ROLES" ] || fail 'Indique cliente, ambiente, servidor e funções válidos.'
 [ -n "$OUTPUT_ROOT" ] || fail 'Indique a diretoria de resultados.'
 OUTPUT_ROOT=${OUTPUT_ROOT%/}; [ -n "$OUTPUT_ROOT" ] || OUTPUT_ROOT=/
@@ -471,39 +476,86 @@ validate_extra_roots() {
   done
 }
 validate_extra_roots || fail 'Diretorias adicionais indisponíveis, demasiado amplas ou contendo a saída.'
+metadata_candidate_paths() {
+  printf '%s\n' "$SAS_CONFIG" "${SAS_CONFIG:+${SAS_CONFIG%/*}/sasv9_usermods.cfg}"
+  while IFS= read -r mc_root; do
+    [ -n "$mc_root" ] || continue
+    for mc_level in "$mc_root" "$mc_root"/Lev[0-9]*; do
+      if ! readable_dir "$mc_level"; then
+        [ ! -e "$mc_level" ] || printf '_status\tambiguous\n'
+        continue
+      fi
+      for mc_name in sasv9.cfg sasv9_usermods.cfg; do
+        printf '%s\n' "$mc_level/$mc_name" "$mc_level"/*/"$mc_name" \
+          "$mc_level"/*/MetadataServer/"$mc_name" "$mc_level"/*/WorkspaceServer/"$mc_name" \
+          "$mc_level"/*/BatchServer/"$mc_name"
+      done
+    done
+  done <<EOF
+$CONFIG_ROOTS
+EOF
+}
 metadata_suggestions() {
+  # Explicit connection overrides are not combined with another source's port.
+  [ -z "$META_HOST" ] || return 0
   ms_values=$(
-    for ms_cfg in "$SAS_CONFIG" "${SAS_CONFIG:+${SAS_CONFIG%/*}/sasv9_usermods.cfg}" "${CONFIG_ROOT:+$CONFIG_ROOT/sasv9.cfg}" "${CONFIG_ROOT:+$CONFIG_ROOT/sasv9_usermods.cfg}"; do
-      [ -n "$ms_cfg" ] && readable_file "$ms_cfg" || continue
-      ms_size=$(ls -ldn "$ms_cfg" 2>/dev/null | awk '{print $5}')
-      case $ms_size in ''|*[!0-9]*) continue;; esac
-      [ "$ms_size" -le 1048576 ] || continue
-      awk -v mode=suggestions -f "$JSON_AWK" -f "$FILES_AWK" "$ms_cfg" 2>/dev/null
-    done | awk -F '\t' 'NF==2 {id=$1 SUBSEP $2;if(!(id in seen)){seen[id]=1;count[$1]++;value[$1]=$2}} END {for(k in count) if(count[k]==1) print k "\t" value[k]}'
+    metadata_candidate_paths | {
+      ms_seen=$NL ms_count=0 ms_total=0
+      while IFS= read -r ms_cfg; do
+        [ -n "$ms_cfg" ] || continue
+        case $ms_cfg in "_status$TAB"*) printf '%s\n' "$ms_cfg"; continue;; esac
+        case $ms_seen in *"$NL$ms_cfg$NL"*) continue;; esac
+        ms_seen=$ms_seen$ms_cfg$NL
+        if ! readable_file "$ms_cfg"; then
+          [ ! -e "$ms_cfg" ] || printf '_status\tambiguous\n'
+          continue
+        fi
+        ms_count=$((ms_count+1))
+        ms_size=$(ls -ldn "$ms_cfg" 2>/dev/null | awk '{print $5}')
+        case $ms_size in ''|*[!0-9]*) printf '_status\tambiguous\n'; break;; esac
+        ms_total=$((ms_total+ms_size))
+        if [ "$ms_count" -gt 64 ] || [ "$ms_size" -gt 1048576 ] || [ "$ms_total" -gt 8388608 ]; then
+          printf '_status\tambiguous\n'; break
+        fi
+        awk -v mode=suggestions -v suggestion_status=yes -v source="$ms_cfg" -f "$JSON_AWK" -f "$FILES_AWK" "$ms_cfg" 2>/dev/null || printf '_status\tambiguous\n'
+      done
+    } | awk -F '\t' '
+      $1=="_status" {if($2!="ok") bad=1; next}
+      NF==2 && $1~/^(metaserver|metaport|metarepository)$/ {
+        id=$1 SUBSEP $2
+        if(!(id in seen)){seen[id]=1;count[$1]++;value[$1]=$2}
+      }
+      END {
+        for(k in count) if(count[k]>1) bad=1
+        if(bad) {print "_status\tambiguous"; exit}
+        for(k in count) if(count[k]==1) print k "\t" value[k]
+      }'
   )
   while IFS="$TAB" read -r ms_key ms_value; do
     case $ms_key in
-      metaserver) [ -n "$META_HOST" ] || META_HOST=$ms_value;;
+      metaserver) META_HOST=$ms_value;;
       metaport) [ "$META_PORT_SET" = yes ] || META_PORT=$ms_value;;
       metarepository) [ "$META_REPOSITORY_SET" = yes ] || META_REPOSITORY=$ms_value;;
+      _status) say 'Ligação Metadata ambígua nos ficheiros; indique a ligação a usar.';;
     esac
   done <<EOF
 $ms_values
 EOF
 }
+[ "$SKIP_METADATA" != yes ] || META_HOST=
 if [ "$NONINTERACTIVE" = yes ] && [ -n "$META_HOST" ]; then fail 'Credenciais Metadata exigem o diálogo interativo; não são aceites em ficheiros/argumentos.'; fi
 if [ "$NONINTERACTIVE" = no ] && [ -n "$SAS_EXE" ]; then
   if ! readable_executable "$SAS_EXE"; then executable_error "$SAS_EXE"; say 'A recolha local será conservada e as consultas SAS ficarão por executar.'; SAS_EXE=; fi
 fi
-if [ "$NONINTERACTIVE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$SAS_EXE" ]; then
+if [ "$NONINTERACTIVE" = no ] && [ "$SKIP_SAS" = no ] && [ "$SKIP_METADATA" = no ] && [ -n "$SAS_EXE" ]; then
   metadata_suggestions
-  section 'Consulta ao servidor Metadata (opcional)'
   if [ -n "$META_HOST" ]; then
-    prompt "Metadata Server [$META_HOST] (Enter aceita; - salta): "
+    section "Consulta Metadata: $META_HOST"
   else
+    section 'Consulta Metadata (opcional)'
     prompt 'Metadata Server (Enter para saltar): '
+    META_HOST=$ANSWER; [ "$META_HOST" != - ] || META_HOST=
   fi
-  META_HOST=${ANSWER:-$META_HOST}; [ "$META_HOST" != - ] || META_HOST=
   if [ -n "$META_HOST" ]; then
     case $META_HOST in *[!A-Za-z0-9_.:-]*) fail 'Hostname/IP Metadata inválido.';; esac
     prompt "Porta Metadata [$META_PORT]: "; META_PORT=${ANSWER:-$META_PORT}
@@ -511,17 +563,27 @@ if [ "$NONINTERACTIVE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$SAS_EXE" ]; then
     [ "$META_PORT" -gt 0 ] && [ "$META_PORT" -le 65535 ] || fail 'Porta fora do intervalo.'
     prompt "Repositório Metadata [$META_REPOSITORY]: "; META_REPOSITORY=${ANSWER:-$META_REPOSITORY}
     prompt "Tipo de conta (administrativa/técnica/outra) [$ACCOUNT_TYPE]: "; ACCOUNT_TYPE=${ANSWER:-$ACCOUNT_TYPE}
-    prompt "Utilizador Metadata [$META_USER]: "; META_USER=${ANSWER:-$META_USER}
-    clean_text "$META_REPOSITORY" && clean_text "$META_USER" && clean_text "$ACCOUNT_TYPE" || fail 'Ligação Metadata incompleta.'
-    if [ -z "$TLS_CA" ]; then path_prompt 'Ficheiro CA (TLS)' '' file; TLS_CA=$P_RESULT; fi
-    has stty && [ -t 0 ] || fail 'A password exige um terminal com stty; não foi lida.'
-    TTY_STATE=$(stty -g) || fail 'Não foi possível proteger a entrada.'
-    stty -echo || fail 'Não foi possível ocultar a password.'
-    printf 'Password Metadata (oculta): ' >&2
-    IFS= read -r S94_PASSWORD || fail 'Password não recebida.'
-    if stty "$TTY_STATE"; then TTY_STATE=; else fail 'Não foi possível restaurar o terminal.'; fi
-    printf '\n' >&2
-    clean_text "$S94_PASSWORD" || fail 'Password vazia, excessiva ou com caracteres de controlo.'
+    if [ -n "$META_USER" ]; then
+      prompt "Utilizador Metadata [$META_USER] (Enter aceita; - salta): "
+    else
+      prompt 'Utilizador Metadata (Enter para saltar): '
+    fi
+    META_USER=${ANSWER:-$META_USER}; [ "$META_USER" != - ] || META_USER=
+    if [ -n "$META_USER" ]; then
+      clean_text "$META_REPOSITORY" && clean_text "$META_USER" && clean_text "$ACCOUNT_TYPE" || fail 'Ligação Metadata incompleta.'
+      if [ -z "$TLS_CA" ]; then path_prompt 'Ficheiro CA (TLS)' '' file; TLS_CA=$P_RESULT; fi
+      has stty && [ -t 0 ] || fail 'A password exige um terminal com stty; não foi lida.'
+      TTY_STATE=$(stty -g) || fail 'Não foi possível proteger a entrada.'
+      stty -echo || fail 'Não foi possível ocultar a password.'
+      printf 'Password Metadata (oculta): ' >&2
+      IFS= read -r S94_PASSWORD || fail 'Password não recebida.'
+      if stty "$TTY_STATE"; then TTY_STATE=; else fail 'Não foi possível restaurar o terminal.'; fi
+      printf '\n' >&2
+      clean_text "$S94_PASSWORD" || fail 'Password vazia, excessiva ou com caracteres de controlo.'
+    else
+      META_HOST=
+      say 'Sem consulta Metadata.'
+    fi
   else
     say 'Sem consulta Metadata.'
   fi
@@ -537,7 +599,7 @@ tier_labels "$ROLES"
 say "Função indicada para este servidor: $TIER_LABELS"
 say "Saída: $OUTPUT_ROOT"
 say "SASHome: ${SAS_HOME:-não indicado} | Configuração: ${CONFIG_ROOT:-não indicada}"
-say "SAS batch: ${SAS_EXE:-indisponível} | Metadata: ${META_HOST:-não indicado} | Repositório: $META_REPOSITORY"
+say "Metadata: ${META_HOST:-não indicado} | Repositório: $META_REPOSITORY"
 say 'Recolha de leitura; sem autoexec da instalação, alterações de serviços ou dados das tabelas.'
 say 'A descobrir componentes locais antes da confirmação. Esta etapa pode demorar alguns minutos.'
 if [ -n "$META_HOST" ]; then say 'A consulta Metadata usa a ligação indicada durante esta descoberta.'

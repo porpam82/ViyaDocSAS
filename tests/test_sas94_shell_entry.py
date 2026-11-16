@@ -294,7 +294,9 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                 expect_early_failure=False, config_setup=None, roles='metadata,workspace,object-spawner',
                 sas_home_setup=None, executable_answer=None, metadata_answer=None, batch_config_answer=None,
                 environment_answer='TEST', terminal='dumb', output_answer=None, cli_args=(),
-                expect_batch_prompt=False, config_answer=None):
+                expect_batch_prompt=False, config_answer=None, metadata_prompt=False,
+                metadata_user_answer='fixture_tech', plan_answer='',
+                metadata_port_answer=None, metadata_repository_answer=None):
     tools = tools or tools_path(tmp_path, optional=('sha256sum', 'gzip', 'stty', 'setsid', 'basename'))
     config = fixture_config(tmp_path)
     if config_setup:
@@ -327,20 +329,23 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
         cli_args = (*cli_args, '--sas-config', batch_config_answer)
     if fake and expect_batch_prompt:
         sequence.append(('Configuração batch (sasv9.cfg)', batch_config_answer or ''))
-    sequence += [('SAS Software Depot ', ''), ('Deployment Plan (plan.xml)', ''),
-                 ('Diretoria adicional de logs ', ''), ('Diretoria adicional de configurações/certificados ', '')]
-    if fake:
-        sequence += [('Metadata Server ', metadata_answer if metadata_answer is not None
-                      else '' if metadata_defaults else 'metadata.fixture.example')]
-    if fake and metadata_answer != '-' and not (metadata_answer == '' and not metadata_defaults):
-        sequence += [('Porta Metadata [', '' if metadata_defaults else '8561'),
-                     ('Repositório Metadata [', '' if metadata_defaults else 'Foundation'), ('Tipo de conta (', 'technical'),
-                     ('Utilizador Metadata [', 'fixture_tech'), ('Ficheiro CA ', '-'),
-                     ('Password Metadata (oculta): ', PASSWORD)]
+    sequence += [('SAS Software Depot ', ''), ('Deployment Plan (pasta ou plan.xml)', plan_answer)]
+    if metadata_answer == '-':
+        cli_args = (*cli_args, '--skip-metadata')
+    if fake and '--skip-metadata' not in cli_args:
+        if metadata_prompt:
+            sequence.append(('Metadata Server (', metadata_answer if metadata_answer is not None else 'metadata.fixture.example'))
+        elif metadata_answer:
+            cli_args = (*cli_args, '--metadata-server', metadata_answer)
+        if not (metadata_prompt and metadata_answer == ''):
+            sequence += [('Porta Metadata [', metadata_port_answer if metadata_port_answer is not None else '' if metadata_defaults else '8561'),
+                         ('Repositório Metadata [', metadata_repository_answer if metadata_repository_answer is not None else '' if metadata_defaults else 'Foundation'), ('Tipo de conta (', 'technical'),
+                         ('Utilizador Metadata ', metadata_user_answer)]
+            if metadata_user_answer not in ('', '-'):
+                sequence += [('Ficheiro CA ', '-'), ('Password Metadata (oculta): ', PASSWORD)]
     sequence += [('Iniciar a recolha? [s/N]: ', answer)
                  for answer in (confirm if isinstance(confirm, (list, tuple)) else [confirm])]
     optional_dialogue = {
-        'Outra raiz SAS (': '',
         'Configuração Grid/LSF': '-',
         'Pretende incluir todos os componentes adicionais detetados? [S/n]: ': include_additional,
     }
@@ -583,7 +588,9 @@ def test_metadata_prompts_detect_selected_configuration_values_and_accept_enter(
     code, transcript, output, hidden = interactive(tmp_path, fake=executable, metadata_defaults=values)
     assert code == 0, transcript
     assert hidden is True
-    for prompt, value in zip(('Metadata Server', 'Porta Metadata', 'Repositório Metadata'), values):
+    assert 'Metadata Server (' not in transcript and 'Metadata Server [' not in transcript
+    assert 'Consulta Metadata: ' + values[0] in transcript
+    for prompt, value in zip(('Porta Metadata', 'Repositório Metadata'), values[1:]):
         assert '{} [{}]'.format(prompt, value) in transcript
     assert (trace / 'metadata-connection.txt').read_text().splitlines() == list(values)
     assert 'Metadata: {} | Repositório: {}'.format(values[0], values[2]) in transcript
@@ -624,10 +631,10 @@ def test_batch_automatic_default_and_explicit_cli_skip_keep_sas_running(tmp_path
     default_config = str(tmp_path / 'configuration/SASApp/WorkspaceServer/sasv9.cfg')
     if batch_answer == '':
         assert args[args.index('-config') + 1] == default_config
-        assert 'Metadata Server [metadata.fixture.example]' in transcript
+        assert 'Metadata Server [' not in transcript
     else:
         assert '-config' not in args
-    assert 'Sem consulta Metadata.' in transcript
+    assert 'Consulta Metadata:' not in transcript
     assert 'Password Metadata (oculta):' not in transcript
     assert not (trace / 'metadata-argv.txt').exists()
     _, _, bundle = package(output)
@@ -640,7 +647,7 @@ def test_enter_without_metadata_suggestion_skips_query_and_keeps_local_evidence(
     def without_metadata(config):
         (config / 'SASApp/WorkspaceServer/sasv9.cfg').write_text('-MEMSIZE 4G\n')
     code, transcript, output, hidden = interactive(
-        tmp_path, fake=executable, config_setup=without_metadata, metadata_answer='')
+        tmp_path, fake=executable, config_setup=without_metadata, metadata_answer='', metadata_prompt=True)
     assert code == 0, transcript
     assert 'Metadata Server (Enter para saltar)' in transcript
     assert 'Sem consulta Metadata.' in transcript

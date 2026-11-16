@@ -106,6 +106,21 @@ def test_suggestions_emit_only_unambiguous_validated_connection_tsv():
     assert result.stdout == ''
 
 
+@pytest.mark.parametrize('configuration,state', [
+    ('-metaserver one.example\n-metaport 18561\n', 'ok'),
+    ('-metaserver one.example\n-metaserver two.example\n', 'ambiguous'),
+    ('-metaserver one.example\n-metaport 99999\n', 'ambiguous'),
+    ('-metaserver one.example\n-metaserver user:password=PRIVATE_METADATA_SECRET\n', 'ambiguous'),
+    ('-metaserver "unfinished\n', 'ambiguous'),
+])
+def test_automatic_connection_probe_reports_ambiguity_without_secrets(configuration, state):
+    result = subprocess.run(
+        ['awk', '-f', str(HELPER), '-f', str(PARSER), '-v', 'mode=suggestions', '-v', 'suggestion_status=yes'],
+        input=configuration, text=True, capture_output=True, env=dict(os.environ, LC_ALL='C'), check=True)
+    assert '_status\t' + state in result.stdout.splitlines()
+    assert 'PRIVATE_METADATA_SECRET' not in result.stdout + result.stderr
+
+
 def test_public_certificate_references_use_private_sidecar_and_never_include_keys(tmp_path, monkeypatch):
     sidecar = tmp_path / 'references'
     monkeypatch.setenv('S94_CERT_REFERENCES', str(sidecar))

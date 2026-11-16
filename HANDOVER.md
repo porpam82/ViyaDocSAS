@@ -1,3 +1,58 @@
+# Quiet setup, plan directories and Metadata connection — 5.2.47, 16 November 2026
+
+Automatic SAS executable and batch configuration paths are no longer printed in
+the dialogue or summary. The values remain in the collected evidence. Manual
+fallback questions remain available when paths are missing or ambiguous.
+Deployment Plan accepts either a readable file or a directory containing
+plan.xml, including a trailing slash and spaces. It validates that exact child
+and stores the file path; no recursive or arbitrary XML-file selection is used.
+An absent/unreadable plan.xml produces a specific retry message. Explicit
+--plan directory input is normalized in the same way.
+
+The three questions for additional logs, configurations/certificates and another
+SAS root have been removed from normal dialogue. Discovery within the supplied
+roots remains; --logs, --additional and repeated --sas-home/--config-root values
+still support supplementary sources. Relevant configuration/log-location data
+feeds the report, while other observations may remain technical inventory.
+
+Metadata connection discovery reads selected batch/context configuration and
+sasv9.cfg/sasv9_usermods.cfg under supplied roots and Lev* directories, including
+SASMeta. It reads at most 64 files, 1 MiB per file and 8 MiB total. Validated,
+unambiguous host/port/repository hints are retained; the server question is
+skipped when its address is known. The connection alias is preserved and is not
+substituted for machine identity. A Metadata tier declaration alone does not
+invent a connection. Conflicts within/between files, invalid values, unavailable
+recognized inputs and scan limits require an explicit connection choice.
+The AWK suggestions mode gains an optional ambiguity marker; normal evidence
+export and the JSONL schema remain unchanged. Explicit host overrides are not
+combined with another source's port/repository defaults.
+
+Credentials are still entered by the operator with password echo disabled.
+Enter at an empty Metadata user prompt skips the query. --skip-metadata supports
+an explicit skip while retaining local/runtime collection. No password is read
+from configuration files. The query target is shown in the credentials heading.
+
+Archive: dist/SAS94_Collector_v5.2.47.tar.gz
+SHA-256: e5fd455cf44b438e1469cad3d0d2976be03e7559e64c20838c1498f919e13242
+Previous 5.2.37 through 5.2.46 archives/checksums remain unchanged. All 13 new
+archive members match source. 163 distinct source test cases passed: 143 main
+regressions plus 20 path/setup cases. Coverage includes file/directory plan
+input, missing plans, root/level Metadata discovery, coherent connection values,
+same-file and cross-file conflicts, linked files, scan limits, secret-safe
+suggestions, user/CLI skip, protected credentials, multiple tiers/Word headings,
+terminal input and cancellation. Shell syntax and whitespace checks passed.
+The extracted final package passed the exact Quickstart commands, quiet path
+dialogue, plan directory, automatic Metadata alias/port/repository with simulated
+SAS, conflict fallback, collection/import, Word tier heading and environment UI.
+The saved quiet-setup transcript was inspected. No live customer SAS or physical
+SSH mouse session was tested.
+Evidence: diagnostics/operations/sas94-quiet-setup-20261116/Validation.json,
+quiet-setup.txt, automatic-paths.txt and word-tier-heading.txt.
+
+The wider architecture/report risks in CHECKPOINT.md remain pending. The earlier
+verified project backup is preserved. This release does not reapprove a customer
+report or change the SAS query programs.
+
 # Short path dialogue and automatic SAS defaults — 5.2.46, 16 November 2026
 
 The path dialogue now asks for SASHome and SASConfig/SASCFG (or Lev1/Lev2)

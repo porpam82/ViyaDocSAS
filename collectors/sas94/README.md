@@ -1,10 +1,10 @@
-# Copy and start instructions — collector 5.2.46
+# Copy and start instructions — collector 5.2.47
 
-Copy the single `SAS94_Collector_v5.2.46.tar.gz` archive. From its directory:
+Copy the single `SAS94_Collector_v5.2.47.tar.gz` archive. From its directory:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.46.tar.gz &&
-cd SAS94_Collector_v5.2.46 &&
+tar -xzf SAS94_Collector_v5.2.47.tar.gz &&
+cd SAS94_Collector_v5.2.47 &&
 sh collect_sas94.sh
 ```
 
@@ -13,7 +13,7 @@ collector failure. The command sequence stops if extraction fails. At the
 `Cliente:` prompt, answer the collector dialogue rather than pasting more shell
 commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
 
-Version 5.2.46 keeps the environment menu inline in the existing terminal
+Version 5.2.47 keeps the environment menu inline in the existing terminal
 dialogue, without switching screens or clearing previous questions. The default
 output is `SAS94-RESULTADOS` inside the collector directory, even when launched
 from elsewhere. Enter accepts that folder; type another absolute path to change
@@ -21,21 +21,34 @@ it. An explicit `--output-root /path/to/results` overrides the default suggestio
 The website prompt explains its use for the report logo; the author prompt
 explains that it fills the report author field.
 
-Version 5.2.46 shortens the path dialogue. Supply SASHome and either the
-SASConfig/SASCFG root or a specific Lev1/Lev2 directory. A readable executable
-under the selected SASHome is used automatically and displayed once. The base
-sasv9.cfg beside that Foundation launcher is preferred; otherwise a single
-readable BatchServer/WorkspaceServer configuration under the selected root or
-its levels is used. Missing or ambiguous paths are requested briefly. The
-collector never silently selects another SAS installation from PATH.
+Version 5.2.47 keeps automatic SAS executable/batch selection silent in the
+normal dialogue. Missing or ambiguous paths can still require a choice. The
+Deployment Plan input accepts a directory containing plan.xml or the file path;
+no recursive search or arbitrary XML-file selection is performed. A directory
+without a readable plan.xml produces a specific retry message.
 
-Optional paths say Enter para saltar when empty. A suggested path explicitly
-says Enter aceita; - salta. Skipping continues without that supplied path.
-The Depot and Deployment Plan prompts have no explanatory paragraphs. Explicit
---sas-executable and --sas-config overrides remain available; --sas-config -
-uses SAS defaults, while --skip-sas disables SAS/Metadata execution.
+The additional logs, configurations/certificates and extra-root questions are
+removed from normal setup. Discovery within supplied SASHome/SASConfig paths
+continues; --logs, --additional and repeated --sas-home/--config-root options
+remain available for sources outside them. These sources can supply report
+configuration/log locations and technical inventory; not every observation is
+printed in the Word document.
 
-After the output directory, version 5.2.46 asks which tiers are on this server.
+Metadata connection hints are now read from bounded configuration files across
+the supplied roots and their Lev* directories, including SASMeta context files.
+A unique validated host is used without a Metadata Server question. Conflicting,
+invalid or limited input falls back to an explicit connection question; choosing
+a Metadata tier alone does not establish a connection alias or port. Credentials
+are still required. Enter at an empty Metadata user prompt skips that query;
+--skip-metadata skips it explicitly while retaining local/SAS-runtime collection.
+Explicit --metadata-server values remain available and are not combined with
+another source's connection defaults. Passwords are never obtained from files.
+
+Optional paths say Enter para saltar when empty; a suggested path says Enter
+aceita; - salta. --sas-executable and --sas-config retain explicit overrides;
+--sas-config - uses SAS defaults, while --skip-sas disables SAS/Metadata execution.
+
+After the output directory, version 5.2.47 asks which tiers are on this server.
 Choose one or more numbers separated by commas: 1,2 selects Metadata and Compute
 on the same server. The options contain names only; option 9 has been removed
 and is rejected if entered. Option 7 remains Single Machine (All in One).

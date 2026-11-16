@@ -36,11 +36,11 @@ def test_foundation_paths_are_automatic_and_config_root_or_level_controls_collec
     base_config = launcher.parent / 'sasv9.cfg'
     args = (trace / 'runtime-argv.txt').read_text().splitlines()
     assert args[args.index('-config') + 1] == str(base_config)
-    assert f'Executável SAS: {launcher}' in transcript
-    assert f'Configuração batch: {base_config}' in transcript
+    assert 'Executável SAS:' not in transcript
+    assert 'Configuração batch:' not in transcript
     assert 'Executável SAS (' not in transcript and 'Configuração batch (sasv9.cfg)' not in transcript
     assert 'SAS Software Depot (Enter para saltar):' in transcript
-    assert 'Deployment Plan (plan.xml) (Enter para saltar):' in transcript
+    assert 'Deployment Plan (pasta ou plan.xml) (Enter para saltar):' in transcript
     assert 'Omitir não apaga' not in transcript and 'Contém as configurações dos serviços' not in transcript
     _, _, bundle = package(output)
     assert bundle['package_verification']['verified']
@@ -67,7 +67,7 @@ def test_multiple_batch_candidates_require_a_choice_or_allow_sas_defaults(tmp_pa
     if answer == 'select':
         assert args[args.index('-config') + 1] == str(chosen)
     else:
-        assert '-config' not in args and 'Configuração batch: padrão do SAS' in transcript
+        assert '-config' not in args and 'Configuração batch:' not in transcript
     _, _, bundle = package(output)
     batch = [f for f in bundle['facts'] if f['key'] == 'sas.paths.batch_config']
     assert bool(batch) == (answer == 'select')

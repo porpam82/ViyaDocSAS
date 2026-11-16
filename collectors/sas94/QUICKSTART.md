@@ -1,25 +1,25 @@
-# SAS 9.4 technical collector — 5.2.46
+# SAS 9.4 technical collector — 5.2.47
 
-Copy **SAS94_Collector_v5.2.46.tar.gz** to the Linux SAS server. This one archive
+Copy **SAS94_Collector_v5.2.47.tar.gz** to the Linux SAS server. This one archive
 contains all required companion files. In the directory containing the archive,
 paste the following block; `&&` stops the sequence if extraction or directory
 selection fails:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.46.tar.gz &&
-cd SAS94_Collector_v5.2.46 &&
+tar -xzf SAS94_Collector_v5.2.47.tar.gz &&
+cd SAS94_Collector_v5.2.47 &&
 sh collect_sas94.sh
 ```
 
 The optional `.tar.gz.sha256` file is not required to start collection. If you
 copied it too and `sha256sum` is available, you can check the archive separately
-with `sha256sum -c SAS94_Collector_v5.2.46.tar.gz.sha256` in the archive's directory.
+with `sha256sum -c SAS94_Collector_v5.2.47.tar.gz.sha256` in the archive's directory.
 Do not run that optional command when the checksum file has not been copied.
 
-The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.46` and the
+The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.47` and the
 `Cliente:` prompt. Answer the dialogue in the same terminal. If it is already
 showing this prompt, collection setup has started; do not paste shell commands
-into that prompt. Results default to `SAS94_Collector_v5.2.46/SAS94-RESULTADOS`,
+into that prompt. Results default to `SAS94_Collector_v5.2.47/SAS94-RESULTADOS`,
 inside the extracted collector folder. Enter accepts this location; type another
 absolute path at the output prompt to change it. The collector creates the folder
 when needed. This default also applies when started from another directory or
@@ -41,7 +41,7 @@ the installation and, if applicable, execute SAS batch and read Metadata.
 
 O arranque mostra a versão em execução. Se ainda aparecer 5.2.38 no nome da
 pasta, copie e extraia o novo arquivo e execute o script dentro de
-`SAS94_Collector_v5.2.46`. Uma cópia antiga não se atualiza automaticamente.
+`SAS94_Collector_v5.2.47`. Uma cópia antiga não se atualiza automaticamente.
 
 Na escolha do ambiente, a lista aparece no próprio diálogo, sem mudar de ecrã
 nem apagar as perguntas anteriores. Marque **uma** opção:
@@ -97,7 +97,7 @@ por exemplo `/opt/sasinside/SASConfig`. Também pode indicar diretamente
 indicadas ou caminhos identificados nos processos podem acrescentar componentes.
 
 O executável SAS é procurado em `SASHome/SASFoundation/9.4/sas`. Quando encontrado,
-é usado e mostrado automaticamente. O `sasv9.cfg` dessa mesma instalação também
+é usado automaticamente, sem mostrar o caminho no diálogo. O `sasv9.cfg` dessa mesma instalação também
 é usado automaticamente. Se faltar, procura-se uma configuração BatchServer ou
 WorkspaceServer na raiz indicada ou nos seus níveis. Uma única candidata é usada;
 várias candidatas exigem escolha. Sem configuração indicada, pode usar o padrão
@@ -111,14 +111,12 @@ Exemplo do fluxo normal:
 SASHome (Enter para saltar): /opt/sasinside/SASHome
 
 SASConfig/SASCFG (ou Lev1/Lev2) (Enter para saltar): /opt/sasinside/SASConfig
-Executável SAS: /opt/sasinside/SASHome/SASFoundation/9.4/sas
-Configuração batch: /opt/sasinside/SASHome/SASFoundation/9.4/sasv9.cfg
 
 --- Caminhos opcionais ---
 
 SAS Software Depot (Enter para saltar):
 
-Deployment Plan (plan.xml) (Enter para saltar):
+Deployment Plan (pasta ou plan.xml) (Enter para saltar):
 ```
 
 | Campo | O que indicar |
@@ -128,11 +126,27 @@ Deployment Plan (plan.xml) (Enter para saltar):
 | Executável SAS | Automático quando encontrado; caso contrário, indicar o caminho ou saltar. Saltar mantém a recolha local, sem sessões SAS/Metadata. |
 | Configuração batch | Automática quando identificada; em caso de dúvida, indicar um `sasv9.cfg` completo ou usar o padrão do SAS. |
 | SAS Software Depot | Pasta dos ficheiros de instalação, se disponível. |
-| Deployment Plan | Ficheiro `plan.xml` da instalação, se disponível. |
-| Logs/configurações/certificados adicionais | Pastas relevantes fora das raízes já indicadas. |
-| Outra raiz SAS | Outra instalação/configuração; Enter termina a lista. |
+| Deployment Plan | Pasta que contém `plan.xml`, ou o caminho completo do ficheiro. |
 | Grid/LSF | Pasta de configuração Grid/LSF, se existir. |
-| Metadata Server | Hostname/IP de ligação. Saltar mantém a recolha local e a sessão SAS, sem consultar Metadata. |
+| Metadata Server | Obtido da configuração quando há um endereço único; só é pedido se não for identificado com segurança. |
+
+Em Deployment Plan, pode escrever `/opt/sasinside/Plan_SID`: o collector valida
+`/opt/sasinside/Plan_SID/plan.xml`. Também aceita esse caminho completo. Se faltar
+o ficheiro, pede outra pasta/caminho. Não procura outros XML por adivinhação.
+
+As perguntas sobre logs adicionais, configurações/certificados e outra raiz
+foram retiradas. A recolha nas raízes indicadas continua. Para fontes fora delas,
+use `--logs /pasta`, `--additional /pasta` ou repita `--sas-home`/`--config-root`.
+São fontes para configurações, localização de logs e inventário técnico; nem
+tudo é apresentado no documento.
+
+O endereço Metadata é procurado nos `sasv9.cfg`/`sasv9_usermods.cfg` das raízes e
+níveis indicados, incluindo os contextos SASMeta. Se os ficheiros identificarem
+um endereço único, não é pedido novamente. Valores contraditórios, inválidos
+ou uma leitura incompleta exigem indicação explícita. O tier Metadata por si
+só não determina o endereço de ligação. Enter no utilizador Metadata vazio
+continua sem essa consulta; `--skip-metadata` também a desativa. A conta/password
+continuam a ser fornecidas pelo operador, nunca lidas das configurações.
 
 Para substituir os valores automáticos, use `--sas-executable /caminho/sas` e
 `--sas-config /caminho/sasv9.cfg`. `--sas-config -` usa o padrão do SAS;
@@ -149,7 +163,8 @@ The dialogue asks for customer/project, official customer website, environment,
 author, output directory, server tier and actual SAS paths. The server name is
 detected automatically.
 The SAS executable is selected automatically from the supplied SASHome when available. If available, supply
-Metadata connection details; its password is entered without terminal echo.
+Metadata credentials; the server is detected from configuration when unambiguous,
+and its password is entered without terminal echo.
 Review discovered local components and confirm collection. Local tiers guide
 discovery. Only an explicit All in One choice declares the complete environment
 to be on this machine; other tiers do not decide the number of machines.

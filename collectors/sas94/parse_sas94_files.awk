@@ -49,6 +49,11 @@ END {
     f_state = f_error ? "not_available" : f_partial ? "partial" : f_records ? "completed" : "not_available"
     f_reason = f_error ? f_error : f_partial ? "unsupported_or_limited_items_recorded" : f_records ? "selected_fields_only" : "no_supported_fields"
     if (mode == "suggestions") {
+        if (suggestion_status == "yes") {
+            f_suggestion_bad = f_error || f_partial
+            for (f_suggestion_key in f_suggestion_conflicts) f_suggestion_bad = 1
+            print "_status\t" (f_suggestion_bad ? "ambiguous" : "ok")
+        }
         if (!f_error && !f_partial) {
             split("metaserver metaport metarepository", f_suggestion_keys, " ")
             for (f_i = 1; f_i <= 3; f_i++) {
@@ -170,6 +175,8 @@ function f_allowed(k,    l) {
 }
 
 function f_setting(k, v, locator, line,    obj,l) {
+    if (mode == "suggestions" && tolower(k) ~ /^(metaserver|metaport|metarepository)$/ && !safe(v))
+        f_suggestion_conflicts[tolower(k)] = 1
     if (!f_allowed(k) || !safe(v) || !safe(k) || (f_install_properties && !f_literal(v))) {
         f_omitted++
         if (f_install_properties) f_partial = 1
@@ -195,9 +202,13 @@ function f_setting(k, v, locator, line,    obj,l) {
         f_omitted++; f_partial = 1; return
     }
     if (mode == "suggestions") {
-        if (l !~ /^(metaserver|metaport|metarepository)$/ || v == "" || length(v) > 512 || v ~ /[[:cntrl:]]/) return
-        if (l == "metaserver" && v !~ /^[A-Za-z0-9_.:-]+$/) return
-        if (l == "metaport" && (v !~ /^[0-9]+$/ || v + 0 < 1 || v + 0 > 65535)) return
+        if (l !~ /^(metaserver|metaport|metarepository)$/) return
+        if (v == "" || length(v) > 512 || v ~ /[[:cntrl:]]/ ||
+            (l == "metaserver" && v !~ /^[A-Za-z0-9_.:-]+$/) ||
+            (l == "metaport" && (v !~ /^[0-9]+$/ || v + 0 < 1 || v + 0 > 65535))) {
+            f_suggestion_conflicts[l] = 1
+            return
+        }
         if ((l in f_suggestions) && f_suggestions[l] != v) f_suggestion_conflicts[l] = 1
         else f_suggestions[l] = v
         return

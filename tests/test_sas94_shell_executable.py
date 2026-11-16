@@ -67,7 +67,7 @@ def test_sashome_automatically_uses_linked_launcher_and_runs_both_queries(tmp_pa
     )
     assert code == 0, transcript
     assert hidden is True
-    assert 'Executável SAS: {}'.format(launcher) in transcript
+    assert 'Executável SAS:' not in transcript
     assert 'Executável SAS (' not in transcript
     assert 'Configuração batch (sasv9.cfg)' not in transcript
     assert 'Caminho indisponível, sem permissão ou com links simbólicos' not in transcript
@@ -194,7 +194,7 @@ def test_interactive_invalid_executable_messages_allow_retry_and_omission(tmp_pa
     # The server is detected; the local tier is the only scope question.
     answers = ['Fixture Shell', '', 'TEST', '', str(output), '2', '-', '-',
                'relative/sas', str(missing), str(dangling), str(directory), str(nonexecutable), '-',
-               '-', '-', '-', '-', '', '-', 's']
+               '-', '-', '-', 's']
     result = subprocess.run(
         ['/bin/sh', str(SCRIPT), '--command-timeout', '1', '--scan-seconds', '5'],
         input='\n'.join(answers) + '\n', text=True, capture_output=True,
