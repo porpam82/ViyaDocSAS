@@ -23,11 +23,11 @@ END {
     f_install_properties = mode == "properties" && tolower(source) ~ /(^|\/)install[.]properties$/
     if (!f_utf8(f_text)) f_error = "unsupported_text_encoding_or_control_bytes"
     if (!f_error) {
-        if (mode == "xml") {
+        if (mode == "xml" || mode == "registry_xml_history") {
             f_xml(1)
             if (!f_error) f_xml(0)
         } else if (mode == "sid") f_sid()
-        else if (mode == "registry_text") f_registry_text()
+        else if (mode == "registry_text" || mode == "registry_history") f_registry_text()
         else if (mode == "log") f_logs()
         else if (mode == "sas") f_sas()
         else if (mode == "pam") f_pam()
@@ -91,6 +91,11 @@ function f_count_newlines(s,    x) { x = s; return gsub(/\n/, "", x) }
 function f_q(s) { if (!safe(s)) { f_omitted++; return "null" }; return jquote(s) }
 function f_pair(k, v) { return jquote(k) ":" f_q(v) }
 function f_emit(key, value, class, locator, line, state,    saved) {
+    if ((mode == "registry_history" && key ~ /^sas[.]/) ||
+        (mode == "registry_xml_history" && key ~ /^sas[.](products|hotfixes|maintenance)$/)) {
+        sub(/^sas[.]/, "sas.registry_history.", key)
+        locator = "historical_or_all_versions; not current installation assertion; " locator
+    }
     if (f_records >= f_limit) { f_partial = 1; return }
     saved = host
     if (class == "planned_configuration" || class == "supplied_license" || class == "software_order") host = ""

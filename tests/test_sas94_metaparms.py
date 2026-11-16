@@ -86,7 +86,8 @@ def test_metaparms_runs_metadata_and_runtime_without_connection_questions(tmp_pa
         'metadata.fixture.example', '18561', 'Repository A']
     assert (trace / 'metadata-secret-sha.txt').read_text().split()[0] == hashlib.sha256(SECRET.encode()).hexdigest()
     assert (trace / 'runtime-argv.txt').exists()
-    assert '-sysin\n' in (trace / 'metadata-argv.txt').read_text()
+    args = (trace / 'metadata-argv.txt').read_text().splitlines()
+    assert len(args) == 3 and args[0].endswith('/driver.sas') and args[1] == '-log'
     directory, archives, bundle = package(output)
     assert archives and bundle['package_verification']['verified']
     assert any(f['key'] == 'inventory.shell_endpoints' for f in bundle['facts'])

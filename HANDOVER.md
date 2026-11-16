@@ -1,3 +1,86 @@
+# Original sources, automatic Registry and simple SAS invocation — 5.2.54, 16 November 2026
+
+The user requested full original configuration files, parsing on the application
+workstation, current ViewRegistry generation, analysis of the latest collection,
+and SAS invocation in the form `sas file.sas -log path`.
+
+Default `file_content=original` preserves bounded source bytes at
+`ficheiros/<absolute source path without initial slash>`. The new
+`evidence/original-files.jsonl` binds payload/hash/bytes/parser/host to file or
+command provenance. `original_content` records the inventory link. Even zero-field
+sources such as sasv9_local.cfg and sasenv_local remain available. Scripts, config
+credentials and unknown fields are preserved in these originals; this is an
+intentional change requested by the user, not an assertion that raw files are
+sanitized. Dedicated credential stores, metaparms.sas, private query drivers,
+keys/keystores, data tables, operational logs and general JAR inventory remain
+outside this export. Files/directories retain private 0600/0700 modes.
+
+The application verifies the entire envelope/index before interpreting originals
+with the existing trusted AWK parser in a bounded subprocess (stdin data, isolated
+environment, output/time budgets). No collected script is executed by the parser.
+Docker includes mawk and the two trusted parsers. Existing packages and explicit
+`--file-content extracts` retain their previous import path. Query-output
+validation and discovery still run on the collector; this migration concerns
+configuration/source-file parsing. New historical/generation rows normalize as
+inventories instead of conflicting scalar facts.
+
+ViewRegistry runs after confirmation once per distinct recognized SASHome/scope,
+from deploymntreg, using SASPrivateJavaRuntimeEnvironment/9.4/jre/bin/java and
+sas.tools.viewregistry.jar. The documented `-out` option creates private TXT/HTML
+outputs without overwriting installation reports. A default invocation supplies
+current registry versions; a separate `-all` invocation retains history. Raw
+outputs go to gerados/registry-NNNN-{current,all}/. Old TXT and registry product/
+hotfix/maintenance XML records are historical in live mode, including custom
+*registry.xml copies. Other XML path facts remain usable. Java timeout is 60s unless
+--command-timeout is explicit. Output limits and cleanup apply per invocation;
+missing/failing tools never label old files freshly generated. Vendor options were
+confirmed in SAS Usage Note 35968/KB0036131; actual Java execution was simulated.
+
+SAS now receives the positional driver plus -log, without env-i or automatic
+-config/-autoexec/-logconfigloc/-encoding/-work/-sasuser options. Explicit batch
+configuration and CA overrides still apply. The driver suppresses source/tracing
+before setting private Metadata credentials and includes the relevant query once.
+The previous hardcoded basic:INFO startup guard was removed with those flags.
+The usual installation startup configuration now applies; do not repeat old claims
+that installation autoexec cannot run. On failed/incomplete validation (including
+exit 0 without expected results), original startup stdout/stderr/batch.log are
+retained under gerados/sas-{metadata,runtime}/ when available. The driver itself
+is never exported. Raw diagnostics can contain installation/configuration values;
+the human summary lists their paths rather than printing their content.
+
+Latest received source archive (v5.2.52) remains unchanged:
+cases/sas94/sas94-sasserver.demo.sas.com-20261116T024106Z-323293-1.tar.gz
+SHA-256: 7327846fd1767ee5172d18ba243fa56fcfd9a410f686a7199e891ed2353e6b1f.
+It records sasdas/Development at 02:40:02Z. Both Metadata and Runtime failed with
+exit 17 and no query outputs. Only an unidentified diagnostic category was retained;
+no cause can be established. sasv9_local.cfg was read (826 bytes,
+SHA-256: 5e61abcca364f65f7fa817ba83e7fbd17b5786ff33a464b03166dc3b532a07b4)
+but produced zero recognized fields, so the old collector did not export it.
+This does not prove useful options were lost: its raw content is unavailable.
+The audit also records the SASHome discovery entry limit, systemd limits/failure,
+three identified PostgreSQL service components and separate XML/TXT inventories.
+Audit: diagnostics/operations/latest-collection-audit-20261116/ANALISE.md,
+findings.json and verification.json.812 manifest entries/813 checksums verified.
+
+Release: dist/SAS94_Collector_v5.2.54.tar.gz
+SHA-256: d83ef7d7c5b91d6a9bd5f82f1955861428e3168c7d8c04b8d36e9fcc9c8ecbaf
+All 16 members match sources. Earlier archives/checksums are unchanged. A pre-final,
+unshipped v54 build was retained under the release diagnostics/intermediate-build.
+Final extracted-package acceptance passed default originals, byte/hash identity,
+application parsing, generated current/historical Registry, menus, Enter confirmation,
+Metadata/Compute scopes, simple SAS arguments, code 17/no-output diagnostics and
+manifest import. Diagnostics: diagnostics/operations/sas94-originals-registry-20261116/
+verify_release.py and Validation.json. Focused suites passed: 178 compatibility/
+Registry/parser tests; 63 new importer tests; 21 original-export tests; 40 shell/SAS
+invocation tests after the clean-success fixture update; 36 Metadata/path tests.
+Shell syntax, Python compilation and Git whitespace checks passed. No live SAS or
+vendor Java validation was possible; Docker changes were reviewed but not built
+because Docker is unavailable. Code 17 remains unresolved until the new server run.
+
+The short README/QUICKSTART now describe the current contract. The prior detailed
+reference is preserved at docs/sas94/COLLECTOR_REFERENCE_BEFORE_5_2_54.md, explicitly
+historical. No Word, customer source or prior report was changed.
+
 # Clear confirmation and Enter defaults to Yes — 5.2.53, 16 November 2026
 
 The operator requested a simpler collection confirmation: the Foundation

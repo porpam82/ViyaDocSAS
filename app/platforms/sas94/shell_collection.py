@@ -11,12 +11,15 @@ import gzip
 import hashlib
 import json
 import os
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 import re
 import stat
 import tarfile
+import time
 
 from .parsers import safe_value
+from .original_files import PARSER_MODES, PACKAGE_PARSE_TIMEOUT, parse_original
 
 
 SCHEMA = 'sas94-shell-collection-v1'
@@ -27,6 +30,7 @@ MAX_RECORDS = 100000
 MAX_LINE_BYTES = 1024 * 1024
 MANIFEST = 'manifest/files.jsonl'
 CHECKSUMS = 'manifest/SHA256SUMS'
+ORIGINAL_INDEX = 'evidence/original-files.jsonl'
 DOMAINS = {'system', 'hardware', 'network', 'services', 'sas_installation',
            'sas_configuration', 'sas_session', 'metadata', 'grid', 'logs', 'security'}
 FACT_STATES = {'confirmed', 'inferred', 'not_found', 'not_applicable', 'error', 'conflict'}
@@ -41,7 +45,12 @@ ROW_KEYS = {'sas.endpoints': 'inventory.shell_endpoints',
             'sas.jvm.options': 'inventory.jvm_options',
             'sas.configuration.expressions': 'inventory.configuration_expressions',
             'sas.configuration.source_text': 'inventory.configuration_source_text',
-            'sas.configuration.unresolved': 'inventory.configuration_gaps'}
+            'sas.configuration.unresolved': 'inventory.configuration_gaps',
+            'sas.registry_generation': 'inventory.registry_generation',
+            'sas.registry_history.products': 'inventory.registry_history_products',
+            'sas.registry_history.hotfixes': 'inventory.registry_history_hotfixes',
+            'sas.registry_history.maintenance': 'inventory.registry_history_maintenance',
+            'sas.registry_history.paths.home': 'inventory.registry_history_paths_home'}
 
 
 def _hash(raw):
@@ -115,18 +124,26 @@ def _payload_name(name):
     _relative_name(name)
     if name in {'collection.json', MANIFEST, CHECKSUMS, 'evidence/files.jsonl',
                 'validation/events.jsonl', 'validation/report.json', 'README.txt',
-                'evidence/source-tree.jsonl'}:
+                'evidence/source-tree.jsonl', ORIGINAL_INDEX}:
         return True
     if _projection_name(name):
         return True
     parts = PurePosixPath(name).parts
     if len(parts) >= 2 and parts[0] == 'ficheiros':
         return len(name) <= 3100 and all(len(part.encode('utf-8')) <= 255 for part in parts)
+    if _generated_name(name):
+        return True
     if len(parts) == 3 and parts[0] == 'collection' and parts[1] in DOMAINS:
         return bool(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*\.jsonl', parts[2]))
     if len(parts) == 2 and parts[0] == 'reports':
         return bool(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*\.(?:txt|md|json)', parts[1]))
     return False
+
+
+def _generated_name(name):
+    return isinstance(name, str) and bool(re.fullmatch(
+        r'gerados/(?:registry-[0-9]{4,6}-(?:current|all)/DeploymentRegistry\.(?:txt|html)'
+        r'|sas-(?:metadata|runtime)/(?:stdout\.txt|stderr\.txt|batch\.log))', name))
 
 
 def _file_bytes(path, maximum):
@@ -388,7 +405,8 @@ def _fact(record, envelope, *, payload, line, source_hashes):
     fact['validation'] = {**validation, 'shell_payload': payload, 'shell_payload_line': line,
                           'reported_status': state,
                           'original_source_hash': 'reported' if src['sha256'] else 'not_available'}
-    if fact['key'] in ROW_KEYS and isinstance(fact['value'], (dict, list)):
+    if fact['key'] in ROW_KEYS and (isinstance(fact['value'], (dict, list))
+                                  or fact['key'].startswith('sas.registry_')):
         # These are multiple independent rows, not contradictory scalar values.
         # Original Metadata CSV rows still derive the report endpoint inventory.
         original_key = fact['key']
@@ -414,7 +432,7 @@ def _verify_projections(payloads, inventory, envelope, source_hashes, known_fact
         reference = entry.get('collected_content')
         content_status = entry.get('content_status')
         if content_status is not None and (not isinstance(content_status, str)
-                                          or content_status not in {'not_exported', 'sanitized_fields'}):
+                                          or content_status not in {'not_exported', 'sanitized_fields', 'original'}):
             raise ValueError('Invalid shell file content status')
         if reference is None:
             if content_status == 'sanitized_fields':
@@ -464,13 +482,13 @@ def _useful_projection_row(row):
             and value is not None and value != '' and value != {} and value != [])
 
 
-def _verify_source_tree(payloads, inventory):
+def _verify_source_tree(payloads, inventory, original_paths=frozenset()):
     """Bind readable paths to projections; complete copies must equal source bytes.
 
     Older packages have no tree. New partial extracts are deliberately named as
     text views, never as original SAS/XML/shell configuration files.
     """
-    tree_files = {name for name in payloads if name.startswith('ficheiros/')}
+    tree_files = {name for name in payloads if name.startswith('ficheiros/')} - original_paths
     index = payloads.get('evidence/source-tree.jsonl')
     if index is None:
         if tree_files:
@@ -537,6 +555,129 @@ def _verify_source_tree(payloads, inventory):
         raise ValueError('Source-tree index does not cover exactly its projections and payloads')
 
 
+def _verify_originals(payloads, inventory, envelope):
+    """Bind every original to an inventory row or an identified generated output.
+
+    Raw bytes intentionally do not pass the selected-fact sanitizer. All index
+    metadata, identities, membership, sizes and available hashes must pass before
+    any original is sent to the trusted workstation parser.
+    """
+    indexed = _records(payloads.get(ORIGINAL_INDEX, b''))
+    originals, file_sources, generated = {}, set(), set()
+    expected_host = None if envelope.get('mode') == 'offline_files_only' else envelope['hostname']
+    hashes = envelope['hash_status'] == 'completed'
+    inventory_by_path = {}
+    for _, entry in inventory:
+        inventory_by_path.setdefault(entry['path'], []).append(entry)
+    for _, row in indexed:
+        _safe_object(row, 'original file index')
+        name, mode, source = row.get('path'), row.get('parser'), row.get('source')
+        if (not isinstance(name, str) or not _payload_name(name) or name in originals
+                or name not in payloads or not isinstance(mode, str) or mode not in PARSER_MODES):
+            raise ValueError('Invalid, missing or duplicate original file payload')
+        if 'host' not in row or row['host'] != expected_host:
+            raise ValueError('Original file index host differs from collection host')
+        if not isinstance(source, dict) or ('file' in source) == ('command' in source):
+            raise ValueError('Original file requires exactly one source identity')
+        stamp = source.get('collected_utc')
+        if not isinstance(stamp, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z', stamp):
+            raise ValueError('Invalid original file collection timestamp')
+        try:
+            datetime.fromisoformat(stamp.replace('Z', '+00:00'))
+        except ValueError:
+            raise ValueError('Invalid original file collection timestamp') from None
+        size, digest = row.get('bytes'), _digest_value(row.get('sha256'))
+        if type(size) is not int or size != len(payloads[name]):
+            raise ValueError('Original file byte count differs from payload')
+        if ('sha256' not in row or 'sha256' not in source
+                or _digest_value(source['sha256']) != digest
+                or (hashes and (digest is None or digest != _hash(payloads[name])))
+                or (not hashes and digest is not None)):
+            raise ValueError('Original file source hash differs from payload or hash availability')
+        if 'file' in source:
+            original = source['file']
+            if (not isinstance(original, str) or not original.startswith('/')
+                    or original.startswith('//') or len(original.encode('utf-8')) > 3072):
+                raise ValueError('Invalid original file source path')
+            _relative_name(original[1:])
+            if name != 'ficheiros' + original or original in file_sources:
+                raise ValueError('Original payload path differs from its source')
+            file_sources.add(original)
+            entries = inventory_by_path.get(original, [])
+            if len(entries) != 1:
+                raise ValueError('Original file requires one matching inventory entry')
+            entry = entries[0]
+            reference = entry.get('original_content')
+            if (entry.get('content_status') != 'original' or entry.get('collected_content') is not None
+                    or entry.get('status') != 'completed' or entry.get('bytes') != size
+                    or ('host' in entry and entry['host'] != row['host'])
+                    or ('collected_utc' in entry and entry['collected_utc'] != stamp)
+                    or _digest_value(entry.get('sha256')) != digest
+                    or not isinstance(reference, dict) or reference.get('path') != name
+                    or reference.get('parser') != mode or reference.get('format') != 'original'
+                    or reference.get('original_copy') is not True or reference.get('status') != 'completed'):
+                raise ValueError('Original file inventory reference differs from index')
+            if (('bytes' in reference and (type(reference['bytes']) is not int or reference['bytes'] != size))
+                    or ('sha256' in reference and _digest_value(reference['sha256']) != digest)):
+                raise ValueError('Original file reference size or hash differs from index')
+        else:
+            command = source['command']
+            parts = command if isinstance(command, list) else [command]
+            if (not parts or any(not isinstance(part, str) or not part.strip()
+                                 or re.search(r'[\x00-\x1f\x7f]', part) for part in parts)
+                    or sum(len(part.encode('utf-8')) for part in parts) > 8192
+                    or not _generated_name(name)):
+                raise ValueError('Invalid generated original command or path')
+            expected_mode = ('none' if name.endswith('.html') or name.startswith('gerados/sas-')
+                             else 'registry_history' if '-all/' in name else 'registry_text')
+            if mode != expected_mode:
+                raise ValueError('Generated registry parser differs from output kind')
+            if mode != 'none' and len(parts) != 1:
+                raise ValueError('Parsed generated source requires one command description')
+            generated.add(name)
+        originals[name] = row
+    for _, entry in inventory:
+        if ((entry.get('content_status') == 'original' or entry.get('original_content') is not None)
+                and entry['path'] not in file_sources):
+            raise ValueError('Original inventory entry is missing its index reference')
+    if generated != {name for name in payloads if name.startswith('gerados/')}:
+        raise ValueError('Original file index does not cover generated payloads')
+    return originals
+
+
+def _original_facts(payloads, originals, envelope, source_hashes):
+    deadline = time.monotonic() + PACKAGE_PARSE_TIMEOUT
+    for name, entry in sorted(originals.items()):
+        raw = parse_original(payloads[name], entry, timeout=deadline - time.monotonic())
+        rows = _records(raw)
+        if entry['parser'] == 'none':
+            if rows:
+                raise ValueError('Unparsed original unexpectedly produced facts')
+            continue
+        results = [row for _, row in rows if row.get('key') == 'collection.file_parse']
+        if (len(results) != 1 or not isinstance(results[0].get('value'), dict)
+                or results[0]['value'].get('mode') != entry['parser']):
+            raise ValueError('Original file parser did not produce one matching result')
+        for number, row in rows:
+            source = row.get('source')
+            original = entry['source']
+            if not isinstance(source, dict):
+                raise ValueError('Original file parser produced an invalid source')
+            if 'file' in original:
+                matching = source.get('file') == original['file'] and 'command' not in source
+            else:
+                command = original['command']
+                matching = source.get('command') == (command if isinstance(command, list) else [command]) and 'file' not in source
+            if (not matching or _digest_value(source.get('sha256')) != _digest_value(original['sha256'])
+                    or source.get('collected_utc') != original['collected_utc']
+                    or row.get('host') not in (entry['host'], None)):
+                raise ValueError('Original file parser source differs from verified index')
+            fact = _fact(row, envelope, payload=name, line=source.get('line', 1),
+                         source_hashes=source_hashes)
+            fact['validation'].update(parser_location='analysis_machine', parser_output_line=number)
+            yield fact
+
+
 def read_shell_collection(path):
     """Return old collector-shaped facts plus honest shell package provenance."""
     path = Path(path).absolute()
@@ -579,8 +720,9 @@ def read_shell_collection(path):
                 facts.append(fact)
                 if len(facts) > MAX_RECORDS:
                     raise ValueError('Shell fact count limit')
+    originals = _verify_originals(payloads, inventory, envelope)
     _verify_projections(payloads, inventory, envelope, source_hashes, seen_facts)
-    _verify_source_tree(payloads, inventory)
+    _verify_source_tree(payloads, inventory, original_paths=originals.keys())
     for line, row in inventory:
         reported_state = row.get('status')
         if not isinstance(reported_state, str):
@@ -611,6 +753,19 @@ def read_shell_collection(path):
     if not isinstance(report, dict):
         raise ValueError('Shell validation report must be an object')
     _safe_object(report, 'validation report')
+    # Every envelope, fact, inventory, event and index has now been validated.
+    # Original files are interpreted only after that complete validation stage.
+    for fact in _original_facts(payloads, originals, envelope, source_hashes):
+        identity = _fact_identity(fact)
+        if identity in seen_facts:
+            seen_facts[identity]['validation'].setdefault('duplicate_payload_coordinates', []).append(
+                {'payload': fact['validation']['shell_payload'], 'line': fact['validation']['shell_payload_line']})
+            duplicate_count += 1
+            continue
+        seen_facts[identity] = fact
+        facts.append(fact)
+        if len(facts) > MAX_RECORDS:
+            raise ValueError('Shell fact count limit')
     if not verification['verified']:
         events.append({'kind': 'package_hash_verification', 'status': 'not_available',
                        'reason': 'Collector had no SHA-256 tool; membership and sizes checked, source authenticity not established.'})

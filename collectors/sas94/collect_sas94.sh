@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.53
+VERSION=5.2.54
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -36,11 +36,14 @@ ENGAGEMENT_DATES= CUSTOMER_CONTACTS= SAS_CONTACTS= ENGAGEMENT_PREPARATION= ENGAG
 DEPOT= PLAN= LOG_ROOTS= ADDITIONAL_ROOTS= GRID_ROOT= META_HOST= META_PORT=8561 META_REPOSITORY=Foundation META_USER= ACCOUNT_TYPE=technical TLS_CA=
 META_PORT_SET=no META_REPOSITORY_SET=no
 OFFLINE=no NONINTERACTIVE=no YES=no SKIP_SAS=no
+FILE_CONTENT=original
 SKIP_METADATA=no
 METADATA_TIER=no METAPARMS_FILE= METAPARMS_PUBLIC= METAPARMS_STATUS=not_found
 SAS_HOMES= CONFIG_ROOTS= SELECTED_ROLES= INCLUDE_ADDITIONAL=yes INCLUDE_SET=no
 META_COLLECTED=no CANCELLED=no OUTPUT_ROOT_CREATED=no
 MAX_FILES=5000 MAX_DEPTH=8 MAX_FILE_BYTES=8388608 MAX_TOTAL_BYTES=67108864 MAX_LOG_BYTES=2097152 MAX_LOG_TOTAL=16777216 LOG_DAYS=7 SAS_TIMEOUT=900 COMMAND_TIMEOUT=6 SCAN_SECONDS=60
+REGISTRY_TIMEOUT=60
+COMMAND_CWD= COMMAND_OUTPUT_DIR=
 STRUCTURED_BYTES=0 STRUCTURED_RECORDS=0
 S94_PRIVATE= OUT= CURRENT_PID= SECRET_FILE= TTY_STATE= GROUPED=no
 S94_MENU_ACTIVE=no
@@ -382,6 +385,7 @@ Opções: --client --environment --server-label --roles --output-root
         --account-type --skip-sas --offline --non-interactive --yes
         --skip-metadata (recolher ficheiros e SAS local sem consulta Metadata)
         --include-additional yes|no
+        --file-content original|extracts (default: original; parse na aplicação)
 --sas-home e --config-root são repetíveis; --roles orienta, não limita a descoberta.
 Limites: --max-files --max-depth --max-file-bytes --max-total-bytes
          --sas-timeout --command-timeout --scan-seconds
@@ -418,10 +422,11 @@ while [ "$#" -gt 0 ]; do
     --depot) DEPOT=$2;; --plan) PLAN=$2;; --logs) LOG_ROOTS=${LOG_ROOTS:+$LOG_ROOTS$NL}$2;; --additional) ADDITIONAL_ROOTS=${ADDITIONAL_ROOTS:+$ADDITIONAL_ROOTS$NL}$2;;
     --grid-config) GRID_ROOT=$2;; --tls-ca) TLS_CA=$2;; --metadata-server) META_HOST=$2;; --metadata-port) META_PORT=$2; META_PORT_SET=yes;; --metadata-repository) META_REPOSITORY=$2; META_REPOSITORY_SET=yes;;
     --include-additional) case $2 in yes|no) INCLUDE_ADDITIONAL=$2; INCLUDE_SET=yes;; *) fail "Usar --include-additional yes ou no.";; esac;;
+    --file-content) case $2 in original|extracts) FILE_CONTENT=$2;; *) fail 'Use --file-content original ou extracts.';; esac;;
     --metadata-user) META_USER=$2;; --account-type) ACCOUNT_TYPE=$2;;
     --max-files) MAX_FILES=$2;; --max-depth) MAX_DEPTH=$2;; --max-file-bytes) MAX_FILE_BYTES=$2;; --max-total-bytes) MAX_TOTAL_BYTES=$2;;
     --max-log-bytes) MAX_LOG_BYTES=$2;; --max-log-total) MAX_LOG_TOTAL=$2;; --log-days) LOG_DAYS=$2;;
-    --sas-timeout) SAS_TIMEOUT=$2;; --command-timeout) COMMAND_TIMEOUT=$2;; --scan-seconds) SCAN_SECONDS=$2;;
+    --sas-timeout) SAS_TIMEOUT=$2;; --command-timeout) COMMAND_TIMEOUT=$2; REGISTRY_TIMEOUT=$2;; --scan-seconds) SCAN_SECONDS=$2;;
     *) fail 'Opção desconhecida; consultar --help.';;
   esac
   shift 2
@@ -497,6 +502,7 @@ if [ "$NONINTERACTIVE" = no ]; then
         fi
         path_prompt 'Configuração batch (sasv9.cfg)' '' file batch
         SAS_CONFIG=$P_RESULT
+        [ -z "$P_RESULT" ] || SAS_CONFIG_SET=yes
       fi
     fi
   fi
@@ -743,6 +749,9 @@ mkdir -m 700 "$OUT/evidence" "$OUT/validation" "$OUT/manifest" "$OUT/reports"
 mkdir -m 700 "$OUT/evidence/configuration"
 printf 'Source file\tCollection status\tContent delivered\tPackage file\tDetail\n' > "$OUT/reports/collected-files.txt"
 : > "$OUT/evidence/files.jsonl"; : > "$OUT/validation/events.jsonl"; : > "$S94_PRIVATE/seen"; : > "$S94_PRIVATE/matched"
+: > "$OUT/evidence/original-files.jsonl"
+: > "$S94_PRIVATE/original-directories"
+ORIGINAL_COUNT=0 ORIGINAL_BYTES=0 ORIGINAL_DIR_COUNT=0 ORIGINAL_INDEX_BYTES=0
 FACT_HOST=$OBSERVED_HOST; [ "$OFFLINE" = no ] || FACT_HOST=
 HASH_TOOL=
 if has sha256sum; then HASH_TOOL=sha256sum; elif has shasum; then HASH_TOOL=shasum; elif has openssl; then HASH_TOOL=openssl; fi
@@ -782,17 +791,109 @@ inventory() {
     case $1 in /*) printf 'outcome\t%s\t%s\t%s\t%s\t%s\n' "$1" "$6" "$7" "$3" "$2" >> "$S94_DISCOVERY_OUTCOMES";; esac
   fi
   S94_FILE=$1 S94_BYTES=$2 S94_HASH=$3 S94_RULE=$4 S94_ROLES=$5 S94_FILE_STATUS=$6 S94_REASON=$7 S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
-  S94_CONTENT_PATH=${8:-} S94_FILES_REPORT=$OUT/reports/collected-files.txt \
+  S94_CONTENT_PATH=${8:-} S94_CONTENT_KIND=${9:-} S94_CONTENT_PARSER=${10:-} S94_FILES_REPORT=$OUT/reports/collected-files.txt \
   awk -f "$JSON_AWK" -f - >> "$OUT/evidence/files.jsonl" <<'AWK'
 BEGIN {
  n=ENVIRON["S94_BYTES"]; h=ENVIRON["S94_HASH"]; r=ENVIRON["S94_RULE"]; lifecycle=""
  if(r~/^lifecycle_(reference|historical_candidate|payload)$/) {sub(/^lifecycle_/,"",r);lifecycle=",\"lifecycle\":" jquote(r)}
  p=ENVIRON["S94_CONTENT_PATH"]; cs=p!=""?"sanitized_fields":"not_exported"
  content=p!=""?"{\"path\":" s94_string(p) ",\"format\":\"sanitized_projection\",\"original_copy\":false,\"status\":" jquote(ENVIRON["S94_FILE_STATUS"]) "}":"null"
- print "{\"path\":" s94_string(ENVIRON["S94_FILE"]) ",\"bytes\":" (n~/^[0-9]+$/?n:"null") ",\"sha256\":" (length(h)==64?jquote(h):"null") ",\"rule\":" s94_string(ENVIRON["S94_RULE"]) ",\"roles\":" s94_string(ENVIRON["S94_ROLES"]) ",\"status\":" jquote(ENVIRON["S94_FILE_STATUS"]) ",\"reason\":" s94_string(ENVIRON["S94_REASON"]) lifecycle ",\"content_status\":" jquote(cs) ",\"collected_content\":" content ",\"host\":" (host!=""?jquote(host):"null") ",\"collected_utc\":" jquote(collected_at) "}"
+ original="null"
+ if(p!="" && ENVIRON["S94_CONTENT_KIND"]=="original") {
+   cs="original"; content="null"
+   original="{\"path\":" s94_string(p) ",\"format\":\"original\",\"original_copy\":true,\"status\":\"completed\",\"parser\":" jquote(ENVIRON["S94_CONTENT_PARSER"]) "}"
+ }
+ print "{\"path\":" s94_string(ENVIRON["S94_FILE"]) ",\"bytes\":" (n~/^[0-9]+$/?n:"null") ",\"sha256\":" (length(h)==64?jquote(h):"null") ",\"rule\":" s94_string(ENVIRON["S94_RULE"]) ",\"roles\":" s94_string(ENVIRON["S94_ROLES"]) ",\"status\":" jquote(ENVIRON["S94_FILE_STATUS"]) ",\"reason\":" s94_string(ENVIRON["S94_REASON"]) lifecycle ",\"content_status\":" jquote(cs) ",\"collected_content\":" content ",\"original_content\":" original ",\"host\":" (host!=""?jquote(host):"null") ",\"collected_utc\":" jquote(collected_at) "}"
  print (safe(ENVIRON["S94_FILE"])?ENVIRON["S94_FILE"]:"[omitted]") "\t" ENVIRON["S94_FILE_STATUS"] "\t" cs "\t" p "\t" (safe(ENVIRON["S94_REASON"])?ENVIRON["S94_REASON"]:"[omitted]") >> ENVIRON["S94_FILES_REPORT"]
 }
 AWK
+}
+export_original_file() {
+  # Export only the already bounded snapshot. Never execute or interpret its
+  # content, and never reopen the installation source while copying it.
+  eo_snapshot=$1 eo_relative=$2 eo_parser=$3 eo_source=$4 eo_kind=$5
+  EXPORTED_ORIGINAL=
+  if ! readable_file "$eo_snapshot" || ! clean_text "$eo_relative" || ! clean_text "$eo_source"; then
+    event original_content partial invalid_original_source "$eo_source"; return 1
+  fi
+  case $eo_parser in cfg|properties|response|xml|registry_text|registry_history|registry_xml_history|sid|sas|pam|grid|httpd|postgresql|pg_hba|pg_ident|limits|nsswitch|shell_env|startup|service_control|java_wrapper|none) ;;
+    *) event original_content partial unsupported_original_parser "$eo_source"; return 1;;
+  esac
+  case $eo_kind in
+    file)
+      if ! absolute_path "$eo_source" || [ "$eo_relative" != "ficheiros$eo_source" ] || ! report_file_allowed "$eo_source" "$eo_parser"; then
+        event original_content partial excluded_or_unsafe_original_path "$eo_source"; return 1
+      fi;;
+    command)
+      case $eo_relative in
+        gerados/registry-[0-9][0-9][0-9][0-9]-current/DeploymentRegistry.txt|gerados/registry-[0-9][0-9][0-9][0-9]-all/DeploymentRegistry.txt)
+          case $eo_parser in registry_text|registry_history) ;; *) return 1;; esac;;
+        gerados/registry-[0-9][0-9][0-9][0-9]-current/DeploymentRegistry.html|gerados/registry-[0-9][0-9][0-9][0-9]-all/DeploymentRegistry.html|gerados/sas-metadata/stdout.txt|gerados/sas-metadata/stderr.txt|gerados/sas-metadata/batch.log|gerados/sas-runtime/stdout.txt|gerados/sas-runtime/stderr.txt|gerados/sas-runtime/batch.log)
+          [ "$eo_parser" = none ] || return 1;;
+        *) event original_content partial invalid_generated_path "$eo_source"; return 1;;
+      esac;;
+    *) event original_content partial invalid_original_source_kind "$eo_source"; return 1;;
+  esac
+  # Keep names literally (including spaces and Unicode), while rejecting path
+  # aliases, controls and separators incompatible with the package importer.
+  if ! S94_ORIGINAL_PATH=$eo_relative awk 'BEGIN {
+    p=ENVIRON["S94_ORIGINAL_PATH"]
+    if(length(p)>3100 || p~/^[\/]/ || p~/[[:cntrl:]\\]/ || p~/\/\//)exit 1
+    n=split(p,a,"/"); for(i=1;i<=n;i++)if(a[i]=="" || a[i]=="." || a[i]==".." || length(a[i])>255)exit 1
+  }'; then event original_content partial unsafe_original_output_path "$eo_source"; return 1; fi
+  eo_size=$(bytes "$eo_snapshot")
+  case $eo_size in ''|*[!0-9]*) event original_content partial original_size_unavailable "$eo_source"; return 1;; esac
+  if [ "${ORIGINAL_COUNT:-0}" -ge 4000 ] || [ "$eo_size" -gt "$MAX_FILE_BYTES" ] || [ "$eo_size" -gt 16777216 ] ||
+     [ $((${ORIGINAL_BYTES:-0}+eo_size)) -gt "$MAX_TOTAL_BYTES" ] || [ $((${ORIGINAL_BYTES:-0}+eo_size)) -gt 67108864 ]; then
+    event original_content partial original_count_or_byte_limit "$eo_source"; return 1
+  fi
+  if ! hash_file "$eo_snapshot"; then event original_content partial original_hash_failed "$eo_source"; return 1; fi
+  eo_hash=$HASH
+  # Validate and prepare the metadata record before writing a public payload.
+  if ! S94_ORIGINAL_PATH=$eo_relative S94_ORIGINAL_PARSER=$eo_parser S94_ORIGINAL_SOURCE=$eo_source S94_ORIGINAL_KIND=$eo_kind \
+    S94_ORIGINAL_BYTES=$eo_size S94_ORIGINAL_HASH=$eo_hash S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+      awk -f "$JSON_AWK" -f - > "$S94_PRIVATE/original-entry.jsonl" <<'AWK'
+BEGIN {
+  p=ENVIRON["S94_ORIGINAL_PATH"]; origin=ENVIRON["S94_ORIGINAL_SOURCE"]; h=ENVIRON["S94_ORIGINAL_HASH"]
+  if(!safe(p) || !safe(origin))exit 2
+  sha=length(h)==64?jquote(h):"null"
+  src=ENVIRON["S94_ORIGINAL_KIND"]=="command"?"\"command\":[" jquote(origin) "]":"\"file\":" jquote(origin)
+  print "{\"path\":" jquote(p) ",\"bytes\":" (ENVIRON["S94_ORIGINAL_BYTES"]+0) ",\"sha256\":" sha ",\"parser\":" jquote(ENVIRON["S94_ORIGINAL_PARSER"]) ",\"source\":{" src ",\"sha256\":" sha ",\"collected_utc\":" jquote(collected_at) "},\"host\":" (host!=""?jquote(host):"null") "}"
+}
+AWK
+  then event original_content partial invalid_original_metadata "$eo_source"; return 1; fi
+  eo_index_size=$(bytes "$S94_PRIVATE/original-entry.jsonl")
+  if [ $((${ORIGINAL_INDEX_BYTES:-0}+eo_index_size)) -gt 16777216 ]; then event original_content partial original_index_limit "$eo_source"; return 1; fi
+  eo_rest=$eo_relative eo_dir=$OUT
+  while :; do
+    case $eo_rest in */*) eo_part=${eo_rest%%/*}; eo_rest=${eo_rest#*/};; *) break;; esac
+    eo_dir=$eo_dir/$eo_part
+    if ! absolute_safe "$eo_dir"; then event original_content partial unsafe_original_output_directory "$eo_source"; return 1; fi
+    if ! grep -F -x "$eo_dir" "$S94_PRIVATE/original-directories" >/dev/null 2>&1; then
+      if [ "${ORIGINAL_DIR_COUNT:-0}" -ge 4000 ]; then event original_content partial original_directory_limit "$eo_source"; return 1; fi
+      if [ ! -d "$eo_dir" ] && ! mkdir -m 700 "$eo_dir"; then event original_content partial original_directory_failed "$eo_source"; return 1; fi
+      protect_dir "$eo_dir"
+      printf '%s\n' "$eo_dir" >> "$S94_PRIVATE/original-directories"
+      ORIGINAL_DIR_COUNT=$((${ORIGINAL_DIR_COUNT:-0}+1))
+    fi
+  done
+  eo_destination=$OUT/$eo_relative
+  if ! absolute_safe "$eo_destination" || [ -e "$eo_destination" ]; then event original_content partial original_destination_exists_or_unsafe "$eo_source"; return 1; fi
+  : > "$eo_destination"; protect_file "$eo_destination"
+  if ! cp "$eo_snapshot" "$eo_destination" || [ "$(bytes "$eo_destination")" -ne "$eo_size" ]; then
+    rm -f "$eo_destination"; event original_content partial original_copy_failed "$eo_source"; return 1
+  fi
+  if [ -n "$eo_hash" ]; then
+    if ! hash_file "$eo_destination" || [ "$HASH" != "$eo_hash" ]; then
+      rm -f "$eo_destination"; event original_content partial original_copy_hash_mismatch "$eo_source"; return 1
+    fi
+  elif has cmp && ! cmp -s "$eo_snapshot" "$eo_destination"; then
+    rm -f "$eo_destination"; event original_content partial original_copy_mismatch "$eo_source"; return 1
+  fi
+  cat "$S94_PRIVATE/original-entry.jsonl" >> "$OUT/evidence/original-files.jsonl" || fail 'Não foi possível registar os ficheiros originais; pacote não criado.'
+  ORIGINAL_COUNT=$((${ORIGINAL_COUNT:-0}+1)); ORIGINAL_BYTES=$((${ORIGINAL_BYTES:-0}+eo_size))
+  ORIGINAL_INDEX_BYTES=$((${ORIGINAL_INDEX_BYTES:-0}+eo_index_size))
+  EXPORTED_ORIGINAL=$eo_relative
 }
 export_file_content() {
   EXPORTED_CONTENT=
@@ -863,6 +964,12 @@ run_bounded() {
     rb_ticks=$((rb_ticks+1))
     rb_size=$(bytes "$CMD_OUT"); rb_errsize=$(bytes "$S94_PRIVATE/command.err")
     if [ "${rb_size:-0}" -gt "$MAX_FILE_BYTES" ] || [ "${rb_errsize:-0}" -gt "$MAX_FILE_BYTES" ]; then CMD_STATE=partial; break; fi
+    if [ -n "${COMMAND_OUTPUT_DIR:-}" ]; then
+      for rb_generated in "$COMMAND_OUTPUT_DIR/DeploymentRegistry.txt" "$COMMAND_OUTPUT_DIR/DeploymentRegistry.html"; do
+        if [ -f "$rb_generated" ] && file_size "$rb_generated" && [ "$FSIZE" -gt "$MAX_FILE_BYTES" ]; then CMD_STATE=partial; break; fi
+      done
+      [ "$CMD_STATE" != partial ] || break
+    fi
     if [ "$rb_ticks" -gt "$rb_limit" ]; then CMD_STATE=partial; break; fi
     if [ $((rb_ticks % (TICKS*2))) -eq 0 ] && has du; then
       rb_workspace=$(du -sk "$S94_PRIVATE" 2>/dev/null | awk 'NR==1 && $1~/^[0-9]+$/ {print $1}')
@@ -992,8 +1099,139 @@ file_size() {
   FSIZE=$(LC_ALL=C ls -ldn "$1" 2>/dev/null | awk 'NR==1 && $5~/^[0-9]+$/ {print $5}')
   case $FSIZE in ''|*[!0-9]*) return 1;; esac
 }
+registry_quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+registry_result() {
+  event "viewregistry_$rg_scope" "$rg_state" "$rg_detail" "$rg_home"
+  S94_SOURCE=$rg_command S94_SOURCE_KIND=command S94_SOURCE_SHA=$rg_output_hash S94_HOST=$FACT_HOST S94_COLLECTED_AT=$rg_time \
+  S94_RG_HOME=$rg_home S94_RG_SCOPE=$rg_scope S94_RG_STATE=$rg_state S94_RG_DETAIL=$rg_detail \
+  S94_RG_JAVA=$rg_java S94_RG_JAR=$rg_jar S94_RG_JAR_HASH=$rg_jar_hash S94_RG_XML=$rg_xml S94_RG_XML_HASH=$rg_xml_hash \
+  S94_RG_OUTPUT_HASH=$rg_output_hash S94_RG_OUTPUT_BYTES=$rg_output_bytes S94_RG_RC=$rg_rc \
+    awk -f "$JSON_AWK" -f - > "$S94_PRIVATE/registry-result.jsonl" <<'AWK'
+function field(key,env) {return jquote(key) ":" s94_string(ENVIRON[env])}
+BEGIN {
+  obj="{" field("sas_home","S94_RG_HOME") "," field("scope","S94_RG_SCOPE") "," field("status","S94_RG_STATE") "," field("detail","S94_RG_DETAIL") "," field("java","S94_RG_JAVA") "," field("jar","S94_RG_JAR") "," field("jar_sha256","S94_RG_JAR_HASH") "," field("registry","S94_RG_XML") "," field("registry_sha256","S94_RG_XML_HASH") "," field("output_sha256","S94_RG_OUTPUT_HASH") ",\"generated_at\":" jquote(collected_at)
+  n=ENVIRON["S94_RG_OUTPUT_BYTES"]; obj=obj ",\"output_bytes\":" (n~/^[0-9]+$/?n:"null")
+  n=ENVIRON["S94_RG_RC"]; obj=obj ",\"exit_code\":" (n~/^[0-9]+$/?n:"null") "}"
+  emit("sas.registry_generation",obj,ENVIRON["S94_RG_STATE"]=="completed"?"confirmed":"inferred","collection_execution","ViewRegistry generation; version inventory is not proof of running software",0)
+}
+AWK
+  append_facts "$OUT/collection/sas_installation/facts.jsonl" "$S94_PRIVATE/registry-result.jsonl"
+  # The copied raw files or parsed fields are now in the package. Do not let
+  # vendor HTML accumulate in private storage across scopes/installation roots.
+  rm -rf "$rg_out"
+}
+registry_generate() {
+  rg_scope=$1
+  rg_state=not_available rg_detail=registry_inputs_unavailable rg_rc= rg_output_hash= rg_output_bytes= rg_jar_hash= rg_xml_hash=
+  rg_time=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+  rg_out=$S94_PRIVATE/viewregistry-$rg_index-$rg_scope
+  rg_command="cd $(registry_quote "$rg_dir") && $(registry_quote "$rg_java") -jar $(registry_quote "$rg_jar")"
+  [ "$rg_scope" != all ] || rg_command="$rg_command -all"
+  rg_command="$rg_command -out $(registry_quote "$rg_out")"
+  if ! readable_dir "$rg_dir" || ! readable_file "$rg_jar" || ! readable_file "$rg_xml"; then registry_result; return; fi
+  if ! readable_executable "$rg_java"; then rg_detail=registry_java_unavailable; registry_result; return; fi
+  for rg_input in "$rg_jar" "$rg_xml"; do
+    if ! file_size "$rg_input" || [ "$FSIZE" -gt "$MAX_FILE_BYTES" ]; then rg_state=partial; rg_detail=registry_input_byte_limit; registry_result; return; fi
+    if ! hash_file "$rg_input"; then rg_state=partial; rg_detail=registry_input_hash_failed; registry_result; return; fi
+    case $rg_input in "$rg_jar") rg_jar_hash=$HASH;; *) rg_xml_hash=$HASH;; esac
+  done
+  if ! mkdir -m 700 "$rg_out"; then rg_state=failed; rg_detail=registry_output_directory_failed; registry_result; return; fi
+  set -- "$rg_java" -jar "$rg_jar"
+  [ "$rg_scope" != all ] || set -- "$@" -all
+  set -- "$@" -out "$rg_out"
+  COMMAND_CWD=$rg_dir
+  COMMAND_OUTPUT_DIR=$rg_out
+  run_bounded "viewregistry_${rg_scope}_command" "$REGISTRY_TIMEOUT" env -i PATH="$PATH" HOME="${HOME:-/}" LC_ALL=C TMPDIR="$rg_out" "$@"
+  COMMAND_CWD=
+  COMMAND_OUTPUT_DIR=
+  rg_state=$CMD_STATE rg_rc=$CMD_RC
+  if [ "$rg_state" != completed ]; then
+    rg_detail=command_exit_$rg_rc
+    [ "$rg_state" != partial ] || rg_detail=timeout_or_output_limit
+    registry_result; return
+  fi
+  # Each invocation owns a new empty output directory: a successful exit alone
+  # cannot accidentally validate an older DeploymentRegistry.txt in SASHome.
+  rg_output=$rg_out/DeploymentRegistry.txt
+  if ! readable_file "$rg_output" || ! file_size "$rg_output" || [ "$FSIZE" -eq 0 ]; then
+    rg_state=partial; rg_detail=registry_output_missing_or_empty; registry_result; return
+  fi
+  if [ "$FSIZE" -gt "$MAX_FILE_BYTES" ] || [ $((TOTAL_BYTES+FSIZE)) -gt "$MAX_TOTAL_BYTES" ]; then
+    rg_state=partial; rg_detail=registry_output_byte_limit; registry_result; return
+  fi
+  rg_output_bytes=$FSIZE
+  if ! dd if="$rg_output" of="$S94_PRIVATE/registry-input" bs=1024 count=$((MAX_FILE_BYTES/1024+1)) 2> "$S94_PRIVATE/read.err" ||
+     [ "$(bytes "$S94_PRIVATE/registry-input")" -ne "$rg_output_bytes" ]; then
+    rg_state=partial; rg_detail=registry_output_changed_or_unreadable; registry_result; return
+  fi
+  TOTAL_BYTES=$((TOTAL_BYTES+rg_output_bytes))
+  if ! hash_file "$S94_PRIVATE/registry-input"; then rg_state=partial; rg_detail=registry_output_hash_failed; registry_result; return; fi
+  rg_output_hash=$HASH
+  for rg_input in "$rg_jar" "$rg_xml"; do
+    hash_file "$rg_input" || HASH=changed
+    rg_expected=$rg_xml_hash; [ "$rg_input" != "$rg_jar" ] || rg_expected=$rg_jar_hash
+    if [ "$HASH" != "$rg_expected" ]; then rg_state=partial; rg_detail=registry_input_changed; registry_result; return; fi
+  done
+  rg_mode=registry_text; [ "$rg_scope" != all ] || rg_mode=registry_history
+  if [ "${FILE_CONTENT:-original}" = original ]; then
+    rg_relative=gerados/registry-$(printf '%04d' "$rg_index")-$rg_scope/DeploymentRegistry.txt
+    if export_original_file "$S94_PRIVATE/registry-input" "$rg_relative" "$rg_mode" "$rg_command" command; then
+      rg_detail=registry_generated_original_pending_application_parse
+    else rg_state=partial; rg_detail=registry_original_export_failed; fi
+    if readable_file "$rg_out/DeploymentRegistry.html"; then
+      if ! export_original_file "$rg_out/DeploymentRegistry.html" "${rg_relative%.txt}.html" none "$rg_command" command; then
+        rg_state=partial; rg_detail=registry_html_export_failed
+      fi
+    fi
+    registry_result; return
+  fi
+  if ! (ulimit -f 16384 2>/dev/null || :; S94_SOURCE=$rg_command S94_SOURCE_KIND=command S94_SOURCE_SHA=$rg_output_hash S94_HOST=$FACT_HOST S94_COLLECTED_AT=$rg_time \
+    awk -v mode="$rg_mode" -f "$JSON_AWK" -f "$FILES_AWK" "$S94_PRIVATE/registry-input") > "$S94_PRIVATE/registry-facts.jsonl" 2> "$S94_PRIVATE/parse.err"; then
+    rg_state=partial; rg_detail=registry_output_invalid; registry_result; return
+  fi
+  if ! awk 'index($0,"\"key\":\"sas.products\"") || index($0,"\"key\":\"sas.registry_history.products\"") {found=1} END {exit !found}' "$S94_PRIVATE/registry-facts.jsonl"; then
+    rg_state=partial; rg_detail=registry_output_no_products; registry_result; return
+  fi
+  rg_detail=registry_generated
+  if ! awk 'index($0,"\"key\":\"collection.file_parse\"") && index($0,"\"status\":\"completed\"") {ok=1} END {exit !ok}' "$S94_PRIVATE/registry-facts.jsonl"; then
+    rg_state=partial; rg_detail=registry_parse_incomplete
+  fi
+  if ! append_facts "$OUT/collection/sas_installation/facts.jsonl" "$S94_PRIVATE/registry-facts.jsonl"; then rg_state=partial; rg_detail=structured_output_limit; fi
+  registry_result
+}
+collect_registry() {
+  if [ "$OFFLINE" = yes ]; then event viewregistry not_applicable offline_files_only; return; fi
+  # Repeated roots are common in mixed-tier installations. Run exactly once
+  # per scope per recognized home, never from a generic JAR search.
+  printf '%s\n' "$SAS_HOMES" "$ADDITIONAL_ROOTS" > "$S94_PRIVATE/registry-home-candidates"
+  if [ -f "$S94_PRIVATE/discovery-roots" ]; then
+    awk -F '\t' '$1=="sas_home" {print $2}' "$S94_PRIVATE/discovery-roots" >> "$S94_PRIVATE/registry-home-candidates"
+  fi
+  awk 'NF {sub(/\/+$/,"",$0); if(!seen[$0]++)print}' "$S94_PRIVATE/registry-home-candidates" > "$S94_PRIVATE/registry-homes"
+  rg_index=0
+  while IFS= read -r rg_home; do
+    sas_home_directory "$rg_home" || continue
+    rg_index=$((rg_index+1))
+    [ "$rg_index" -le 64 ] || { event viewregistry partial registry_home_limit; break; }
+    rg_dir=$rg_home/deploymntreg
+    rg_java=$rg_home/SASPrivateJavaRuntimeEnvironment/9.4/jre/bin/java
+    rg_jar=$rg_dir/sas.tools.viewregistry.jar
+    rg_xml=$rg_dir/registry.xml
+    registry_generate current
+    registry_generate all
+  done < "$S94_PRIVATE/registry-homes"
+  [ "$rg_index" -gt 0 ] || event viewregistry not_available registry_home_unavailable
+}
 process_file() {
   pf_path=$1 pf_mode=$2 pf_rule=$3 pf_roles=$4
+  # An already present TXT has no proven refresh time or ViewRegistry options.
+  # Preserve its evidence, but do not merge historical versions with fresh ones.
+  if [ "$OFFLINE" = no ] && [ "$pf_mode" = registry_text ]; then pf_mode=registry_history; fi
+  if [ "$OFFLINE" = no ] && [ "$pf_mode" = xml ]; then
+    case $pf_rule:${pf_path##*/} in
+      registry_xml:*|registry_xml_variant:*|additional_registry:*|*:registry.xml) pf_mode=registry_xml_history;;
+    esac
+  fi
   report_file_allowed "$pf_path" "$pf_mode" || return
   absolute_safe "$pf_path" || { inventory "$pf_path" '' '' "$pf_rule" "$pf_roles" not_available unsafe_path_or_link; return; }
   grep -F -x "$pf_path" "$S94_PRIVATE/seen" >/dev/null 2>&1 && return
@@ -1005,8 +1243,14 @@ process_file() {
     return;;
   esac
   if [ "$pf_rule" = unparsed_configuration ]; then
-    inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" partial no_supported_parser_for_component_configuration
-    return
+    if [ "$FILE_CONTENT" = original ]; then pf_mode=none
+    else
+      inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" partial no_supported_parser_for_component_configuration
+      return
+    fi
+  fi
+  if [ "$FILE_CONTENT" = original ] && [ "$pf_mode" = inventory ]; then
+    case $pf_path in /etc/init.d/*) pf_mode=service_control;; esac
   fi
   if [ "$pf_mode" = inventory ]; then
     inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" completed metadata_only_not_read_or_executed
@@ -1029,7 +1273,16 @@ AWK
   TOTAL_BYTES=$((TOTAL_BYTES+pf_read))
   hash_file "$S94_PRIVATE/input" || event source_hash partial hash_failed "$pf_path"
   pf_hash=$HASH
-  case $pf_mode in sid|registry_text) pf_domain=sas_installation;; grid) pf_domain=grid;; startup|service_control) pf_domain=services;; *) pf_domain=sas_configuration;; esac
+  if [ "$FILE_CONTENT" = original ]; then
+    pf_parser=$pf_mode
+    if export_original_file "$S94_PRIVATE/input" "ficheiros$pf_path" "$pf_parser" "$pf_path" file; then
+      inventory "$pf_path" "$FSIZE" "$pf_hash" "$pf_rule" "$pf_roles" completed original_copy_complete_parse_in_application "$EXPORTED_ORIGINAL" original "$pf_parser"
+    else
+      inventory "$pf_path" "$FSIZE" "$pf_hash" "$pf_rule" "$pf_roles" partial original_copy_unavailable
+    fi
+    return
+  fi
+  case $pf_mode in sid|registry_text|registry_history|registry_xml_history) pf_domain=sas_installation;; grid) pf_domain=grid;; startup|service_control) pf_domain=services;; *) pf_domain=sas_configuration;; esac
   if (ulimit -f 16384 2>/dev/null || :; S94_SOURCE=$pf_path S94_SOURCE_SHA=$pf_hash S94_SOURCE_BYTES=$pf_read S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
     awk -v mode="$pf_mode" -f "$JSON_AWK" -f "$FILES_AWK" "$S94_PRIVATE/input") > "$S94_PRIVATE/file-facts.jsonl" 2> "$S94_PRIVATE/parse.err"; then
     pf_state=completed pf_reason=interpreted_allowlist_review_parse_status
@@ -1100,19 +1353,12 @@ sas_literal() { printf "'"; printf '%s' "$1" | sed "s/'/''/g"; printf "'"; }
 run_sas_phase() {
   rs_phase=$1 rs_program=$2
   rs_dir=$S94_PRIVATE/$rs_phase
-  mkdir "$rs_dir" "$rs_dir/raw" "$rs_dir/work" "$rs_dir/sasuser"
+  mkdir "$rs_dir" "$rs_dir/raw"
   protect_dir "$rs_dir"
   cp "$SCRIPT_DIR/$rs_program" "$rs_dir/query.sas" || { event "$rs_phase" failed trusted_program_unavailable; return; }
-  printf '/* Collector: no installation autoexec. */\n' > "$rs_dir/empty-autoexec.sas"
   : > "$rs_dir/driver.sas"; protect_file "$rs_dir/driver.sas"
   {
     printf 'options nosource nosource2 nomprint nomlogic nosymbolgen;\ndata _null_;\n'
-    printf "if lowcase(strip(getoption('LOGCONFIGLOC'))) ne 'basic:info' then abort abend 12;\n"
-    for opt in source source2 mprint mlogic symbolgen; do
-      upper=$(printf '%s' "$opt" | tr '[:lower:]' '[:upper:]')
-      printf "if upcase(strip(getoption('%s','keyword'))) ne 'NO%s' then abort abend 12;\n" "$opt" "$upper"
-    done
-    printf 'run;\ndata _null_;\n'
     printf "call symputx('SAS94_OUTPUT_DIR', "; sas_literal "$rs_dir/raw"; printf ", 'G');\n"
     if [ "$rs_phase" = metadata ]; then
       printf "call symputx('SAS94_METADATA_REPOSITORY', "; sas_literal "$META_REPOSITORY"; printf ", 'G');\n"
@@ -1129,24 +1375,22 @@ run_sas_phase() {
     printf '%%include '; sas_literal "$rs_dir/query.sas"; printf ';\n'
     printf "options metapass='' metauser='';\nendsas;\n"
   } > "$rs_dir/driver.sas"
-  set -- "$SAS_EXE"
-  [ -z "$SAS_CONFIG" ] || set -- "$@" -config "$SAS_CONFIG"
+  # Default invocation requested by the operator: sas file.sas -log path.
+  # Keep explicit advanced overrides, but never impose a discovered config.
+  set -- "$SAS_EXE" "$rs_dir/driver.sas" -log "$rs_dir/batch.log"
+  if [ "$SAS_CONFIG_SET" = yes ] && [ -n "$SAS_CONFIG" ]; then set -- "$@" -config "$SAS_CONFIG"; fi
   [ -z "$TLS_CA" ] || set -- "$@" -sslcalistloc "$TLS_CA"
-  set -- "$@" -sysin "$rs_dir/driver.sas" -autoexec "$rs_dir/empty-autoexec.sas" \
-    -initstmt ';' -termstmt ';' -noxcmd -noterminal -nosource -nosource2 -nomprint -nomlogic -nosymbolgen \
-    -encoding UTF-8 -logconfigloc basic:INFO -log "$rs_dir/batch.log" -altlog /dev/null \
-    -print "$rs_dir/batch.lst" -work "$rs_dir/work" -sasuser "$rs_dir/sasuser"
-  # A fresh environment prevents inherited credential/autoexec variables.
+  rs_invocation="cd $(registry_quote "$rs_dir") &&"
+  for rs_argument do rs_invocation="$rs_invocation $(registry_quote "$rs_argument")"; done
+  # Use the operator's normal SAS environment and installation defaults.
   COMMAND_CWD=$rs_dir
-  run_bounded sas_$rs_phase "$SAS_TIMEOUT" env -i PATH="$PATH" HOME="${HOME:-/}" USER="${USER:-}" LOGNAME="${LOGNAME:-}" \
-    LANG=C LC_ALL=C HOSTNAME="$OBSERVED_HOST" TMPDIR="$rs_dir" \
-    ${SASROOT:+"SASROOT=$SASROOT"} ${SAS_HOME:+"SASHOME=$SAS_HOME"} \
-    ${LD_LIBRARY_PATH:+"LD_LIBRARY_PATH=$LD_LIBRARY_PATH"} "$@"
+  run_bounded sas_$rs_phase "$SAS_TIMEOUT" "$@"
   COMMAND_CWD=
-  rs_state=$CMD_STATE rs_rc=$CMD_RC rs_found=no
+  rs_state=$CMD_STATE rs_rc=$CMD_RC rs_found=no rs_valid=no
   if [ "$rs_state" != completed ]; then
     # Export fixed diagnostic categories only, never arbitrary log text: SAS
-    # startup output can contain configuration values or connection secrets.
+    # startup text is kept only in the restricted original-file payload below,
+    # never in console messages, JSON facts or the human summary.
     {
       for rs_log in "$S94_PRIVATE/command.out" "$S94_PRIVATE/command.err" "$rs_dir/batch.log"; do
         [ ! -f "$rs_log" ] || dd if="$rs_log" bs=1024 count=1024 2>/dev/null
@@ -1187,7 +1431,7 @@ run_sas_phase() {
     done
     if [ "$#" -eq 0 ]; then event sas_$rs_phase partial no_accepted_query_files; continue; fi
     if S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED awk -v mode="${rs_phase}_check" -f "$JSON_AWK" -f "$RESULTS_AWK" "$@" > "$S94_PRIVATE/check.out" 2> "$S94_PRIVATE/check.err"; then
-      if [ "$rs_state" = completed ] && [ "$rs_rc" -eq 0 ]; then event sas_${rs_phase}_validation completed expected_query_results_present
+      if [ "$rs_state" = completed ] && [ "$rs_rc" -eq 0 ]; then event sas_${rs_phase}_validation completed expected_query_results_present; rs_valid=yes
       else event sas_${rs_phase}_validation partial batch_failed_with_some_query_results; fi
     else event sas_${rs_phase}_validation partial query_errors_missing_status_or_unrecognized_logs; fi
     rs_domain=sas_session; [ "$rs_phase" != metadata ] || rs_domain=metadata
@@ -1207,6 +1451,25 @@ run_sas_phase() {
     fi
   done
   [ "$rs_found" = yes ] || event sas_$rs_phase not_available no_query_output_directory
+  if [ "$rs_valid" != yes ]; then
+    if [ "${FILE_CONTENT:-original}" = original ]; then
+      # These are outputs of the collector's own SAS invocation, not customer
+      # operational logs. Keep startup messages for diagnosis. Never export the
+      # generated driver: it contains the private Metadata credential.
+      for rs_diagnostic_name in stdout.txt stderr.txt batch.log; do
+        case $rs_diagnostic_name in
+          stdout.txt) rs_diagnostic_source=$S94_PRIVATE/command.out;;
+          stderr.txt) rs_diagnostic_source=$S94_PRIVATE/command.err;;
+          batch.log) rs_diagnostic_source=$rs_dir/batch.log;;
+        esac
+        if readable_file "$rs_diagnostic_source" && [ -s "$rs_diagnostic_source" ]; then
+          if ! export_original_file "$rs_diagnostic_source" "gerados/sas-$rs_phase/$rs_diagnostic_name" none "$rs_invocation" command; then
+            event sas_${rs_phase}_diagnostic partial startup_output_export_failed
+          fi
+        fi
+      done
+    fi
+  fi
 }
 collect_sas() {
   if [ "$SKIP_SAS" = yes ] || [ "$OFFLINE" = yes ]; then event sas_session not_applicable explicitly_skipped_or_offline; return; fi
@@ -1232,12 +1495,12 @@ collect_grid() {
 }
 write_identity() {
   S94_CLIENT=$CLIENT S94_ENVIRONMENT=$ENVIRONMENT S94_SERVER_LABEL=$SERVER_LABEL S94_ROLES=$ROLES S94_HOST=$OBSERVED_HOST S94_COLLECTED_AT=$STARTED \
-  S94_ID=$COLLECTION_ID S94_VERSION=$VERSION S94_HASH_TOOL=$HASH_TOOL S94_OFFLINE=$OFFLINE S94_ARCHIVE_KIND=$ARCHIVE_KIND \
+  S94_ID=$COLLECTION_ID S94_VERSION=$VERSION S94_HASH_TOOL=$HASH_TOOL S94_OFFLINE=$OFFLINE S94_ARCHIVE_KIND=$ARCHIVE_KIND S94_FILE_CONTENT=$FILE_CONTENT \
   awk -f "$JSON_AWK" -f - > "$OUT/collection.json" <<'AWK'
 BEGIN {
   n=split(ENVIRON["S94_ROLES"],roles,","); r=""; for(i=1;i<=n;i++) r=r (r!=""?",":"") jquote(roles[i])
   hashed=ENVIRON["S94_HASH_TOOL"]!=""
-  print "{\"schema\":\"sas94-shell-collection-v1\",\"collector_version\":" jquote(ENVIRON["S94_VERSION"]) ",\"collection_id\":" jquote(ENVIRON["S94_ID"]) ",\"client\":" s94_string(ENVIRON["S94_CLIENT"]) ",\"environment\":" s94_string(ENVIRON["S94_ENVIRONMENT"]) ",\"hostname\":" s94_string(host) ",\"server_label\":" s94_string(ENVIRON["S94_SERVER_LABEL"]) ",\"roles\":[" r "],\"collected_utc\":" jquote(collected_at) ",\"mode\":" jquote(ENVIRON["S94_OFFLINE"]=="yes"?"offline_files_only":"live_linux_host") ",\"hash_algorithm\":" (hashed?"\"sha256\"":"null") ",\"hash_status\":" jquote(hashed?"completed":"not_available") ",\"archive_format\":" jquote(ENVIRON["S94_ARCHIVE_KIND"]) "}"
+  print "{\"schema\":\"sas94-shell-collection-v1\",\"file_content\":" jquote(ENVIRON["S94_FILE_CONTENT"]) ",\"collector_version\":" jquote(ENVIRON["S94_VERSION"]) ",\"collection_id\":" jquote(ENVIRON["S94_ID"]) ",\"client\":" s94_string(ENVIRON["S94_CLIENT"]) ",\"environment\":" s94_string(ENVIRON["S94_ENVIRONMENT"]) ",\"hostname\":" s94_string(host) ",\"server_label\":" s94_string(ENVIRON["S94_SERVER_LABEL"]) ",\"roles\":[" r "],\"collected_utc\":" jquote(collected_at) ",\"mode\":" jquote(ENVIRON["S94_OFFLINE"]=="yes"?"offline_files_only":"live_linux_host") ",\"hash_algorithm\":" (hashed?"\"sha256\"":"null") ",\"hash_status\":" jquote(hashed?"completed":"not_available") ",\"archive_format\":" jquote(ENVIRON["S94_ARCHIVE_KIND"]) "}"
 }
 AWK
 }
@@ -1245,64 +1508,45 @@ finalize() {
   write_identity
   cat > "$OUT/reports/configuration-input.txt" <<'EOF'
 SAS 9.4 configuration input contract v1
-Keep the whole package, with one collection root per host and execution.
-Identity: collection.json (client, environment, observed host, collection ID/time).
-Index: evidence/files.jsonl (original absolute path, host, source SHA-256 when
-available, read/parse status, rule, omissions and collected_content.path).
-Contents: evidence/configuration/NNNNNN-basename.jsonl (sanitized records).
-Readable tree: ficheiros/<original absolute path without leading slash>.
-Partial content adds .extrato.txt; complete copies require verified source bytes.
-Tree index: evidence/source-tree.jsonl. Facts may span facts-0002.jsonl, etc.
-Values retain source.file, source.line/locator, source.sha256 and collection time.
-The numeric prefix prevents same-basename collisions; it is NOT a stable ID.
-Identify a source by collection ID + host + original absolute path + source hash.
-Never flatten, rename or merge extracts by basename. Send the intact tar package.
-Unknown CFG/CONF/XML/properties files use bounded selected-field parsing;
-uninterpreted or secret-bearing fields remain omitted and explicitly diagnosed.
-Shell path expressions are retained literally for permitted OpenSSL/ODBC/Oracle
-variables; they are never expanded/executed or treated as runtime-effective paths.
-Private key paths may be recorded; private key contents are never collected.
-PAM rules include bracket controls and allowlisted arguments; no PAM test is run.
-Small sasv9_usermods.cfg files may include complete source_text when all settings
-parse without omissions and the complete text passes size/secret checks.
-This preserves comments, quotes and whitespace; no reconstructed text is called complete.
-Use validation/events.jsonl and per-file parse results to identify incomplete input.
+Keep one intact package per host and execution. Do not rename or flatten sources.
+collection.json records identity, date and file_content (original or extracts).
+Default original mode:
+- ficheiros/<original absolute path without leading slash> contains full bytes.
+- evidence/original-files.jsonl binds every payload to its original file or command,
+  source hash, size, host, date and the parser to run on the analysis machine.
+- evidence/files.jsonl records original_content.path and content_status=original.
+- gerados/ contains complete generated Registry files and available SAS diagnostics.
+The application verifies the package before parsing originals. Unknown fields stay
+available in the original for later analysis. Sensitive values can exist in raw
+configuration and diagnostic files; keep the package private. The private Metadata
+driver and dedicated credential stores are not included.
+Legacy extracts mode:
+- evidence/configuration/NNNNNN-basename.jsonl contains selected sanitized fields.
+- ficheiros/*.extrato.txt contains readable projections, not original source bytes.
+- evidence/source-tree.jsonl binds projections to their source and SHA-256.
+Facts may span facts-0002.jsonl, etc. Source commands are provenance, never executed
+by the importer. No scripts collected from the installation are run by the parser.
+See reports/RELATORIO_RECOLHA.txt for copies, omissions, failures and generated files.
 EOF
   cat > "$OUT/reports/startup-services.txt" <<'EOF'
-Section 4.1.10 service scope: sas.servers startup membership plus Deployment Agent.
-The collector searches each discovered configuration level for sas.servers,
-sas.servers.pre and sas.servers.mid. It never executes them, including status.
-Selected controller statements are under collection/services/facts.jsonl and
-evidence/configuration/*-sas.servers*.jsonl; evidence/files.jsonl indexes original
-paths, host, source hash, read status and omissions. These are filtered extracts,
-not complete original script copies. Missing files remain explicit in the index.
-Only simple direct start_servers invocations reached by the main start dispatcher
-are mapped automatically. Indirect calls, conditional flow, dynamic instance lists,
-external sourced configuration and multiline syntax require further source review.
-Companion files alone do not establish that sas.servers invokes them.
-Selected extracts also retain SCRIPT_PRE/MID flags, file-access conditions,
-literal path/log/context assignments, controller account-switch intent,
-level_env source references, and recognized instance-enumeration expressions.
-Conditions and enumeration expressions are recorded, not executed or resolved.
-Commented braces preserve function attribution. A helper definition is not a call.
-Metadata LaunchScript and file presence do not establish startup membership.
-Deployment Agent administration is collected from SASHome/SASDeploymentAgent/*/agentadmin.sh.
-The companion agent.sh is retained when present. Both are read, never executed.
-Discovered startup and service control scripts have priority over general configuration
-within existing read/byte limits. Their original paths, hashes and selected extracts
-allow per-service operand review; missing/unsupported argument syntax stays partial.
-Known component controls are also parsed for literal argument-dispatch labels:
-sas.service.actions records declared options with source and line, not execution.
-Selected environment settings and account declarations remain available. Dynamic
-dispatch, delegates, heredocs and multiline syntax may require additional review.
-No Run As, dependency or runtime health is inferred from file ownership or ordering.
+Section 4.1.10 service scope: sas.servers membership and Deployment Agent.
+The collector searches each configuration level for sas.servers, sas.servers.pre,
+sas.servers.mid and recognized service scripts; discovery does not execute them.
+In original mode the complete files are under ficheiros/ and interpreted by the
+application. In extracts mode selected fields are parsed on the collector host.
+The index evidence/files.jsonl records source paths, hashes, copies and omissions.
+Only supported literal controller statements establish mapped membership. Indirect
+calls, dynamic instance lists, external configuration and multiline syntax may
+require review. A function definition is not a call; a companion file alone does
+not prove invocation. File presence and ownership do not prove service health,
+Run As identity, resolved dependencies or execution success.
 EOF
   awk '
     {line=$0; while(match(line,/"status":"[a-z_]+"/)) {s=substr(line,RSTART+10,RLENGTH-11); counts[s]++; line=substr(line,RSTART+RLENGTH)}}
     END {bad=counts["failed"]+counts["partial"]+counts["not_available"]+counts["not_found"]+counts["inferred"]+counts["error"]+counts["conflict"];
       print "{\"status\":\"" (bad?"partial":"completed") "\",\"status_markers\":{\"completed\":" (counts["completed"]+0) ",\"partial\":" (counts["partial"]+0) ",\"failed\":" (counts["failed"]+0) ",\"not_available\":" (counts["not_available"]+0) ",\"not_applicable\":" (counts["not_applicable"]+0) "},\"scope\":\"Status markers include file, event and fact limitations; review individual records. No operational acceptance was performed.\"}" }
   ' "$OUT/validation/events.jsonl" "$OUT/evidence/files.jsonl" "$OUT"/collection/*/*.jsonl > "$OUT/validation/report.json"
-  set -- "$OUT/collection.json" "$OUT/validation/report.json" "$OUT/validation/events.jsonl" "$OUT/evidence/files.jsonl" "$OUT"/collection/*/facts.jsonl
+  set -- "$OUT/collection.json" "$OUT/validation/report.json" "$OUT/validation/events.jsonl" "$OUT/evidence/files.jsonl" "$OUT/evidence/original-files.jsonl" "$OUT"/collection/*/facts.jsonl
   for human_shard in "$OUT"/collection/*/facts-[0-9]*.jsonl; do
     [ ! -f "$human_shard" ] || set -- "$@" "$human_shard"
   done
@@ -1318,7 +1562,7 @@ EOF
   fi
   printf '%s\n' 'Abra RELATORIO_RECOLHA.txt nesta pasta. Inclui o resultado, as falhas e o índice da pasta ficheiros/.' > "$OUT/reports/collection-report.txt"
   # Source-shaped paths are validated by the renderer before creation.
-  (cd "$OUT" && { printf 'collection.json\n'; find collection evidence validation reports ficheiros -type f -print; }) | sort > "$S94_PRIVATE/payloads"
+  (cd "$OUT" && { printf 'collection.json\n'; find collection evidence validation reports ficheiros -type f -print; if [ -d gerados ]; then find gerados -type f -print; fi; }) | sort > "$S94_PRIVATE/payloads"
   : > "$OUT/manifest/files.jsonl"
   : > "$S94_PRIVATE/checksums"
   while IFS= read -r fn; do
@@ -1417,7 +1661,7 @@ if [ "$OFFLINE" = no ] && [ -n "$SAS_EXE" ]; then
   fi
 fi
 if [ "$OFFLINE" = no ]; then
-  if [ -n "$SAS_CONFIG" ]; then
+  if [ "$SAS_CONFIG_SET" = yes ] && [ -n "$SAS_CONFIG" ]; then
     config_state=not_found
     readable_file "$SAS_CONFIG" && config_state=confirmed
     scalar_fact sas_installation sas.paths.batch_config "$SAS_CONFIG" "$SAS_CONFIG" "$SAS_CONFIG_SELECTION batch configuration; readability only, not proof of active server configuration" "$config_state" live_system
@@ -1446,6 +1690,8 @@ if [ -n "$META_HOST" ]; then
 fi
 say 'A recolher Linux e hardware...'
 collect_linux
+say 'A gerar o Deployment Registry...'
+collect_registry
 say 'A inventariar configurações e logs...'
 collect_files
 say 'A executar as consultas SAS disponíveis...'

@@ -35,7 +35,7 @@ def test_foundation_paths_are_automatic_and_config_root_or_level_controls_collec
     assert code == 0, transcript
     base_config = launcher.parent / 'sasv9.cfg'
     args = (trace / 'runtime-argv.txt').read_text().splitlines()
-    assert args[args.index('-config') + 1] == str(base_config)
+    assert len(args) == 3 and args[1] == '-log' and '-config' not in args
     assert 'Executável SAS:' not in transcript
     assert 'Configuração batch:' not in transcript
     assert 'Executável SAS (' not in transcript and 'Configuração batch (sasv9.cfg)' not in transcript
@@ -44,8 +44,8 @@ def test_foundation_paths_are_automatic_and_config_root_or_level_controls_collec
     assert 'Omitir não apaga' not in transcript and 'Contém as configurações dos serviços' not in transcript
     _, _, bundle = package(output)
     assert bundle['package_verification']['verified']
-    batch = next(f for f in bundle['facts'] if f['key'] == 'sas.paths.batch_config')
-    assert batch['value'] == str(base_config) and 'automatically-selected' in batch['source']['locator']
+    assert not any(f['key'] == 'sas.paths.batch_config' for f in bundle['facts'])
+    assert any(f['key'] == 'sas.paths.foundation_config' and f['value'] == str(base_config) for f in bundle['facts'])
     paths = {s['path'] for s in bundle['sources']}
     assert str(config / 'Lev1/SASApp/WorkspaceServer/sasv9.cfg') in paths
     assert (str(config / 'Lev2/SASApp/WorkspaceServer/sasv9.cfg') in paths) == (scope == 'root')

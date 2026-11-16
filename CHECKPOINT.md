@@ -1,3 +1,31 @@
+# Atualização do checkpoint — Collector 5.2.54, 16 de novembro de 2026
+
+A recolha agora preserva os ficheiros originais de configuração e entrega-os à
+aplicação, que valida o pacote e executa o parser. Inclui fontes sem campos
+reconhecidos, como sasv9_local.cfg. Existe índice de originais com hashes, tamanhos,
+origens e parser; os pacotes antigos continuam suportados.
+
+O Registry é gerado automaticamente com ViewRegistry e saída privada, separando
+inventário atual de histórico. O comando SAS foi simplificado para
+`sas driver.sas -log caminho`. Mensagens de arranque são conservadas quando a
+execução ou a validação falha. Os originais podem conter valores sensíveis;
+continuam privados. O driver Metadata não é exportado.
+
+A última recolha recebida (v5.2.52) ainda falhou nas duas consultas com código 17.
+A causa não consta do pacote antigo. A v5.2.54 foi validada com SAS/Java simulados;
+falta executar no ambiente real e analisar os novos resultados. As limitações
+mais amplas de arquitetura, identidade e geração Word da auditoria abaixo não
+foram declaradas resolvidas por esta alteração.
+
+Pacote: dist/SAS94_Collector_v5.2.54.tar.gz
+SHA-256: d83ef7d7c5b91d6a9bd5f82f1955861428e3168c7d8c04b8d36e9fcc9c8ecbaf
+Estado e validações detalhados no início de HANDOVER.md. A análise da recolha está
+em diagnostics/operations/latest-collection-audit-20261116/ANALISE.md.
+
+---
+
+## Auditoria original preservada
+
 # Checkpoint técnico — 15 de novembro de 2026, 19:55 UTC
 
 ## Conclusão

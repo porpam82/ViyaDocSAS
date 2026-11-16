@@ -55,7 +55,7 @@ def run(tmp_path, *args, tools=None, timeout=45, cwd=None):
     destination = tmp_path / 'chosen results'
     command = ['/bin/sh', str(SCRIPT), '--non-interactive', '--yes', '--client', 'Fixture Shell',
                '--environment', 'TEST', '--roles', '1,3,4', '--output-root', str(destination),
-               '--command-timeout', '1', '--scan-seconds', '5', *map(str, args)]
+               '--command-timeout', '1', '--scan-seconds', '5', '--file-content', 'extracts', *map(str, args)]
     result = subprocess.run(command, env=environment(tools, tmp_path), cwd=cwd or tmp_path,
                             capture_output=True, text=True, timeout=timeout)
     return result, destination
@@ -226,12 +226,20 @@ mode=__MODE__
 driver= log=
 for argument do printf '%s\n' "$argument"; done > "$trace/last-argv.txt"
 while [ "$#" -gt 0 ]; do
- case $1 in -sysin) driver=$2; shift;; -log) log=$2; shift;; esac
+ case $1 in
+  -sysin) driver=$2; shift;;
+  -log) log=$2; shift;;
+  -config|-sslcalistloc) shift;;
+  -*) ;;
+  *) [ -n "$driver" ] || driver=$1;;
+ esac
  shift
 done
 driver_directory=${driver%/*}
 phase=${driver_directory##*/}
+printf '%s\n' "$phase" >> "$trace/invocations.txt"
 cp "$trace/last-argv.txt" "$trace/$phase-argv.txt"
+cp "$driver_directory/query.sas" "$trace/$phase-query.sas"
 env > "$trace/$phase-env.txt"
 printf '%s\n' "$$" > "$trace/$phase-pid"
 ls -ldn "$driver" "$(dirname "$driver")" > "$trace/$phase-modes.txt"
@@ -264,8 +272,24 @@ password=
 if command -v sha256sum >/dev/null 2>&1; then
  printf '%s' "$password" | sha256sum > "$trace/$phase-secret-sha.txt"
 fi
-printf '%s\n' "$password"
-printf '%s\n' "$password" > "$log"
+if [ "$mode" = startup_code17 ]; then
+ printf 'Synthetic SAS startup ended before the query.\n'
+ printf 'Unclassified synthetic stderr diagnostic (code 17).\n' >&2
+ printf 'Synthetic SAS batch startup message.\n' > "$log"
+ exit 17
+fi
+if [ "$mode" = startup_no_query ]; then
+ printf 'Synthetic SAS command returned without query results.\n'
+ printf 'Synthetic query output directory was not produced.\n' >&2
+ printf 'Synthetic SAS batch finished without query output.\n' > "$log"
+ exit 0
+fi
+if [ "$mode" = clean_success ]; then
+ printf 'Synthetic SAS query executed.\n' > "$log"
+else
+ printf '%s\n' "$password"
+ printf '%s\n' "$password" > "$log"
+fi
 case "$mode" in
  startup_option) printf 'ERROR: Unrecognized SAS option name.\n' >> "$log"; exit 17;;
  startup_license) printf 'ERROR: The SAS license has expired.\n' >&2; exit 17;;
@@ -279,7 +303,7 @@ fi
 mkdir "$output/$phase-fixture"
 cp "$fixture/$phase/"* "$output/$phase-fixture/"
 printf 'FOREIGN_SECRET_94\n' > "$output/$phase-fixture/foreign.txt"
-if [ "$phase" = metadata ] && [ -n "$password" ]; then
+if [ "$phase" = metadata ] && [ -n "$password" ] && [ "$mode" != clean_success ]; then
  # Deliberately leak the supplied synthetic credential inside CSV quoting.
  awk 'NR==1 {gsub(/"/,"\"\""); printf "2026-11-02T03:04:05,query.fixture.example,Fixture,Person,A.Person,Name,\"%s\",0,ok\n",$0}' "$driver.secret" >> "$output/$phase-fixture/metadata-attributes.csv"
 fi
@@ -368,7 +392,8 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
     process_env = environment(tools, tmp_path)
     process_env['TERM'] = terminal
     proc = subprocess.Popen(['/bin/sh', str(SCRIPT), '--command-timeout', '1', '--scan-seconds', '5',
-                             '--sas-timeout', '2' if mode == 'timeout' else '8', *map(str, cli_args)],
+                             '--sas-timeout', '2' if mode == 'timeout' else '8',
+                             '--file-content', 'extracts', *map(str, cli_args)],
                             stdin=slave, stdout=slave, stderr=slave, cwd=tmp_path,
                             env=process_env, start_new_session=True)
     received = bytearray()
@@ -471,7 +496,7 @@ def test_unattended_collection_also_defaults_to_directory_next_to_script(tmp_pat
     result = subprocess.run(
         ['/bin/sh', str(SCRIPT), '--non-interactive', '--yes', '--client', 'Default fixture',
          '--environment', 'TEST', '--roles', '2', '--config-root', str(fixture_config(tmp_path)),
-         '--offline', '--command-timeout', '1', '--scan-seconds', '5'],
+         '--offline', '--command-timeout', '1', '--scan-seconds', '5', '--file-content', 'extracts'],
         cwd=tmp_path, env=environment(path, tmp_path), capture_output=True, text=True, timeout=45)
     assert result.returncode == 0, result.stderr
     _, archives, bundle = package(copied / 'SAS94-RESULTADOS')
@@ -494,12 +519,14 @@ def test_default_interactive_dialog_launches_both_sas_programs_and_hides_credent
         env = (trace / (phase + '-env.txt')).read_text()
         assert PASSWORD not in args + env
         assert 'fixture_tech' not in args + env
-        assert '-sysin\n' in args and '-noxcmd\n' in args
+        argv = args.splitlines()
+        assert len(argv) == 3 and argv[1] == '-log'
+        assert Path(argv[0]).name == 'driver.sas' and Path(argv[2]).name == 'batch.log'
         modes = (trace / (phase + '-modes.txt')).read_text().splitlines()
         assert any(line.startswith('-rw-------') and line.endswith('/driver.sas') for line in modes)
         assert any(line.startswith('drwx------') and line.endswith('/' + phase) for line in modes)
         assert any(line.startswith('-rw-------') and line.endswith('/connection.secret') for line in modes)
-        assert not Path(args.split('-sysin\n', 1)[1].splitlines()[0]).exists()
+        assert not Path(argv[0]).exists()
     assert (trace / 'metadata-secret-sha.txt').read_text().split()[0] == hashlib.sha256(PASSWORD.encode()).hexdigest()
     assert any(e.get('probe') == 'sas_runtime_validation' and e['status'] == 'completed' for e in events(directory))
     # The malicious synthetic metadata cell is omitted; it must not become data.
@@ -669,18 +696,15 @@ def test_batch_automatic_default_and_explicit_cli_skip_keep_sas_running(tmp_path
         tmp_path, fake=executable, batch_config_answer=batch_answer, metadata_answer='-')
     assert code == 0, transcript
     args = (trace / 'runtime-argv.txt').read_text().splitlines()
-    default_config = str(tmp_path / 'configuration/SASApp/WorkspaceServer/sasv9.cfg')
-    if batch_answer == '':
-        assert args[args.index('-config') + 1] == default_config
-        assert 'Metadata Server [' not in transcript
-    else:
-        assert '-config' not in args
+    assert '-config' not in args
+    assert len(args) == 3 and args[1] == '-log'
+    assert 'Metadata Server [' not in transcript
     assert 'Consulta Metadata:' not in transcript
     assert 'Password Metadata (oculta):' not in transcript
     assert not (trace / 'metadata-argv.txt').exists()
     _, _, bundle = package(output)
     assert bundle['package_verification']['verified']
-    assert ('sas.paths.batch_config' in {f['key'] for f in bundle['facts']}) == (batch_answer == '')
+    assert 'sas.paths.batch_config' not in {f['key'] for f in bundle['facts']}
 
 
 def test_enter_without_metadata_suggestion_skips_query_and_keeps_local_evidence(tmp_path):

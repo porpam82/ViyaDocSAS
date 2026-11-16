@@ -2,12 +2,15 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 DATA_DIR=/data
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends mawk \
+    && rm -rf /var/lib/apt/lists/*
 COPY requirements/runtime.lock ./requirements/runtime.lock
 RUN pip install --no-cache-dir -r requirements/runtime.lock \
     && groupadd --gid 10001 viya \
     && useradd --uid 10001 --gid viya --no-create-home viya \
     && mkdir /data && chown viya:viya /data
 COPY app ./app
+COPY collectors/sas94/sas94_json.awk collectors/sas94/parse_sas94_files.awk ./collectors/sas94/
 COPY report-templates/viya4/SAS_Viya_Platform_Installation_Report_Template_v2.docx ./report-templates/viya4/
 COPY report-templates/sas94/SAS94_Installation_Report_Template.docx ./report-templates/sas94/
 USER viya
