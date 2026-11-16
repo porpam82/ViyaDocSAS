@@ -1,3 +1,35 @@
+# Clear confirmation and Enter defaults to Yes — 5.2.53, 16 November 2026
+
+The operator requested a simpler collection confirmation: the Foundation
+repository line was confusing, log locations appeared to be a separate probe,
+and Enter should start collection. The summary now labels the query target as
+Servidor Metadata and omits the repository line. The actual selected repository
+and Metadata query settings are unchanged. The evidence bullet explicitly says
+configuration of logs; its examples are sasv9*.cfg, setenv.sh and logconfig*.xml.
+Log destinations still come from collected configurations, without operational
+log collection. No discovery, parsing or SAS invocation policy changed.
+
+The final prompt is Iniciar a recolha? [S/n]: with default yes. Enter/s starts;
+n cancels; invalid answers reprompt. The unchanged read-error/signal handling
+must not interpret EOF or interruption as acceptance. Noninteractive mode still
+requires --yes. Metadata discovery, if authorized, still runs before this final
+confirmation, as in previous releases.
+
+Release: dist/SAS94_Collector_v5.2.53.tar.gz
+SHA-256: a2b3f9b830edae25f79b30ec427cdc1f6f6aed24943ce79bf3809d8e042d9444
+Extracted-package validation passed actual Enter confirmation with simulated SAS,
+new summary wording, menus/path validation, query credential exclusion, archive
+integrity/import, Compute runtime, manual Metadata fallback and final-status cases.
+All 16 archive members match sources; prior archives/checksums remain unchanged.
+Diagnostics: diagnostics/operations/sas94-confirmation-20261116/Validation.json
+and verify_release.py. Target harness PATH excludes Python; no live SAS test.
+Six focused interaction tests passed: Enter starts, explicit n cancels, invalid
+answers reprompt, custom Metadata values remain unchanged, and EOF/SIGTERM do not
+accept the default. On interruption the existing preliminary diagnostic directory
+may remain; no runtime or completed package is produced and private credentials
+are cleaned up. Shell syntax and Git whitespace checks passed. The prior customer's SAS code 17
+is still unresolved; this release changes the confirmation UI only.
+
 # PostgreSQL data servers beyond WIP — 5.2.52, 16 November 2026
 
 The operator pointed out AdvancedAnalyticsCommonDataServer and asked whether

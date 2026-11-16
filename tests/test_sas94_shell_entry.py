@@ -355,7 +355,7 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                          ('Utilizador Metadata ', metadata_user_answer)]
             if metadata_user_answer not in ('', '-'):
                 sequence += [('Ficheiro CA ', '-'), ('Password Metadata (oculta): ', PASSWORD)]
-    sequence += [('Iniciar a recolha? [s/N]: ', answer)
+    sequence += [('Iniciar a recolha? [S/n]: ', answer)
                  for answer in (confirm if isinstance(confirm, (list, tuple)) else [confirm])]
     optional_dialogue = {
         'Configuração Grid/LSF': '-',
@@ -404,7 +404,10 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                 if found >= 0:
                     if prompt.startswith('Password'):
                         password_was_hidden = not bool(termios.tcgetattr(slave)[3] & termios.ECHO)
-                    os.write(master, answer.encode() + b'\n')
+                    if callable(answer):
+                        answer(proc, slave)
+                    else:
+                        os.write(master, answer if isinstance(answer, bytes) else answer.encode() + b'\n')
                     cursor = found + len(prompt)
                     position += 1
             if interrupt_after and interrupt_after.exists() and not interrupted:
@@ -478,10 +481,12 @@ def test_unattended_collection_also_defaults_to_directory_next_to_script(tmp_pat
 
 def test_default_interactive_dialog_launches_both_sas_programs_and_hides_credentials(tmp_path):
     executable, trace = make_fake_sas(tmp_path)
-    code, transcript, output, hidden = interactive(tmp_path, fake=executable)
+    code, transcript, output, hidden = interactive(tmp_path, fake=executable, confirm='')
     assert code == 0, transcript
     assert hidden is True, 'Echo must be disabled before the password prompt is shown'
     assert transcript.count('Iniciar a recolha?') == 1
+    assert 'Iniciar a recolha? [S/n]:' in transcript
+    assert 'Recolha cancelada' not in transcript
     directory, archives, bundle = package(output)
     assert archives and bundle['package_verification']['verified']
     for phase in ('runtime', 'metadata'):
@@ -605,7 +610,11 @@ def test_metadata_prompts_detect_selected_configuration_values_and_accept_enter(
     for prompt, value in zip(('Porta Metadata', 'Repositório Metadata'), values[1:]):
         assert '{} [{}]'.format(prompt, value) in transcript
     assert (trace / 'metadata-connection.txt').read_text().splitlines() == list(values)
-    assert 'Metadata: {}\r\nRepositório: {}'.format(values[0], values[2]) in transcript
+    summary = transcript.split('--- Confirmar recolha ---', 1)[1].split('Iniciar a recolha?', 1)[0]
+    assert 'Servidor Metadata: ' + values[0] in summary
+    assert 'Repositório' not in summary and values[2] not in summary
+    assert 'Configurações SAS/Web (incluindo a configuração dos logs).' in summary
+    assert 'localizações dos logs' not in summary
     directory, _, _ = package(output)
     assert_no_secret(directory, transcript)
 
@@ -627,10 +636,30 @@ def test_dialogue_omits_report_details_and_uses_automatically_detected_server(tm
 def test_invalid_final_confirmation_reprompts_before_accepting_explicit_no(tmp_path):
     code, transcript, output, _ = interactive(tmp_path, confirm=['maybe', 'NÃO'])
     assert code == 0, transcript
-    assert transcript.count('Iniciar a recolha? [s/N]:') == 2
+    assert transcript.count('Iniciar a recolha? [S/n]:') == 2
     assert 'Resposta inválida.' in transcript and 'Recolha cancelada' in transcript
+    assert not output.exists()
+
+
+@pytest.mark.parametrize('termination,expected_code', [('eof', 2), ('sigterm', 130)])
+def test_final_confirmation_eof_or_signal_does_not_accept_default_yes(tmp_path, termination, expected_code):
+    executable, trace = make_fake_sas(tmp_path)
+    action = b'\x04' if termination == 'eof' else lambda process, slave: process.terminate()
+    code, transcript, output, hidden = interactive(tmp_path, fake=executable, confirm=action)
+    assert code == expected_code, transcript
+    assert transcript.count('Iniciar a recolha? [S/n]:') == 1
+    assert hidden is True and PASSWORD not in transcript
+    if termination == 'eof':
+        assert 'Entrada terminada antes da confirmação.' in transcript
+    # Abrupt termination retains the read-only preview diagnostics, but must
+    # neither start the collection nor publish a completed/validated package.
     assert not list(output.glob('*.tar*'))
     assert not list(output.glob('.sas94-private-*'))
+    assert not list(output.rglob('collection.json'))
+    assert_no_secret(output, transcript)
+    assert_restricted_modes(output)
+    assert not list(trace.glob('runtime*pid'))
+    assert all(not running(int(path.read_text().strip())) for path in trace.glob('*pid'))
 
 
 @pytest.mark.parametrize('batch_answer', ['', '-'])

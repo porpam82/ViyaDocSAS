@@ -439,13 +439,12 @@ collection_summary() {
   summary_paths 'Outras pastas' "$ADDITIONAL_ROOTS"
   say "Resultados: $OUTPUT_ROOT"
   if [ "$META_COLLECTED" = yes ]; then
-    say "Metadata: $META_HOST"
-    say "Repositório: $META_REPOSITORY"
+    say "Servidor Metadata: $META_HOST"
   fi
   say ''
   say 'Informação prevista para o relatório:'
-  say '  - Configurações SAS/Web e localizações dos logs.'
-  say '    Exemplos: sasv9*.cfg, setenv.sh, Utilities e logconfig*.xml.'
+  say '  - Configurações SAS/Web (incluindo a configuração dos logs).'
+  say '    Exemplos: sasv9*.cfg, setenv.sh e logconfig*.xml.'
   say '  - Produtos, licenças e plano de instalação, quando disponíveis.'
   [ "$OFFLINE" = yes ] || say '  - Sistema operativo e hardware deste servidor.'
   [ "$META_COLLECTED" != yes ] || say '  - Servidores, bibliotecas e ligações do Metadata.'
@@ -482,7 +481,7 @@ confirm_discovered_components() {
   collection_summary
   if [ "$YES" = no ]; then
     [ "$NONINTERACTIVE" = no ] || fail 'Modo não interativo exige --yes para iniciar.'
-    yes_no_prompt 'Iniciar a recolha? [s/N]: ' no
+    yes_no_prompt 'Iniciar a recolha? [S/n]: ' yes
     if [ "$YES_NO_RESULT" = no ]; then CANCELLED=yes; say 'Recolha cancelada. Nenhum pacote foi criado.'; exit 0; fi
   fi
 }

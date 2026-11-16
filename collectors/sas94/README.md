@@ -1,10 +1,10 @@
-# Copy and start instructions — collector 5.2.52
+# Copy and start instructions — collector 5.2.53
 
-Copy the single `SAS94_Collector_v5.2.52.tar.gz` archive. From its directory:
+Copy the single `SAS94_Collector_v5.2.53.tar.gz` archive. From its directory:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.52.tar.gz &&
-cd SAS94_Collector_v5.2.52 &&
+tar -xzf SAS94_Collector_v5.2.53.tar.gz &&
+cd SAS94_Collector_v5.2.53 &&
 sh collect_sas94.sh
 ```
 
@@ -13,7 +13,12 @@ collector failure. The command sequence stops if extraction fails. At the
 `Cliente:` prompt, answer the collector dialogue rather than pasting more shell
 commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
 
-Version 5.2.52 recognizes additional PostgreSQL data server instances by their
+The final confirmation is `Iniciar a recolha? [S/n]:`: Enter starts collection;
+`n` cancels. The summary names the Metadata server and omits its repository name,
+which remains unchanged in the query settings. Log locations are obtained from
+the collected logging configuration; operational log contents remain excluded.
+
+Version 5.2.53 recognizes additional PostgreSQL data server instances by their
 configuration markers, including custom names and multiple levels/roots. Known
 AAC/Decision Manager directory names alone are candidates; observed configuration
 or recognized launchers provide stronger evidence. The existing WIP component
@@ -26,7 +31,7 @@ No SQL query or data-directory content read is added. Other database engines and
 external databases remain dependent on the Metadata and SAS configuration evidence;
 this does not claim to enumerate connections dynamically created by every job.
 
-Version 5.2.52 focuses on implementation-report sources. It retains SAS
+Version 5.2.53 focuses on implementation-report sources. It retains SAS
 configuration, products/hotfixes, SID summaries, plan/response selections, logging
 destinations, host/FQDN/IP, hardware, SAS services/accounts and authorized SAS
 query results. It excludes operational log contents, generic JAR/library inventory,
@@ -69,7 +74,7 @@ Failed SAS runs now retain fixed diagnostic categories (for example invalid
 option, licence, access or missing library) when recognised, without raw logs.
 Unrecognised failures remain explicit; return code 17 alone is not a diagnosis.
 
-Version 5.2.52 shows one compact collection summary with separate lines for
+Version 5.2.53 shows one compact collection summary with separate lines for
 identity, tiers and paths, followed by the types of report evidence to collect.
 The console no longer prints the full discovery tree or internal candidate/
 unknown classifications. Detailed component records and reports/collected-files.txt
@@ -78,7 +83,7 @@ At the end, a readable status replaces the raw JSON. Failed status markers are
 counted as records, not as unique failed operations. A partial result still needs
 review in validation/report.json and validation/events.jsonl before reporting.
 
-Version 5.2.52 keeps the environment menu inline in the existing terminal
+Version 5.2.53 keeps the environment menu inline in the existing terminal
 dialogue, without switching screens or clearing previous questions. The default
 output is `SAS94-RESULTADOS` inside the collector directory, even when launched
 from elsewhere. Enter accepts that folder; type another absolute path to change
@@ -86,7 +91,7 @@ it. An explicit `--output-root /path/to/results` overrides the default suggestio
 The website prompt explains its use for the report logo; the author prompt
 explains that it fills the report author field.
 
-Version 5.2.52 keeps automatic SAS executable/batch selection silent in the
+Version 5.2.53 keeps automatic SAS executable/batch selection silent in the
 normal dialogue. Missing or ambiguous paths can still require a choice. The
 Deployment Plan input accepts a directory containing plan.xml or the file path;
 no recursive search or arbitrary XML-file selection is performed. A directory
@@ -146,7 +151,7 @@ Optional paths say Enter para saltar when empty; a suggested path says Enter
 aceita; - salta. --sas-executable and --sas-config retain explicit overrides;
 --sas-config - uses SAS defaults, while --skip-sas disables SAS/Metadata execution.
 
-After the output directory, version 5.2.52 asks which tiers are on this server.
+After the output directory, version 5.2.53 asks which tiers are on this server.
 Choose one or more numbers separated by commas: 1,2 selects Metadata and Compute
 on the same server. The options contain names only; option 9 has been removed
 and is rejected if entered. Option 7 remains Single Machine (All in One).
@@ -538,7 +543,7 @@ The report can list every inventoried application under its exact instance and
 join it to that instance's explicit setenv application-log directory. Recorded
 WAR names are retained; no commercial product labels or individual .log filenames
 are guessed. Missing/ambiguous directories remain incomplete. Additional log
-filenames and rotated files are excluded since 5.2.52; configured log paths remain.
+filenames and rotated files are excluded since 5.2.53; configured log paths remain.
 
 Run `sh collect_sas94.sh` as before. There is no new dependency or question.
 
@@ -546,7 +551,7 @@ Run `sh collect_sas94.sh` as before. There is no new dependency or question.
 
 The collector originally inventoried files under Web/Logs/<instance>, including custom
 names, rotated files and compressed archives. Inventory records retain source
-path, host, collection time and any omission reason. Since 5.2.52, operational
+path, host, collection time and any omission reason. Since 5.2.53, operational
 log contents and rotated-log inventory are excluded. The report needs configured
 destinations, not severity counts or application messages.
 
@@ -862,7 +867,7 @@ Cada execução cria uma pasta nova e um TAR; gzip é opcional. O coletor não t
 4. No tier Metadata/All in One, ligação automática a partir de um único metaparms.sas válido. Se necessário, pede os dados em falta; a password não aparece no ecrã.
 5. Descoberta limitada de ficheiros, processos e serviços. A consulta Metadata, quando aplicável, ocorre nesta fase e é reutilizada. Não são lançadas sessões Workspace remotas.
 6. Se forem encontrados componentes além da seleção, pergunta `Incluir também esses ficheiros? [S/n]:`. Recusar preserva o inventário e assinala a extração não autorizada como parcial.
-7. Um resumo curto mostra servidor, tiers, caminhos e informação prevista. `Iniciar a recolha? [s/N]:` inicia a extração local, sondas Linux, SAS batch, configurações de logs e consultas Grid aplicáveis.
+7. Um resumo curto mostra servidor, tiers, caminhos e informação prevista. `Iniciar a recolha? [S/n]:` inicia a extração local, sondas Linux, SAS batch, configurações de logs e consultas Grid aplicáveis.
 8. No final, mostra o estado legível, o número de registos com falha quando existem e os caminhos do pacote/pasta. Os detalhes permanecem em JSONL/JSON para análise e importação. Não há mais perguntas durante a recolha normal.
 
 Cancelar na revisão remove os resultados de prévia desta execução. Consultas de leitura já efetuadas não são apresentadas como se nunca tivessem ocorrido. Configurações SAS, serviços, Metadata e Grid não são alterados.
