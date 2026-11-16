@@ -152,6 +152,11 @@ remote_services_xml	middle-tier	config	Web/Applications/RemoteServices/*.xml	xml
 remote_services_start	middle-tier	config	Web/Applications/RemoteServices/RemoteServices*.sh	service_control	component	yes	Static permitted Remote Services launcher settings; scripts never executed; selected literal argument-dispatch labels for Operands
 remote_services_wrapper	middle-tier	config	Web/Applications/RemoteServices/wrapper.conf	java_wrapper	component	yes	Selected wrapper log destination and working directory; secrets and dynamic expressions omitted
 web_database_start	middle-tier	config	WebInfrastructurePlatformDataServer/webinfdsvrc*.sh	service_control	component	yes	Static permitted WIP Data Server launcher settings; no execution or database data copied; selected literal argument-dispatch labels for Operands
+advanced_analytics_database_start	custom	config	*/aacmndbsvrc*.sh	service_control	component	yes	Static permitted Advanced Analytics Data Server launcher settings; no execution or database contents
+decision_manager_database_start	custom	config	*/dcmcomdsvrc*.sh	service_control	component	yes	Static permitted Decision Manager Data Server launcher settings; no execution or database contents
+data_server_postgresql_config	custom	config	*/postgresql*.conf	postgresql	topology	yes	Configured PostgreSQL instance settings in arbitrary SAS component roots; never infer database names or service state
+data_server_postgresql_hba	custom	config	*/pg_hba.conf	pg_hba	topology	yes	Configured PostgreSQL authentication policy for an observed instance; not an internal database inventory
+data_server_postgresql_ident	custom	config	*/pg_ident.conf	pg_ident	optional	yes	Configured PostgreSQL identity map for an observed instance
 web_wrapper_config	middle-tier	config	Web/*/wrapper.conf	java_wrapper	optional	yes	Literal permitted Java wrapper paths memory and selected JVM arguments; credentials and unknown parameters omitted
 environment_manager_agent_properties	middle-tier	config	Web/SASEnvironmentManager/*/agent.properties	properties	optional	yes	Permitted agent host port and path properties only
 environment_manager_properties	middle-tier	config	Web/SASEnvironmentManager/*/sasev.properties	properties	optional	yes	Permitted Environment Manager framework settings

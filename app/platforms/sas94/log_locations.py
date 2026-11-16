@@ -11,7 +11,7 @@ from lxml import etree
 
 from ...documents.text_ranges import text_of, replace_range, highlight_phrases
 from ...documents.word import body_child_spans
-from .key_configuration import ConfigurationData
+from .key_configuration import ConfigurationData, POSTGRESQL_DATA_SERVER, postgresql_label
 from .product_repositories import RepositoryData
 from .template import DEFAULT_TEMPLATE, load_contract
 
@@ -222,6 +222,9 @@ class LogData:
         if row.get('product') in catalog()['labels']:
             return row['product']
         path = row.get('source', {}).get('path', '')
+        component = self.scope.source_component(path, host)
+        if component and component['kind'] == POSTGRESQL_DATA_SERVER:
+            return postgresql_label(component)
         candidates = [(c['root'], KINDS.get(c['kind'])) for c in self.scope.components(host)
                       if c.get('root') and path.startswith(c['root'].rstrip('/') + '/') and c['kind'] in KINDS
                       and c['kind'] != 'metadata_context'
@@ -270,10 +273,27 @@ class LogData:
                 if len(values) > 1:
                     record.update(status='conflict', candidates=sorted(values))
                 record['sources'] = [r['source'] for r in records]
-            result.append({'product': product, 'component_id': component, 'property': key, 'path': record, 'evidence': records})
+            item = {'product': product, 'component_id': component, 'property': key, 'path': record, 'evidence': records}
+            owner = self.scope.source_component(records[0].get('source', {}).get('path'), host)
+            if owner and owner['kind'] == POSTGRESQL_DATA_SERVER:
+                item.update(component_id=owner['root'], configuration_root=owner['root'],
+                            component_kind=POSTGRESQL_DATA_SERVER)
+                record.update(active_configuration_verified=False, effective_state_verified=False,
+                              logging_enabled_verified=False, existence_verified=False)
+                record['usage_limitation'] = ('Recorded PostgreSQL log setting; the collector has not verified '
+                                             'that this configuration is active or that logging is enabled.')
+            result.append(item)
         expected = {r['name'] for r in self.r.rows('products', host) if r.get('status') in self.scope.accepted
                     and r.get('evidence_class') == 'installation_registry' and r.get('name') in catalog()['labels']}
         expected.update(KINDS[c['kind']] for c in self.scope.components(host) if c['kind'] in KINDS)
+        for component in self.scope.components(host):
+            if (component['kind'] == POSTGRESQL_DATA_SERVER
+                    and not any(r.get('component_kind') == POSTGRESQL_DATA_SERVER
+                                and r.get('configuration_root') == component['root'] for r in result)):
+                result.append({'product': postgresql_label(component), 'component_id': component['root'],
+                               'configuration_root': component['root'], 'component_kind': POSTGRESQL_DATA_SERVER,
+                               'path': missing('No log destination has been collected for this PostgreSQL instance; '
+                                               'no logging activation or default directory is inferred.'), 'evidence': []})
         # Each web instance needs its own destination. A path listing proves only
         # the listed directory, never a server.log example or a live service.
         for c in self.scope.components(host):
@@ -337,6 +357,8 @@ class LogData:
         unique = {}
         for r in sorted(result, key=lambda r: (r['product'].casefold(), r['path'].get('value') or '', r.get('component_id') or '')):
             signature = (r['product'], r['path'].get('value')) if r['path'].get('value') else (r['product'], r.get('component_id'))
+            if r.get('component_kind') == POSTGRESQL_DATA_SERVER:
+                signature += (r['component_id'], r.get('property'))
             if r.get('property') == 'war_inventory_application_directory':
                 signature += (r['application'], r['component_id'])
             if signature in unique and r['path'].get('value'):
@@ -527,6 +549,7 @@ class LogData:
                 'limitations': ['Yellow recorded filenames/patterns have unresolved absolute directories; yellow To be confirmed means no destination is recorded.',
                     'No template example destinations, filename versions or server instance numbers are used as evidence.',
                     'Directory listings and configuration values do not establish live service operation or log completeness.',
+                    'PostgreSQL settings retain their observed instance and source; logging activation and effective runtime configuration are not verified.',
                     'Rotation tokens remain literal. Relative destinations are not joined to conventional directories.',
                     'Multi-Machine Metadata values require an explicit owning host; the query host is not object ownership.',
                     'Unassigned records remain in this mapping and are not silently attributed to a product.']}

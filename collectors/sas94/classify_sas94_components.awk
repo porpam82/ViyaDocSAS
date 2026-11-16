@@ -40,6 +40,7 @@ function c_init_types() {
     c_types["web_app_server"] = "middle-tier"
     c_types["web_server"] = "web"
     c_types["web_database"] = "middle-tier"
+    c_types["postgresql_data_server"] = "custom"
     c_types["cache_locator"] = "middle-tier"
     c_types["jms_broker"] = "middle-tier"
     c_types["deployment_agent"] = "custom"
@@ -70,6 +71,8 @@ function c_init_types() {
     c_named["gridserver"] = "sas_grid_server"
     c_named["webserver"] = "web_server"
     c_named["webinfrastructureplatformdataserver"] = "web_database"
+    c_named["advancedanalyticscommondataserver"] = "postgresql_data_server"
+    c_named["decisionmanagercommondatasvr"] = "postgresql_data_server"
     c_named["cachelocator"] = "cache_locator"
     c_named["jmsbroker"] = "jms_broker"
     c_named["activemq"] = "jms_broker"
@@ -205,6 +208,36 @@ function c_item(id, field, json, identity,    key,itemkey) {
 
 function c_src_add(id, kind, path, locator, sha) { c_item(id, "sources", c_source(kind, path, locator, sha), kind SUBSEP path SUBSEP locator SUBSEP sha) }
 
+function c_data_server_in_scope(root,    key,parts) {
+    # Overlapping views retain all selected roots even though c_scan keeps the
+    # most specific one. A later additional data/ view must not split a server.
+    for (key in c_scopes) {
+        split(key, parts, SUBSEP)
+        if (c_inside(root, parts[2])) return 1
+    }
+    return 0
+}
+
+function c_data_server_root(i,    dir,parent,root) {
+    dir = c_parent(c_epath[i]); parent = tolower(c_base(dir)); root = dir
+    # Keep each configured cluster distinct, including arbitrarily named
+    # instances. Do not promote a root beyond its selected scan boundary.
+    if (parent ~ /^(data|conf|config|bin)$/ && c_data_server_in_scope(c_parent(dir))) root = c_parent(dir)
+    return root
+}
+
+function c_data_server_type(root,    j,p,b) {
+    if (tolower(c_base(root)) == "webinfrastructureplatformdataserver") return "web_database"
+    # WIP has an established report identity. A PostgreSQL config alongside its
+    # launcher must not create a second generic component at the same root.
+    for (j = 1; j <= c_entries; j++) {
+        p = c_epath[j]; b = tolower(c_base(p))
+        if (c_ekind[j] == "file" && c_usable(j) && c_lifecycle[j] == "runtime" &&
+            b ~ /^webinfdsvrc(_shared|_usermods)?[.]sh$/ && c_data_server_root(j) == root) return "web_database"
+    }
+    return "postgresql_data_server"
+}
+
 function c_signature(i,    p,b,dir,parent,typ,strong,root) {
     if (!c_usable(i) || c_lifecycle[i] != "runtime") return
     p = c_epath[i]; b = tolower(c_base(p)); dir = c_parent(p); parent = tolower(c_base(dir))
@@ -231,7 +264,10 @@ function c_signature(i,    p,b,dir,parent,typ,strong,root) {
     else if (b == "deploymenttesterserver.sh") typ = "deployment_tester"
     else if (b == "remoteservices.sh") typ = "remote_services"
     else if (b == "irstudio.sh") typ = "information_retrieval_studio"
-    else if (b == "webinfdsvrc.sh") typ = "web_database"
+    else if (b ~ /^webinfdsvrc(_shared|_usermods)?[.]sh$/) { typ = "web_database"; root = c_data_server_root(i) }
+    else if (b ~ /^(aacmndbsvrc|dcmcomdsvrc)(_shared|_usermods)?[.]sh$/) { root = c_data_server_root(i); typ = c_data_server_type(root) }
+    else if (b ~ /^postgresql([.]auto|[.]usermods)?[.]conf$/) { root = c_data_server_root(i); typ = c_data_server_type(root) }
+    else if (b ~ /^pg_(hba|ident)[.]conf$/) { root = c_data_server_root(i); typ = c_data_server_type(root); strong = "candidate" }
     else if (b == "sas.servers" || b == "level_env.sh") typ = "configuration_level"
     else if (b == "lsf.conf" || b == "lsf.shared" || b ~ /^lsf\.cluster\./) typ = "lsf_cluster"
     else if (b == "server.xml" && parent == "conf") { typ = "web_app_server"; root = c_parent(dir); strong = "candidate" }
@@ -290,6 +326,7 @@ function c_fallback(i, id,    b,typ) {
     if (c_ekind[i] == "file" && c_usable(i)) {
         if (b ~ /^sas[.]servers([.](pre|mid))?$/) return "startup"
         if (b ~ /^(metadataserver|objectspawner|schedulingserver|deploymenttesterserver|remoteservices|irstudio|webinfdsvrc|tcruntime-ctl|hq-agent|hq-server|geode-locator)[.]sh$/) return "service_control"
+        if (b ~ /^(webinfdsvrc|aacmndbsvrc|dcmcomdsvrc)(_shared|_usermods)?[.]sh$/) return "service_control"
         if (b ~ /^sasenv(_local|_usermods)?([.]sh)?$/ || b ~ /^level_env(_usermods)?[.]sh$/ || b == "setenv.sh" ||
             b ~ /^(metadataserver|workspaceserver|pooledworkspaceserver|storedprocessserver|batchserver|objectspawner|gridserver|sasbatch)(_usermods)?[.]sh$/) return "shell_env"
         if (b == "install.properties") return "properties"

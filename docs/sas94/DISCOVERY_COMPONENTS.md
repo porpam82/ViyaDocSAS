@@ -2,11 +2,11 @@
 
 O coletor descobre componentes individuais dentro das raízes confirmadas pelo operador e dos caminhos locais obtidos por consultas de leitura. As funções escolhidas no menu orientam a confirmação do âmbito; não filtram antecipadamente o inventário. Não existe uma lista de combinações de topologias: Metadata, Compute, Web, Grid e restantes componentes podem coexistir em qualquer combinação.
 
-O módulo [classify_sas94_components.awk](../../collectors/sas94/classify_sas94_components.awk) recebe observações estruturadas do [discovery_sas94.sh](../../collectors/sas94/discovery_sas94.sh). O AWK não percorre o filesystem, não abre os caminhos descobertos e não executa scripts da instalação. Os parsers limitados existentes continuam responsáveis pela interpretação dos ficheiros. O catálogo de 188 regras mantém essa função; não define uma topologia obrigatória.
+O módulo [classify_sas94_components.awk](../../collectors/sas94/classify_sas94_components.awk) recebe observações estruturadas do [discovery_sas94.sh](../../collectors/sas94/discovery_sas94.sh). O AWK não percorre o filesystem, não abre os caminhos descobertos e não executa scripts da instalação. Os parsers limitados existentes continuam responsáveis pela interpretação dos ficheiros. O catálogo de regras mantém essa função; não define uma topologia obrigatória.
 
 ## Evidências e identificação
 
-`identified` significa que foi observado um marcador técnico reconhecido. Um launcher é inventariado, sem ler ou executar o seu corpo. A presença desse ficheiro não comprova o funcionamento do serviço. `candidate` significa que o nome ou a estrutura sugere um componente e exige confirmação. `unknown` preserva o que foi encontrado sem atribuir um produto por adivinhação.
+`identified` significa que foi observado um marcador técnico reconhecido. Os launchers reconhecidos podem fornecer campos literais selecionados; nunca são executados. A presença desse ficheiro não comprova o funcionamento do serviço. `candidate` significa que o nome ou a estrutura sugere um componente e exige confirmação. `unknown` preserva o que foi encontrado sem atribuir um produto por adivinhação.
 
 | Tipo emitido | Marcadores reconhecidos em qualquer raiz confirmada | Interpretação |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ O módulo [classify_sas94_components.awk](../../collectors/sas94/classify_sas94_
 | `web_app_server` | `conf/server.xml` sob uma instância arbitrária; `bin/catalina.sh`; instância sob `WebAppServer` | `server.xml` ou estrutura sozinhos são candidatos. O launcher reconhecido reforça a identificação. Não exige `SASServer1_1`. |
 | `web_server` | `httpd.conf`, normalmente em `conf/` | Configuração HTTP identificada; não comprova conectividade. |
 | `web_database`, `cache_locator`, `jms_broker`, `deployment_agent` | Diretorias `WebInfrastructurePlatformDataServer`, `CacheLocator`, `JMSBroker`, `SASDeploymentAgent` | Apenas candidatos por nome até existir evidência adicional. |
+| `postgresql_data_server` | `postgresql.conf`, variantes `.auto`/`.usermods`, `aacmndbsvrc.sh`, `dcmcomdsvrc.sh`; `pg_hba.conf`/`pg_ident.conf` como indícios candidatos | Reconhece instâncias com nomes personalizados em raízes/níveis distintos. Os nomes AAC/Decision Manager isolados são candidatos. WIP conserva `web_database`. Não conta bases internas nem confirma funcionamento. |
 | `sas_grid_server` | `GridServer.sh`, variante `_usermods.sh`; diretoria `GridServer` | Configuração SAS Grid, distinta do estado observado no LSF. |
 | `lsf_cluster` | `lsf.conf`, `lsf.shared`, `lsf.cluster.*` | Configuração partilhada. Não permite deduzir que a máquina é controlador ou nó de execução. |
 | `lsf_control`, `lsf_execution` | Sinais de consultas/processos locais fornecidos pelo Shell, com origem explícita | Controlador e execução exigem evidência de comando. Um hint de ficheiro para estas funções é rejeitado. A força do sinal mantém-se `identified` ou `candidate`, conforme fornecida. |
@@ -31,6 +32,17 @@ O módulo [classify_sas94_components.awk](../../collectors/sas94/classify_sas94_
 | `unknown` | Ramos e ficheiros sem assinatura suficiente | Preservados no inventário; sem execução ou atribuição especulativa de função. |
 
 Os reconhecimentos de nome são comparados sem distinção de maiúsculas/minúsculas. Um contexto `Finance/blue` e outro `Warehouse/blue` recebem identidades diferentes. Instâncias em dois níveis ou duas raízes também ficam separadas. Nomes iguais não justificam fusões.
+
+A descoberta de servidores PostgreSQL usa marcadores de configuração, não uma
+lista fechada de nomes de ambientes. O tipo adicional usa a função `custom`, sem
+atribuir automaticamente um tier; é incluído pelo âmbito adicional por omissão.
+Instâncias encontradas, candidatos e bases internas são conceitos diferentes:
+não há consultas SQL para enumerar bases, nem inspeção dos dados das tabelas.
+Conexões a outros motores dependem da evidência SAS/Metadata recolhida.
+
+Os diretórios internos de dados/WAL PostgreSQL são excluídos quando o marcador
+`PG_VERSION` existe no diretório pai. O conteúdo de `PG_VERSION` não é lido.
+Uma pasta genérica `data/base` sem esse marcador mantém a descoberta normal.
 
 ## Ficheiros, autorização e endpoints
 

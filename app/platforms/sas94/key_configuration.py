@@ -16,6 +16,7 @@ from .engagement import missing
 from .template import DEFAULT_TEMPLATE, load_contract
 
 MISSING = 'To be confirmed'
+POSTGRESQL_DATA_SERVER = 'postgresql_data_server'
 # Declared roles establish intended scope. Conventional paths are visibly
 # inferred until original-path evidence is supplied.
 CORE = {'metadata': ['metadata_context'],
@@ -33,6 +34,11 @@ def catalog():
 
 def absolute(value):
     return isinstance(value, str) and value.startswith('/') and not any(x in value for x in ('$', '@', '\n', '\r', '\x00')) and '..' not in PurePosixPath(value).parts
+
+
+def postgresql_label(component):
+    name = component.get('name') or (PurePosixPath(component['root']).name if component.get('root') else MISSING)
+    return 'PostgreSQL Data Server: ' + name
 
 
 class ConfigurationData:
@@ -68,7 +74,7 @@ class ConfigurationData:
         def add(kind, root, record, name=None, selection='observed'):
             if kind == 'metadata_server':
                 kind = 'metadata_context'
-            if kind not in {s['kind'] for s in catalog()['specifications']}:
+            if kind not in {s['kind'] for s in catalog()['specifications']} | {POSTGRESQL_DATA_SERVER}:
                 return
             if any(c['kind'] == kind and c['root'] == root for c in found):
                 return
@@ -146,6 +152,50 @@ class ConfigurationData:
         # A configured instance replaces a generic expected slot of that kind.
         return [c for c in found if c['root'] is not None or not any(x['kind'] == c['kind'] and x['root'] is not None for x in found)]
 
+    def source_component(self, path, host, components=None):
+        """Bind a source to its closest evidenced local root, never a guessed tier."""
+        if not absolute(path):
+            return None
+        candidates = [c for c in (self.components(host) if components is None else components)
+                      if c.get('root') and path.startswith(c['root'].rstrip('/') + '/')
+                      and c['selection'] != 'standard_root_from_recorded_level']
+        if not candidates:
+            return None
+        longest = max(len(c['root']) for c in candidates)
+        closest = [c for c in candidates if len(c['root']) == longest]
+        return closest[0] if len(closest) == 1 else None
+
+    def postgresql_files(self, component, host, components):
+        """List parsed PostgreSQL source paths, with no conventional data/ suffix."""
+        from .report import _source_record
+        observations = []
+        for category in ('configuration', 'authentication'):
+            observations.extend(r for r in self.r.inventory.get(category, [])
+                                if r.get('configuration_format', r.get('format')) in {'postgresql', 'pg_hba', 'pg_ident'})
+        observations.extend(f for f in self.r.facts if f.get('key') == 'collection.file_parse'
+                            and isinstance(f.get('value'), dict)
+                            and f['value'].get('mode') in {'postgresql', 'pg_hba', 'pg_ident'})
+        files = {}
+        for row in observations:
+            path = row.get('source', {}).get('path')
+            if (row.get('status') in self.accepted and self.belongs(row.get('scope', {}).get('host'), host)
+                    and self.source_component(path, host, components) == component):
+                files.setdefault(path, []).append(row)
+        rows = []
+        for path, records in sorted(files.items()):
+            evidence = _source_record(path, records, derivation=
+                'Original PostgreSQL configuration source observed under this local instance; '
+                'no standard relative filename or active database state is inferred.')
+            evidence.update(path_basis='explicit_source_reference', active_configuration_verified=False)
+            rows.append({'product': postgresql_label(component), 'path': evidence, 'component': component,
+                         'required_file': PurePosixPath(path).name, 'origin_table': 455})
+        if not rows:
+            rows.append({'product': postgresql_label(component), 'path': missing(
+                'No PostgreSQL configuration source has been collected for this instance; '
+                'collect its actual configuration paths without assuming a data directory.'),
+                'component': component, 'required_file': None, 'origin_table': 455})
+        return rows
+
     def path(self, spec, component, host):
         from .report import _source_record
         if spec['kind'] == 'sas_foundation':
@@ -205,6 +255,10 @@ class ConfigurationData:
             if component['kind'] == 'web_app_server' and match:
                 web_numbers[int(match[1])] += 1
         for component in components:
+            if component['kind'] == POSTGRESQL_DATA_SERVER:
+                groups.setdefault('Additional Configuration files', []).extend(
+                    self.postgresql_files(component, host, components))
+                continue
             for spec in data['specifications']:
                 if spec['kind'] != component['kind']:
                     continue
@@ -231,7 +285,7 @@ class ConfigurationData:
         return [(name, groups[name]) for name in data['group_order'] if name in groups]
 
     def mapping(self):
-        supported = {s['kind'] for s in catalog()['specifications']} | {'metadata_server'}
+        supported = {s['kind'] for s in catalog()['specifications']} | {'metadata_server', POSTGRESQL_DATA_SERVER}
         unassigned = [row for row in self.r.inventory.get('metadata_configuration_components', [])
                       if not any(self.belongs(row.get('registered_host'), h.get('hostname') or h.get('fqdn'))
                                  for h in self.r.hosts)]
@@ -248,8 +302,9 @@ class ConfigurationData:
         return {'section_id': '4.1.4 Key Configuration Files', 'language': 'en', 'deployment': self.topology,
                 'hosts': hosts, 'source_template_sha256': catalog()['source_template_sha256'],
                 'metadata_components_not_assigned_to_supplied_hosts': unassigned,
-                'rule': 'Select original tier specifications per host. Consolidate applicable groups for All-in-One. Explicit paths are sourced; standard paths derived from evidenced roots are yellow and inferred. Unknown roots remain To be confirmed. Original headings, prose, labels and table formatting only.',
+                'rule': 'Select original tier specifications per host. Consolidate applicable groups for All-in-One. Explicit paths are sourced; standard paths derived from evidenced roots are yellow and inferred. Unknown roots remain To be confirmed. Observed PostgreSQL instances add their own labels and source paths under Additional Configuration files without changing the original template catalogue, headings, prose or table formatting.',
                 'limitations': ['Metadata configuration is recorded intent, not a filesystem/readability test.',
+                                'PostgreSQL data server rows reuse the Additional Configuration files table with observed instance source paths; they do not add specifications to the original template catalogue.',
                                 'SASHome, a configuration root or a renamed file do not prove the original location of every expected configuration file.',
                                 'Declarations establish intended core tiers; optional CONNECT and DataFlux specifications require component evidence.',
                                 'Unassigned Metadata objects remain in the inventory; they do not establish local installation. Components without an original file specification require review outside the Word report.']}
@@ -288,7 +343,8 @@ def mapping_markdown(mapping):
              'Confirmed means an explicit source reference, not a live filesystem test. '
              'Provided means an attributed operator answer. Inferred paths combine an evidenced root '
              'with the standard relative filename and remain yellow in Word. Unknown roots remain To be confirmed.', '',
-             'Only section 4.1.4 is revised. Original prose, labels and table design are retained.', '']
+             'Only section 4.1.4 is revised. Original prose and table design are retained; observed PostgreSQL '
+             'instances use their own labels and source paths in Additional Configuration files.', '']
     for host in mapping['hosts']:
         lines += ['## ' + host['host'], '', 'Path statuses: ' + str(host['path_statuses']) + '.', '',
                   '| Group / product | Required file/folder | Mapped path | Status | Source / locator |',

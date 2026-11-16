@@ -22,6 +22,8 @@ SERVICE_PATHS = (
     (r'/Web/activemq/bin/activemq(?:\.sh)?$', 'SAS JMS Broker'),
     (r'/Web/geode/instances/([^/]+)/geode-locator\.sh$', 'SAS Cache Locator: {1}'),
     (r'/WebInfrastructurePlatformDataServer/webinfdsvrc\.sh$', 'SAS Web Infrastructure Platform Data Server'),
+    (r'/[^/]+/aacmndbsvrc\.sh$', 'SAS Advanced Analytics Common Data Server'),
+    (r'/[^/]+/dcmcomdsvrc\.sh$', 'SAS Decision Manager Common Data Server'),
     (r'/SASDeploymentAgent/[^/]+/agent(?:admin)?\.sh$', 'SAS Deployment Agent'),
     (r'/DeploymentTesterServer/DeploymentTesterServer\.sh$', 'SAS Deployment Tester Server'),
     (r'/Applications/SASInformationRetrievalStudioforSAS/IRStudio\.sh$', 'SAS Information Retrieval Studio'),

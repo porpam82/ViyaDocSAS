@@ -202,6 +202,23 @@ discovery_report_candidate() {
   return 1
 }
 
+discovery_postgresql_payload() {
+  # PostgreSQL table/WAL directories are not report sources. Require the
+  # adjacent PG_VERSION marker; a generic folder called data/base is not enough.
+  # Inspect only names/presence, never table files or PG_VERSION contents.
+  dpp_path=$1
+  while [ -n "$dpp_path" ] && [ "$dpp_path" != / ]; do
+    dpp_base=${dpp_path##*/}; dpp_parent=${dpp_path%/*}
+    case $dpp_base in
+      base|global|pg_xlog|pg_wal|pg_tblspc|pg_clog|pg_multixact|pg_subtrans|pg_twophase|\
+      pg_stat|pg_stat_tmp|pg_snapshots|pg_replslot|pg_serial|pg_notify|pg_logical|pg_dynshmem|pg_commit_ts)
+        readable_file "$dpp_parent/PG_VERSION" && return 0;;
+    esac
+    dpp_path=$dpp_parent
+  done
+  return 1
+}
+
 discovery_lifecycle() {
   # Recognized distribution assets are not proof of configured services. This
   # policy never sources a path and never treats a Word/example as installation data.
@@ -216,11 +233,11 @@ discovery_lifecycle() {
       DISCOVERY_LIFECYCLE=historical_candidate; return;;
     */webserver/conf/backup|*/webserver/conf/backup/*|*/webserver/ssl/old|*/webserver/ssl/old/*)
       DISCOVERY_LIFECYCLE=historical_candidate; return;;
-    *.bak|*.old|*.orig|*.backup|*~)
+    *.bak|*.bak/*|*.old|*.old/*|*.orig|*.orig/*|*.backup|*.backup/*|*~)
       DISCOVERY_LIFECYCLE=historical_candidate; return;;
   esac
   dl_basename=${dl_lower##*/}
-  case $dl_basename in sasv9*.cfg|autoexec*.sas|appserver_autoexec*.sas|omaconfig*.xml|metadataconfig*.xml|context*.xml|agent*.properties|*usermods*.sh)
+  case $dl_basename in sasv9*.cfg|autoexec*.sas|appserver_autoexec*.sas|omaconfig*.xml|metadataconfig*.xml|context*.xml|agent*.properties|*usermods*.sh|postgresql*.conf|pg_hba*.conf|pg_ident*.conf|aacmndbsvrc*.sh|dcmcomdsvrc*.sh|webinfdsvrc*.sh)
     # Both YYYYMMDD and DDMMYYYY occur in administrator-retained copies. A
     # filename is only a candidate, never proof that a file is inactive.
     case $dl_basename in *_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].*|*_old*.*)
@@ -271,6 +288,10 @@ discovery_scan_directory() {
         fi
         continue
       fi
+      if discovery_postgresql_payload "$dscan_path"; then
+        event component_discovery not_applicable postgresql_data_payload_excluded "$dscan_path"
+        continue
+      fi
       if [ -f "$dscan_path" ]; then
         discovery_lookup_file "$dscan_kind" "${dscan_path#"$dscan_root/"}"
         report_file_allowed "$dscan_path" "$DL_MODE" || continue
@@ -287,7 +308,7 @@ discovery_scan_directory() {
             *:metadataserver*.sh|*:workspaceserver*.sh|*:pooledworkspaceserver*.sh|*:storedprocessserver*.sh|\
             *:batchserver*.sh|*:sasbatch*.sh|*:objectspawner*.sh|*:connectspawner*.sh|*:connectserver*.sh|\
             *:olapserver*.sh|*:gridserver*.sh|*:schedulingserver*.sh|*:deploymenttesterserver.sh|\
-            *:remoteservices.sh|*:irstudio.sh|*:webinfdsvrc.sh|*:tcruntime-ctl.sh|*:hq-agent.sh|*:hq-server.sh|\
+            *:remoteservices.sh|*:irstudio.sh|*:webinfdsvrc*.sh|*:aacmndbsvrc*.sh|*:dcmcomdsvrc*.sh|*:tcruntime-ctl.sh|*:hq-agent.sh|*:hq-server.sh|\
             *:geode-locator.sh|*:*autoexec*.sas|*:lsf.shared|*:lsf.cluster.*|*:lsb.queues|*:lsb.hosts|*:lsb.params) ;;
             *) continue;;
           esac
@@ -321,6 +342,10 @@ discovery_scan_roots() {
   # explicitly supplied by an operator still remains an inventoried boundary.
   while IFS="$TAB" read -r dscan_kind dscan_root; do
     dscan_id=$((dscan_id+1))
+    if discovery_postgresql_payload "$dscan_root"; then
+      event component_discovery not_applicable postgresql_data_payload_excluded "$dscan_root"
+      continue
+    fi
     discovery_lifecycle "$dscan_root"
     dscan_state=completed
     if [ "$DISCOVERY_LIFECYCLE" != runtime ]; then

@@ -11,6 +11,8 @@ BEGIN {
   domain_files["sas_installation"]="PRODUTOS_E_CAMINHOS_SAS.txt"
   domain_files["sas_session"]="RUNTIME_SAS.txt";domain_files["metadata"]="METADATA.txt"
   domain_files["logs"]="LOGS.txt";domain_files["security"]="SEGURANCA.txt";domain_files["grid"]="GRID.txt"
+  for(argument=1;argument<ARGC;argument++)
+    if(ARGV[argument]~/\/collection\/sas_configuration\/components(-[0-9]+)?[.]jsonl$/)component_input=1
 }
 function utf8(n) {
   if(n<128) return sprintf("%c",n)
@@ -263,6 +265,53 @@ function tree_finish(    kind,label,original_dest,original_path,idx,verified) {
   close(tree_index);tree_projection="";tree_dest=""
 }
 
+# Summarize discovered roots, not internal PostgreSQL databases or service health.
+function remember_component(line,    value,type,path,name,group,key,status) {
+  if(get(line,"key")!="sas.components")return
+  value=get(line,"value");type=get(value,"type")
+  if(type=="web_database" || type=="postgresql_data_server")group="data"
+  else if(type=="application_context")group="context"
+  else return
+  path=get(get(value,"paths"),"root");name=get(value,"name")
+  key=type SUBSEP path
+  if(path=="")key=key SUBSEP get(value,"id") SUBSEP name
+  status=get(value,"identification_status")
+  if(key in component_name) {
+    if(component_status[key]!=status)component_status[key]="conflict"
+    return
+  }
+  if(name==""){name=path;sub(/^.*\//,"",name)}
+  component_name[key]=name!=""?name:"nome não registado"
+  component_path[key]=path!=""?path:"caminho não registado"
+  component_status[key]=status
+  component_count[group]++
+  component_order[group SUBSEP component_count[group]]=key
+}
+function component_state(status) {
+  if(status=="identified")return "identificado"
+  if(status=="candidate")return "candidato; por confirmar"
+  if(status=="conflict")return "identificação divergente; rever evidências"
+  return "identificação não confirmada"
+}
+function component_group(group,label,    i,key,count) {
+  count=component_count[group]+0
+  print label ": " count
+  for(i=1;i<=count && i<=50;i++) {
+    key=component_order[group SUBSEP i]
+    print "- " component_name[key] " | " component_path[key] " | " component_state(component_status[key])
+  }
+  if(count>50)print "  Mostrados 50 de " count "; restantes no inventário técnico de componentes."
+}
+function component_summary() {
+  if(!component_input)return
+  print ""
+  print "COMPONENTES DE DADOS E CONTEXTOS SAS"
+  print "Cobertura: nas raízes analisadas, não levantamento completo."
+  component_group("data","Data servers encontrados (identificados ou candidatos)")
+  component_group("context","Contextos de aplicação SAS encontrados")
+  print "Número de bases internas não apurado. Serviços ativos não validados."
+}
+
 FILENAME~/\/collection[.]json$/ {identity=$0;next}
 FILENAME~/\/validation\/report[.]json$/ {overall=get($0,"status");next}
 FILENAME~/\/validation\/events[.]jsonl$/ {
@@ -293,6 +342,10 @@ FILENAME~/\/evidence\/files[.]jsonl$/ {
     projection_source[projection]=path
   } else inventoried++
   if(s=="partial" || s=="not_available" || s=="failed")file_gaps++
+  next
+}
+FILENAME~/\/collection\/sas_configuration\/components(-[0-9]+)?[.]jsonl$/ {
+  remember_component($0)
   next
 }
 FILENAME~/\/collection\/[^\/]+\/facts(-[0-9]+)?[.]jsonl$/ {
@@ -338,6 +391,7 @@ END {
   phase("Metadata — servidores, bibliotecas e ligações","sas_metadata")
   print ""
   phase("Runtime — opções, bibliotecas locais e produtos SAS","sas_runtime")
+  component_summary()
   title("2. FICHEIROS DE ORIGEM")
   print "Entradas com caminho de origem: " n
   print "Com extrato técnico legível: " extracted

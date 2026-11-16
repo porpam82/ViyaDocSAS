@@ -178,7 +178,6 @@ def test_catalog_routes_observed_allinone_names_without_a_client_specific_path()
         'Web/WebAppServer/custom-instance/conf/Catalina/localhost/SASLogon.xml': 'xml',
         'Web/geode/config/cache.xml': 'xml',
         'Web/activemq/conf/activemq.xml': 'xml',
-        'Web/activemq/conf/credentials-enc.properties': 'inventory',
         'WebInfrastructurePlatformDataServer/data/postgresql.usermods.conf': 'postgresql',
         'WebInfrastructurePlatformDataServer/data/pg_hba.conf': 'pg_hba',
         'WebInfrastructurePlatformDataServer/data/pg_ident.conf': 'pg_ident',
@@ -192,6 +191,8 @@ def test_catalog_routes_observed_allinone_names_without_a_client_specific_path()
     for path, mode in selected.items():
         hits = [r for r in records if r['root'] == 'config' and fnmatch.fnmatchcase(path, r['pattern'])]
         assert any(r['mode'] == mode for r in hits), (path, mode)
+    assert not any(r['root'] == 'config' and fnmatch.fnmatchcase('Web/activemq/conf/credentials-enc.properties', r['pattern'])
+                   for r in records), 'Credential stores are outside report scope'
     assert '/app/sas' not in CATALOG.read_text() and 'bic/' not in CATALOG.read_text()
 
 

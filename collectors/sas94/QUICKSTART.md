@@ -1,25 +1,25 @@
-# SAS 9.4 technical collector — 5.2.51
+# SAS 9.4 technical collector — 5.2.52
 
-Copy **SAS94_Collector_v5.2.51.tar.gz** to the Linux SAS server. This one archive
+Copy **SAS94_Collector_v5.2.52.tar.gz** to the Linux SAS server. This one archive
 contains all required companion files. In the directory containing the archive,
 paste the following block; `&&` stops the sequence if extraction or directory
 selection fails:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.51.tar.gz &&
-cd SAS94_Collector_v5.2.51 &&
+tar -xzf SAS94_Collector_v5.2.52.tar.gz &&
+cd SAS94_Collector_v5.2.52 &&
 sh collect_sas94.sh
 ```
 
 The optional `.tar.gz.sha256` file is not required to start collection. If you
 copied it too and `sha256sum` is available, you can check the archive separately
-with `sha256sum -c SAS94_Collector_v5.2.51.tar.gz.sha256` in the archive's directory.
+with `sha256sum -c SAS94_Collector_v5.2.52.tar.gz.sha256` in the archive's directory.
 Do not run that optional command when the checksum file has not been copied.
 
-The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.51` and the
+The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.52` and the
 `Cliente:` prompt. Answer the dialogue in the same terminal. If it is already
 showing this prompt, collection setup has started; do not paste shell commands
-into that prompt. Results default to `SAS94_Collector_v5.2.51/SAS94-RESULTADOS`,
+into that prompt. Results default to `SAS94_Collector_v5.2.52/SAS94-RESULTADOS`,
 inside the extracted collector folder. Enter accepts this location; type another
 absolute path at the output prompt to change it. The collector creates the folder
 when needed. This default also applies when started from another directory or
@@ -41,7 +41,7 @@ the installation and, if applicable, execute SAS batch and read Metadata.
 
 O arranque mostra a versão em execução. Se ainda aparecer 5.2.38 no nome da
 pasta, copie e extraia o novo arquivo e execute o script dentro de
-`SAS94_Collector_v5.2.51`. Uma cópia antiga não se atualiza automaticamente.
+`SAS94_Collector_v5.2.52`. Uma cópia antiga não se atualiza automaticamente.
 
 Na escolha do ambiente, a lista aparece no próprio diálogo, sem mudar de ecrã
 nem apagar as perguntas anteriores. Marque **uma** opção:
@@ -198,6 +198,19 @@ o tipo de erro de arranque. As credenciais e os logs SAS brutos não são export
 
 Antes de iniciar, o ecrã apresenta apenas servidor, tiers, caminhos e tipos de
 informação previstos. A lista detalhada fica nos resultados, sem ocupar o ecrã.
+
+## Servidores de dados e contextos SASApp
+
+O resumo identifica os contextos SASApp e as instâncias de servidores de dados
+observados nas raízes analisadas. As configurações PostgreSQL permitem reconhecer
+instâncias com outros nomes, além de WebInfrastructurePlatformDataServer,
+AdvancedAnalyticsCommonDataServer e DecisionManagerCommonDataSvr.
+
+A contagem refere-se a instâncias encontradas, não a bases de dados dentro de cada
+instância nem a serviços comprovadamente ativos. Pastas sem marcadores suficientes
+ficam candidatas. As ligações a bases externas dependem das configurações e dos
+resultados Metadata disponíveis; ligações criadas apenas por jobs podem ficar fora
+da recolha. Não são executadas consultas SQL nem recolhidos dados das tabelas.
 
 ## Report information
 

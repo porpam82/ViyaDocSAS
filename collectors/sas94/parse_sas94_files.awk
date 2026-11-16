@@ -389,6 +389,10 @@ function f_object_parameters(v,    a,n,i,p,k,t) {
 }
 
 function f_shell_kind(k) {
+    if (mode == "service_control") {
+        if (k == "PGDATA") return "path"
+        if (k == "PGPORT") return "port"
+    }
     if (tolower(source) ~ /\/objectspawner_usermods[.]sh$/) {
         if (k == "USERMODS") return "spawner_options"
         if (k ~ /^(CERT_HOME|CERT_LOC|CERT_KEY|CALIST_LOC)$/) return "path"
@@ -579,11 +583,13 @@ function f_shell_environment(    n,i,s,k,rhs,kind,start,continued,suffix,value,o
         }
         if (f_shell_dynamic || !safe(value) || value ~ /[`$]/) { f_shell_omit(k, "dynamic_or_sensitive_value_not_exported", start); continue }
         if ((kind == "path" && (value !~ /^[\/.]/ || value ~ /[;&|<>]/)) ||
+            (kind == "port" && (value !~ /^[0-9]+$/ || value + 0 < 1 || value + 0 > 65535)) ||
             (kind == "name" && value !~ /^[A-Za-z0-9_.,@:+-]+$/)) {
             f_shell_omit(k, "value_outside_technical_literal_subset", start); continue
         }
         obj = "{\"key\":" jquote(k) ",\"value\":" jquote(value) ",\"scope\":\"literal_source_not_executed\",\"effective_state_verified\":false}"
         f_emit("sas.configuration", obj, "literal_source_not_executed", "Shell assignment:" k, start)
+        if (kind == "port") f_emit("sas.ports", obj, "literal_source_not_executed", "Shell assignment:" k, start)
     }
 }
 

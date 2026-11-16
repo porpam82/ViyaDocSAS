@@ -1,3 +1,62 @@
+# PostgreSQL data servers beyond WIP — 5.2.52, 16 November 2026
+
+The operator pointed out AdvancedAnalyticsCommonDataServer and asked whether
+other database instances with different names in other environments are detected.
+The v5.2.49 inventory contained AAC/Decision Manager postgresql.conf and pg_hba.conf
+extracts, but their parent components were unknown and launchers only inventoried.
+This was a component-classification gap, not proof that no other data servers existed.
+
+The classifier now identifies postgresql_data_server from PostgreSQL configuration
+markers or known aacmndbsvrc/dcmcomdsvrc launchers, including shared/usermods variants.
+Known directory names alone and HBA/ident-only evidence remain candidates. Arbitrary
+instance names, multiple levels/roots and overlapping selected roots are covered.
+WIP keeps web_database, without an extra generic instance at the same root. The new
+type uses custom rather than inferring a mandatory SAS tier; default additional
+scope includes it. Explicit exclusion of additional components still applies.
+The catalogue/discovery retains the recognized launchers and PostgreSQL settings.
+PGDATA and PGPORT literal launcher settings are parsed; invalid/dynamic ports and
+credentials are excluded. No configuration script, SQL query or psql call is added.
+
+PostgreSQL table/WAL internals are excluded only with an adjacent readable PG_VERSION
+marker; its content is not read. Unrelated folders called data/base remain eligible.
+History-marked copies remain separate and do not establish current instances.
+Instance counts mean observed service/configuration roots, not the number of databases
+inside a cluster, active operation, or exhaustive use by SAS jobs. External engines
+and dynamically created connections still depend on available SAS/Metadata evidence.
+
+The human report now lists/counts data-server instances and application contexts,
+with original name/path and identified/candidate state. Duplicate component entries
+do not inflate counts; long lists are bounded with explicit total/omission notice.
+The source-shaped file views and their integrity checks are unchanged.
+
+Report mappings now preserve generic PostgreSQL instances in Additional Configuration
+files (existing table 455 style), using actually observed configuration source paths
+rather than inventing a data/ suffix. Log settings keep instance/host identity and
+relative paths remain unresolved. WIP labels and template assets are unchanged.
+Known AAC/Decision Manager launchers have readable service labels; membership still
+requires the existing startup evidence, not mere file presence. No Word delivery
+was generated. Auxiliary data-server architecture-diagram rendering remains outside
+this correction; do not claim it has been added to diagrams.
+
+Validation: 69 scope/classifier regressions passed; final 7-check confirmation covered
+six data-server tests and the corrected old credential-inventory expectation (excluded
+since v5.2.51). Downstream config/log/service tests: 56 passed. Human summary: 9 passed,
+including gawk/mawk/BusyBox. Launcher/environment parser: 39 passed; the independent
+required-values run had 28 passing checks before fixing its new test's expectation for
+an intentionally omitted dynamic PGDATA expression. Counts overlap, do not sum them.
+
+Reclassification of the existing inventory alone identifies three roots: WIP,
+AdvancedAnalyticsCommonDataServer and DecisionManagerCommonDataSvr. The original
+collection is unchanged and its failed SAS queries remain unresolved. Evidence:
+diagnostics/operations/sas94-data-servers-20261116/Original_Data_Server_Review.json.
+Manifest SHA-256 remains 7b0dca4e0ac9f3debe045c96edbc88eb1fca3080ec73060773d9b6667de6f30f.
+
+Release: dist/SAS94_Collector_v5.2.52.tar.gz
+SHA-256: 4bb0588538c20487ab8874e333dbf33692b6e87af450be561334c5526c9b1d1c
+Release verification: diagnostics/operations/sas94-data-servers-20261116/Validation.json
+and verify_release.py. Simulated SAS only; the actual SAS code 17 is not fixed or
+explained by this data-server discovery correction. Older releases are preserved.
+
 # Report-scoped collection and source folder tree — 5.2.51, 16 November 2026
 
 The operator requested only the sources required by the LEX-style implementation

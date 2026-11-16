@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.51
+VERSION=5.2.52
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -1305,6 +1305,9 @@ EOF
   set -- "$OUT/collection.json" "$OUT/validation/report.json" "$OUT/validation/events.jsonl" "$OUT/evidence/files.jsonl" "$OUT"/collection/*/facts.jsonl
   for human_shard in "$OUT"/collection/*/facts-[0-9]*.jsonl; do
     [ ! -f "$human_shard" ] || set -- "$@" "$human_shard"
+  done
+  for human_components in "$OUT/collection/sas_configuration/components.jsonl"; do
+    [ ! -f "$human_components" ] || set -- "$@" "$human_components"
   done
   for human_projection in "$OUT"/evidence/configuration/*.jsonl; do
     [ ! -f "$human_projection" ] || set -- "$@" "$human_projection"
