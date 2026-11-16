@@ -1,3 +1,49 @@
+# Short path dialogue and automatic SAS defaults — 5.2.46, 16 November 2026
+
+The path dialogue now asks for SASHome and SASConfig/SASCFG (or Lev1/Lev2)
+without the repeated explanatory paragraphs. The selected SASHome's readable,
+executable SASFoundation/9.4/sas is used automatically and displayed once.
+If missing, a short path question allows an explicit launcher or Enter to skip
+SAS queries. Another installation on PATH is not silently substituted.
+
+For that Foundation launcher, its readable sasv9.cfg is used automatically.
+Otherwise a unique readable BatchServer/WorkspaceServer sasv9.cfg under the
+selected configuration root or its Lev* directories is selected. Multiple
+candidates require an explicit choice; Enter uses SAS defaults. This selects
+the collector's batch configuration, not proof of a running server's settings.
+The batch-config fact distinguishes automatic from operator selection.
+Explicit --sas-executable/--sas-config overrides remain available; --sas-config -
+uses SAS defaults, and --skip-sas retains its existing no-SAS behavior.
+
+Optional empty paths now say Enter para saltar. With a suggestion, the prompt
+says Enter aceita; - salta. Skipping continues without that supplied path.
+Depot, Deployment Plan, additional roots, Grid and CA have short prompts;
+Metadata guidance is shortened without changing credential handling.
+The recommended configuration input is the SASConfig/SASCFG parent. A specific
+Lev1/Lev2 is also accepted as the initial root; other supplied roots or observed
+process paths can still contribute additional components. Existing local
+discovery and collection limits remain applicable.
+
+Archive: dist/SAS94_Collector_v5.2.46.tar.gz
+SHA-256: 90c9bc3bf7752f810b3c6ef54ac0aa6367628770c9d80ea756ea8063622c27ae
+Previous 5.2.37 through 5.2.45 archives/checksums remain unchanged; all 13 new
+members match source. 101 distinct source tests passed (94 existing/regression
+cases and seven new path cases). They cover parent/level inputs, automatic
+Foundation paths, missing/ambiguous batch choices, explicit overrides, prevention
+of a different PATH installation, symlinked launchers, skip semantics, protected
+credentials, failures/cancellation, multiple tiers, Word headings and terminal UI.
+Shell syntax and whitespace checks passed. The extracted final archive passed
+the exact Quickstart startup, short automatic-path dialogue, ambiguous-level
+choice, collection/import, output defaults, mouse/numeric selection, simulated
+SAS/Metadata and multiple-tier Word verification. The saved dialogue was inspected.
+No live customer SAS or physical SSH mouse session was tested.
+Evidence: diagnostics/operations/sas94-short-paths-20261116/Validation.json,
+automatic-paths.txt, startup-and-menu.txt and word-tier-heading.txt.
+
+The wider architecture/report risks in CHECKPOINT.md remain pending. The previous
+verified project backup is preserved; this release does not reapprove a customer
+report. Collection parsers, SAS query programs and JSONL schemas are unchanged.
+
 # Multiple explicit tiers and report declaration — 5.2.45, 15 November 2026
 
 The tier menu now asks "Quais são os tiers deste servidor?" and shows choices

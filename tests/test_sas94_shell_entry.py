@@ -293,7 +293,8 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                 metadata_defaults=None, tools=None, output=None, include_additional='',
                 expect_early_failure=False, config_setup=None, roles='metadata,workspace,object-spawner',
                 sas_home_setup=None, executable_answer=None, metadata_answer=None, batch_config_answer=None,
-                environment_answer='TEST', terminal='dumb', output_answer=None, cli_args=()):
+                environment_answer='TEST', terminal='dumb', output_answer=None, cli_args=(),
+                expect_batch_prompt=False, config_answer=None):
     tools = tools or tools_path(tmp_path, optional=('sha256sum', 'gzip', 'stty', 'setsid', 'basename'))
     config = fixture_config(tmp_path)
     if config_setup:
@@ -316,17 +317,20 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
     sequence += [('Diretoria de resultados [', str(output) if output_answer is None else output_answer),
                  ('Tiers deste servidor (', roles)]
     sequence += [
-        ('SASHome [', str(sas_home)),
-        ('Configuração SAS (raiz ou nível Lev1/Lev2) [', str(config)),
-        ('Executável SAS [', executable_answer if executable_answer is not None else str(fake) if fake else '-'),
+        ('SASHome ', str(sas_home)),
+        ('SASConfig/SASCFG (', str(config) if config_answer is None else str(config_answer)),
     ]
+    launcher = sas_home / 'SASFoundation/9.4/sas'
+    if '--sas-executable' not in cli_args and '--skip-sas' not in cli_args and not os.access(launcher, os.X_OK):
+        sequence.append(('Executável SAS (', executable_answer if executable_answer is not None else str(fake) if fake else ''))
+    if batch_config_answer not in (None, '') and not expect_batch_prompt:
+        cli_args = (*cli_args, '--sas-config', batch_config_answer)
+    if fake and expect_batch_prompt:
+        sequence.append(('Configuração batch (sasv9.cfg)', batch_config_answer or ''))
+    sequence += [('SAS Software Depot ', ''), ('Deployment Plan (plan.xml)', ''),
+                 ('Diretoria adicional de logs ', ''), ('Diretoria adicional de configurações/certificados ', '')]
     if fake:
-        sequence.append(('Configuração batch completa (opcional) [', batch_config_answer if batch_config_answer is not None
-                         else str(config / 'SASApp/WorkspaceServer/sasv9.cfg')))
-    sequence += [('SAS Software Depot [', '-'), ('Deployment Plan [', '-'),
-                 ('Diretoria adicional de logs [', '-'), ('Diretoria adicional de configurações/certificados [', '-')]
-    if fake:
-        sequence += [('Metadata Server [', metadata_answer if metadata_answer is not None
+        sequence += [('Metadata Server ', metadata_answer if metadata_answer is not None
                       else '' if metadata_defaults else 'metadata.fixture.example')]
     if fake and metadata_answer != '-' and not (metadata_answer == '' and not metadata_defaults):
         sequence += [('Porta Metadata [', '' if metadata_defaults else '8561'),
@@ -336,7 +340,7 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
     sequence += [('Iniciar a recolha? [s/N]: ', answer)
                  for answer in (confirm if isinstance(confirm, (list, tuple)) else [confirm])]
     optional_dialogue = {
-        'Outra raiz SAS (instalação/configuração; Enter para terminar)': '',
+        'Outra raiz SAS (': '',
         'Configuração Grid/LSF': '-',
         'Pretende incluir todos os componentes adicionais detetados? [S/n]: ': include_additional,
     }
@@ -611,7 +615,7 @@ def test_invalid_final_confirmation_reprompts_before_accepting_explicit_no(tmp_p
 
 
 @pytest.mark.parametrize('batch_answer', ['', '-'])
-def test_batch_enter_accepts_default_and_dash_omits_without_disabling_sas(tmp_path, batch_answer):
+def test_batch_automatic_default_and_explicit_cli_skip_keep_sas_running(tmp_path, batch_answer):
     executable, trace = make_fake_sas(tmp_path)
     code, transcript, output, _ = interactive(
         tmp_path, fake=executable, batch_config_answer=batch_answer, metadata_answer='-')
@@ -623,7 +627,7 @@ def test_batch_enter_accepts_default_and_dash_omits_without_disabling_sas(tmp_pa
         assert 'Metadata Server [metadata.fixture.example]' in transcript
     else:
         assert '-config' not in args
-    assert 'Consulta Metadata omitida nesta execução.' in transcript
+    assert 'Sem consulta Metadata.' in transcript
     assert 'Password Metadata (oculta):' not in transcript
     assert not (trace / 'metadata-argv.txt').exists()
     _, _, bundle = package(output)
@@ -638,8 +642,8 @@ def test_enter_without_metadata_suggestion_skips_query_and_keeps_local_evidence(
     code, transcript, output, hidden = interactive(
         tmp_path, fake=executable, config_setup=without_metadata, metadata_answer='')
     assert code == 0, transcript
-    assert 'Metadata Server []' in transcript
-    assert 'Consulta Metadata omitida nesta execução.' in transcript
+    assert 'Metadata Server (Enter para saltar)' in transcript
+    assert 'Sem consulta Metadata.' in transcript
     assert hidden is None and 'Password Metadata (oculta):' not in transcript
     assert not (trace / 'metadata-argv.txt').exists()
     assert (trace / 'runtime-argv.txt').exists()

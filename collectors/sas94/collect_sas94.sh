@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.45
+VERSION=5.2.46
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -20,6 +20,7 @@ COMPONENTS_AWK=$SCRIPT_DIR/classify_sas94_components.awk
 DISCOVERY_LIB=$SCRIPT_DIR/discovery_sas94.sh
 ENVIRONMENT_LIB=$SCRIPT_DIR/select_environment.sh
 CLIENT= ENVIRONMENT= SERVER_LABEL= ROLES= OUTPUT_ROOT= SAS_HOME= CONFIG_ROOT= SAS_EXE= SAS_CONFIG=
+SAS_CONFIG_SET=no SAS_CONFIG_SELECTION=operator-selected
 OUTPUT_ROOT=$SCRIPT_DIR/SAS94-RESULTADOS
 DEPLOYMENT_TYPE=
 ALL_IN_ONE_SELECTED=no
@@ -104,9 +105,14 @@ yes_no_prompt() {
 }
 path_prompt() {
   pp_label=$1 pp_default=$2 pp_kind=$3
-  [ -z "${4:-}" ] || printf '\n%s\n' "$4"
   while :; do
-    prompt "$pp_label [$pp_default] (- para omitir): "
+    if [ -n "$pp_default" ]; then
+      prompt "$pp_label [$pp_default] (Enter aceita; - salta): "
+    elif [ "${4:-}" = batch ]; then
+      prompt "$pp_label (Enter para usar o padrão do SAS): "
+    else
+      prompt "$pp_label (Enter para saltar): "
+    fi
     [ -n "$ANSWER" ] || ANSWER=$pp_default
     case $ANSWER in ''|-) P_RESULT=; return;; esac
     if { [ "$pp_kind" = dir ] && readable_dir "$ANSWER"; } || { [ "$pp_kind" = file ] && readable_file "$ANSWER"; } || { [ "$pp_kind" = executable ] && readable_executable "$ANSWER"; }; then P_RESULT=${ANSWER%/}; [ -n "$P_RESULT" ] || P_RESULT=/; return; fi
@@ -126,6 +132,24 @@ suggest_executable() {
   for se in "$@"; do
     if readable_executable "$se"; then SUGGESTION=$se; break; fi
   done
+}
+suggest_batch_config() {
+  SUGGESTION= BATCH_CANDIDATES= BATCH_COUNT=0
+  # The selected Foundation launcher has its own base configuration. Prefer
+  # that file over guessing an application context or a Lev1/Lev2 instance.
+  if [ -n "$SAS_HOME" ] && [ "$SAS_EXE" = "$SAS_HOME/SASFoundation/9.4/sas" ] && readable_file "$SAS_HOME/SASFoundation/9.4/sasv9.cfg"; then
+    SUGGESTION=$SAS_HOME/SASFoundation/9.4/sasv9.cfg
+    return
+  fi
+  [ -n "$CONFIG_ROOT" ] || return 0
+  for batch_candidate in "$CONFIG_ROOT"/*/BatchServer/sasv9.cfg "$CONFIG_ROOT"/*/WorkspaceServer/sasv9.cfg \
+    "$CONFIG_ROOT"/Lev[0-9]*/*/BatchServer/sasv9.cfg "$CONFIG_ROOT"/Lev[0-9]*/*/WorkspaceServer/sasv9.cfg; do
+    readable_file "$batch_candidate" || continue
+    BATCH_COUNT=$((BATCH_COUNT+1))
+    BATCH_CANDIDATES=${BATCH_CANDIDATES:+$BATCH_CANDIDATES$NL}$batch_candidate
+    SUGGESTION=$batch_candidate
+  done
+  [ "$BATCH_COUNT" -le 1 ] || SUGGESTION=
 }
 add_role() { case ",$ROLES," in *",$1,"*) ;; *) ROLES=${ROLES:+$ROLES,}$1;; esac; }
 parse_roles() {
@@ -275,6 +299,7 @@ Opções: --client --environment --server-label --roles --output-root
                              --engagement-collaboration --engagement-scope
         Report date reuses Document History; section 3.3 uses standard text.
         --sas-home --config-root --sas-executable --sas-config --depot --plan
+        --sas-config - (usar o padrão do SAS, sem seleção automática)
         --logs (repetível) --additional (repetível) --grid-config --tls-ca
         --metadata-server --metadata-port --metadata-repository --metadata-user
         --account-type --skip-sas --offline --non-interactive --yes
@@ -307,7 +332,7 @@ while [ "$#" -gt 0 ]; do
     --engagement-preparation) clean_text "$2" || fail 'Invalid preparation summary.'; ENGAGEMENT_PREPARATION=$2;;
     --engagement-collaboration) clean_text "$2" || fail 'Invalid collaboration summary.'; ENGAGEMENT_COLLABORATION=$2;;
     --engagement-scope) clean_text "$2" || fail 'Invalid engagement scope.'; ENGAGEMENT_SCOPE=$2;;
-    --output-root) OUTPUT_ROOT=$2;; --sas-home) [ -n "$SAS_HOME" ] || SAS_HOME=$2; SAS_HOMES=${SAS_HOMES:+$SAS_HOMES$NL}$2;; --config-root) [ -n "$CONFIG_ROOT" ] || CONFIG_ROOT=$2; CONFIG_ROOTS=${CONFIG_ROOTS:+$CONFIG_ROOTS$NL}$2;; --sas-executable) SAS_EXE=$2;; --sas-config) SAS_CONFIG=$2;;
+    --output-root) OUTPUT_ROOT=$2;; --sas-home) [ -n "$SAS_HOME" ] || SAS_HOME=$2; SAS_HOMES=${SAS_HOMES:+$SAS_HOMES$NL}$2;; --config-root) [ -n "$CONFIG_ROOT" ] || CONFIG_ROOT=$2; CONFIG_ROOTS=${CONFIG_ROOTS:+$CONFIG_ROOTS$NL}$2;; --sas-executable) SAS_EXE=$2;; --sas-config) SAS_CONFIG=$2; SAS_CONFIG_SET=yes; [ "$SAS_CONFIG" != - ] || SAS_CONFIG=;;
     --depot) DEPOT=$2;; --plan) PLAN=$2;; --logs) LOG_ROOTS=${LOG_ROOTS:+$LOG_ROOTS$NL}$2;; --additional) ADDITIONAL_ROOTS=${ADDITIONAL_ROOTS:+$ADDITIONAL_ROOTS$NL}$2;;
     --grid-config) GRID_ROOT=$2;; --tls-ca) TLS_CA=$2;; --metadata-server) META_HOST=$2;; --metadata-port) META_PORT=$2; META_PORT_SET=yes;; --metadata-repository) META_REPOSITORY=$2; META_REPOSITORY_SET=yes;;
     --include-additional) case $2 in yes|no) INCLUDE_ADDITIONAL=$2; INCLUDE_SET=yes;; *) fail "Usar --include-additional yes ou no.";; esac;;
@@ -338,7 +363,7 @@ if [ "$NONINTERACTIVE" = no ]; then
   [ -n "$CLIENT" ] || { prompt 'Cliente: '; CLIENT=$ANSWER; }
   if [ -z "$CUSTOMER_WEBSITE" ]; then
     while :; do
-      prompt 'Website oficial do cliente (para obter o logótipo; HTTPS; Enter para omitir): '
+      prompt 'Website oficial do cliente (para obter o logótipo; HTTPS; Enter para saltar): '
       [ -n "$ANSWER" ] || break
       if website_url "$ANSWER"; then CUSTOMER_WEBSITE=$ANSWER; break; fi
       printf '\n%s\n' 'Endereço inválido. Exemplo: https://www.exemplo.pt/'
@@ -348,7 +373,7 @@ if [ "$NONINTERACTIVE" = no ]; then
   [ -n "$ENVIRONMENT" ] || select_environment
   if [ -z "$DOCUMENT_AUTHOR" ]; then
     while :; do
-      prompt 'Autor do documento (preenche o campo de autor no relatório; Enter para omitir): '
+      prompt 'Autor do documento (preenche o campo de autor no relatório; Enter para saltar): '
       [ -n "$ANSWER" ] || break
       if clean_text "$ANSWER"; then DOCUMENT_AUTHOR=$ANSWER; break; fi
       say 'Indique um nome sem caracteres de controlo.'
@@ -378,35 +403,47 @@ if [ "$NONINTERACTIVE" = no ]; then
     done
     apply_single_machine_selection
   fi
-  section 'Caminhos da instalação SAS'
-  say 'Enter aceita a sugestão entre [ ]; se [ ] estiver vazio, não indica um caminho.'
-  say 'Escreva - para omitir mesmo quando existe uma sugestão.'
-  say 'Omitir não apaga nem altera ficheiros, mas pode reduzir a informação recolhida.'
-  say 'Outros caminhos e processos podem permitir descobrir uma origem omitida.'
-  if [ -z "$SAS_HOME" ]; then suggest "$SAS_HOME_HINT" "${SASHOME:-}" /opt/sas/SASHome /opt/sas/sashome /opt/sas/sasbin /app/sas/SASHome /app/sas/sashome /opt/SASHome; path_prompt 'SASHome' "$SUGGESTION" dir 'SASHome: diretoria dos produtos instalados, por exemplo /opt/sas/SASHome.'; SAS_HOME=$P_RESULT; fi
-  if [ -z "$CONFIG_ROOT" ]; then suggest "${SAS_CONFIG_ROOT:-}" /opt/sas/config /opt/sas/sascfg /app/sas/config; path_prompt 'Configuração SAS (raiz ou nível Lev1/Lev2)' "$SUGGESTION" dir 'Configuração SAS: diretoria que contém Lev1/Lev2, ou o próprio nível.
-Contém as configurações dos serviços.'; CONFIG_ROOT=$P_RESULT; fi
-  if [ -z "$SAS_EXE" ] && [ "$SKIP_SAS" = no ]; then suggest_executable "${SAS_HOME:+$SAS_HOME/SASFoundation/9.4/sas}" "$(command -v sas 2>/dev/null)"; path_prompt 'Executável SAS' "$SUGGESTION" executable 'Executável SAS: programa usado nas consultas SAS.
-Se omitir, recolhe ficheiros e sistema, sem sessões SAS nem consulta Metadata.'; SAS_EXE=$P_RESULT; fi
-  if [ -n "$SAS_EXE" ] && [ -z "$SAS_CONFIG" ]; then suggest "${CONFIG_ROOT:+$CONFIG_ROOT/SASApp/BatchServer/sasv9.cfg}" "${CONFIG_ROOT:+$CONFIG_ROOT/SASApp/WorkspaceServer/sasv9.cfg}" "${SAS_HOME:+$SAS_HOME/SASFoundation/9.4/sasv9.cfg}"; path_prompt 'Configuração batch completa (opcional)' "$SUGGESTION" file 'Configuração batch: sasv9.cfg completo usado ao iniciar SAS;
-não indique apenas sasv9_usermods.cfg. Se omitir, usa os defaults do executável.'; SAS_CONFIG=$P_RESULT; fi
-  section 'Fontes complementares (opcionais)'
-  if [ -z "$DEPOT" ]; then suggest "${SAS_DEPOT:-}" /opt/sas/depot /app/sas/depot; path_prompt 'SAS Software Depot' "$SUGGESTION" dir 'SAS Software Depot: diretoria dos ficheiros de instalação descarregados da SAS.
-Pode já não existir nesta máquina.'; DEPOT=$P_RESULT; fi
-  if [ -z "$PLAN" ]; then suggest "${DEPOT:+$DEPOT/plan.xml}" "${CONFIG_ROOT:+$CONFIG_ROOT/Utilities/plan.xml}"; path_prompt 'Deployment Plan' "$SUGGESTION" file 'Deployment Plan: ficheiro plan.xml usado na instalação; descreve os componentes
-e a distribuição planeada pelas máquinas. Pode não refletir alterações posteriores.
-Se não o tiver, omita; a recolha continua com as restantes fontes.'; PLAN=$P_RESULT; fi
-  if [ -z "$LOG_ROOTS" ]; then path_prompt 'Diretoria adicional de logs' '' dir 'Logs adicionais: indique apenas se há logs fora das raízes já selecionadas.'; LOG_ROOTS=$P_RESULT; fi
-  if [ -z "$ADDITIONAL_ROOTS" ]; then path_prompt 'Diretoria adicional de configurações/certificados' '' dir 'Configurações/certificados adicionais: outra diretoria relevante
-fora das raízes já indicadas.'; ADDITIONAL_ROOTS=$P_RESULT; fi
+  section 'Caminhos SAS'
+  if [ -z "$SAS_HOME" ]; then suggest "$SAS_HOME_HINT" "${SASHOME:-}" /opt/sas/SASHome /opt/sas/sashome /opt/sas/sasbin /app/sas/SASHome /app/sas/sashome /opt/SASHome; path_prompt 'SASHome' "$SUGGESTION" dir; SAS_HOME=$P_RESULT; fi
+  if [ -z "$CONFIG_ROOT" ]; then suggest "${SAS_CONFIG_ROOT:-}" /opt/sas/config /opt/sas/sascfg /app/sas/config; path_prompt 'SASConfig/SASCFG (ou Lev1/Lev2)' "$SUGGESTION" dir; CONFIG_ROOT=$P_RESULT; fi
+  if [ -z "$SAS_EXE" ] && [ "$SKIP_SAS" = no ]; then
+    suggest_executable "${SAS_HOME:+$SAS_HOME/SASFoundation/9.4/sas}"
+    if [ -n "$SUGGESTION" ]; then SAS_EXE=$SUGGESTION
+    else
+      say 'Executável SAS não encontrado automaticamente.'
+      path_prompt 'Executável SAS' '' executable
+      SAS_EXE=$P_RESULT
+    fi
+  fi
+  if [ "$SKIP_SAS" = no ] && [ -n "$SAS_EXE" ]; then
+    say "Executável SAS: $SAS_EXE"
+    if [ "$SAS_CONFIG_SET" = no ]; then
+      suggest_batch_config
+      if [ -n "$SUGGESTION" ]; then
+        SAS_CONFIG=$SUGGESTION
+        SAS_CONFIG_SELECTION=automatically-selected
+      else
+        if [ "$BATCH_COUNT" -gt 1 ]; then
+          say 'Várias configurações batch encontradas:'
+          say "$BATCH_CANDIDATES"
+        fi
+        path_prompt 'Configuração batch (sasv9.cfg)' '' file batch
+        SAS_CONFIG=$P_RESULT
+      fi
+    fi
+    say "Configuração batch: ${SAS_CONFIG:-padrão do SAS}"
+  fi
+  section 'Caminhos opcionais'
+  if [ -z "$DEPOT" ]; then suggest "${SAS_DEPOT:-}" /opt/sas/depot /app/sas/depot; path_prompt 'SAS Software Depot' "$SUGGESTION" dir; DEPOT=$P_RESULT; fi
+  if [ -z "$PLAN" ]; then suggest "${DEPOT:+$DEPOT/plan.xml}" "${CONFIG_ROOT:+$CONFIG_ROOT/Utilities/plan.xml}"; path_prompt 'Deployment Plan (plan.xml)' "$SUGGESTION" file; PLAN=$P_RESULT; fi
+  if [ -z "$LOG_ROOTS" ]; then path_prompt 'Diretoria adicional de logs' '' dir; LOG_ROOTS=$P_RESULT; fi
+  if [ -z "$ADDITIONAL_ROOTS" ]; then path_prompt 'Diretoria adicional de configurações/certificados' '' dir; ADDITIONAL_ROOTS=$P_RESULT; fi
   while :; do
-    path_prompt 'Outra raiz SAS (instalação/configuração; Enter para terminar)' '' dir 'Outra raiz SAS: acrescente outra instalação ou configuração nesta máquina.
-Enter termina esta lista.'
+    path_prompt 'Outra raiz SAS' '' dir
     [ -n "$P_RESULT" ] || break
     ADDITIONAL_ROOTS=${ADDITIONAL_ROOTS:+$ADDITIONAL_ROOTS$NL}$P_RESULT
   done
-  if [ -z "$GRID_ROOT" ]; then suggest "${LSF_ENVDIR:-}" "${LSF_CONFDIR:-}"; path_prompt 'Configuração Grid/LSF (se existente)' "$SUGGESTION" dir 'Grid/LSF: diretoria de configuração do gestor de trabalhos, se usado
-neste ambiente. Sem Grid/LSF, pode omitir.'; GRID_ROOT=$P_RESULT; fi
+  if [ -z "$GRID_ROOT" ]; then suggest "${LSF_ENVDIR:-}" "${LSF_CONFDIR:-}"; path_prompt 'Configuração Grid/LSF' "$SUGGESTION" dir; GRID_ROOT=$P_RESULT; fi
 fi
 if [ "$NONINTERACTIVE" = yes ] && [ "$SKIP_SAS" = no ] && [ -z "$SAS_EXE" ] && [ -n "$SAS_HOME" ]; then
   # Only the selected installation in unattended mode: do not silently fall
@@ -461,13 +498,12 @@ fi
 if [ "$NONINTERACTIVE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$SAS_EXE" ]; then
   metadata_suggestions
   section 'Consulta ao servidor Metadata (opcional)'
-  say 'Metadata guarda definições SAS como servidores, bibliotecas e ligações.'
-  say 'A consulta precisa de uma conta com acesso de leitura.'
-  say 'Indique o hostname/IP de ligação Metadata; pode ser um alias de serviço.'
-  say 'Enter aceita o servidor sugerido; sem sugestão, omite.'
-  say 'Escreva - para omitir mesmo com sugestão. Se omitir, não há consulta ao Metadata;'
-  say 'a recolha local e a sessão SAS continuam.'
-  prompt "Metadata Server [$META_HOST] (- para omitir): "; META_HOST=${ANSWER:-$META_HOST}; [ "$META_HOST" != - ] || META_HOST=
+  if [ -n "$META_HOST" ]; then
+    prompt "Metadata Server [$META_HOST] (Enter aceita; - salta): "
+  else
+    prompt 'Metadata Server (Enter para saltar): '
+  fi
+  META_HOST=${ANSWER:-$META_HOST}; [ "$META_HOST" != - ] || META_HOST=
   if [ -n "$META_HOST" ]; then
     case $META_HOST in *[!A-Za-z0-9_.:-]*) fail 'Hostname/IP Metadata inválido.';; esac
     prompt "Porta Metadata [$META_PORT]: "; META_PORT=${ANSWER:-$META_PORT}
@@ -477,8 +513,7 @@ if [ "$NONINTERACTIVE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$SAS_EXE" ]; then
     prompt "Tipo de conta (administrativa/técnica/outra) [$ACCOUNT_TYPE]: "; ACCOUNT_TYPE=${ANSWER:-$ACCOUNT_TYPE}
     prompt "Utilizador Metadata [$META_USER]: "; META_USER=${ANSWER:-$META_USER}
     clean_text "$META_REPOSITORY" && clean_text "$META_USER" && clean_text "$ACCOUNT_TYPE" || fail 'Ligação Metadata incompleta.'
-    if [ -z "$TLS_CA" ]; then path_prompt 'Ficheiro CA para a configuração TLS existente (opcional)' '' file 'CA: ficheiro de certificados das entidades certificadoras usado
-pela ligação TLS existente, se necessário.'; TLS_CA=$P_RESULT; fi
+    if [ -z "$TLS_CA" ]; then path_prompt 'Ficheiro CA (TLS)' '' file; TLS_CA=$P_RESULT; fi
     has stty && [ -t 0 ] || fail 'A password exige um terminal com stty; não foi lida.'
     TTY_STATE=$(stty -g) || fail 'Não foi possível proteger a entrada.'
     stty -echo || fail 'Não foi possível ocultar a password.'
@@ -488,8 +523,7 @@ pela ligação TLS existente, se necessário.'; TLS_CA=$P_RESULT; fi
     printf '\n' >&2
     clean_text "$S94_PASSWORD" || fail 'Password vazia, excessiva ou com caracteres de controlo.'
   else
-    say 'Consulta Metadata omitida nesta execução.'
-    say 'As definições acessíveis apenas por esta consulta ficarão em falta.'
+    say 'Sem consulta Metadata.'
   fi
 fi
 section 'Resumo das opções'
@@ -503,7 +537,7 @@ tier_labels "$ROLES"
 say "Função indicada para este servidor: $TIER_LABELS"
 say "Saída: $OUTPUT_ROOT"
 say "SASHome: ${SAS_HOME:-não indicado} | Configuração: ${CONFIG_ROOT:-não indicada}"
-say "SAS batch: ${SAS_EXE:-indisponível} | Metadata: ${META_HOST:-omitido} | Repositório: $META_REPOSITORY"
+say "SAS batch: ${SAS_EXE:-indisponível} | Metadata: ${META_HOST:-não indicado} | Repositório: $META_REPOSITORY"
 say 'Recolha de leitura; sem autoexec da instalação, alterações de serviços ou dados das tabelas.'
 say 'A descobrir componentes locais antes da confirmação. Esta etapa pode demorar alguns minutos.'
 if [ -n "$META_HOST" ]; then say 'A consulta Metadata usa a ligação indicada durante esta descoberta.'
@@ -1219,7 +1253,7 @@ if [ "$OFFLINE" = no ]; then
   if [ -n "$SAS_CONFIG" ]; then
     config_state=not_found
     readable_file "$SAS_CONFIG" && config_state=confirmed
-    scalar_fact sas_installation sas.paths.batch_config "$SAS_CONFIG" "$SAS_CONFIG" 'operator-selected batch configuration; readability only, not proof of active server configuration' "$config_state" live_system
+    scalar_fact sas_installation sas.paths.batch_config "$SAS_CONFIG" "$SAS_CONFIG" "$SAS_CONFIG_SELECTION batch configuration; readability only, not proof of active server configuration" "$config_state" live_system
   fi
   printf '%s\n' "$SAS_HOMES" | while IFS= read -r summary_home; do
     [ -n "$summary_home" ] || continue

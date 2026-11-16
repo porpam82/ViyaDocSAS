@@ -50,7 +50,7 @@ def assert_batch_completed(directory, trace, launcher, phase='runtime'):
 
 
 @pytest.mark.parametrize('target_kind', ['relative', 'absolute'])
-def test_sashome_suggests_linked_launcher_and_enter_runs_both_queries(tmp_path, target_kind):
+def test_sashome_automatically_uses_linked_launcher_and_runs_both_queries(tmp_path, target_kind):
     executable, trace = traced_sas(tmp_path)
     tools = tools_path(tmp_path, optional=('stty',))
     for absent in ('python', 'python3', 'readlink', 'realpath', 'jq', 'xmlstarlet'):
@@ -67,7 +67,9 @@ def test_sashome_suggests_linked_launcher_and_enter_runs_both_queries(tmp_path, 
     )
     assert code == 0, transcript
     assert hidden is True
-    assert 'Executável SAS [{}]'.format(launcher) in transcript
+    assert 'Executável SAS: {}'.format(launcher) in transcript
+    assert 'Executável SAS (' not in transcript
+    assert 'Configuração batch (sasv9.cfg)' not in transcript
     assert 'Caminho indisponível, sem permissão ou com links simbólicos' not in transcript
     directory, archives, bundle = package(output)
     assert archives and bundle['facts']

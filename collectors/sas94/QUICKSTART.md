@@ -1,25 +1,25 @@
-# SAS 9.4 technical collector — 5.2.45
+# SAS 9.4 technical collector — 5.2.46
 
-Copy **SAS94_Collector_v5.2.45.tar.gz** to the Linux SAS server. This one archive
+Copy **SAS94_Collector_v5.2.46.tar.gz** to the Linux SAS server. This one archive
 contains all required companion files. In the directory containing the archive,
 paste the following block; `&&` stops the sequence if extraction or directory
 selection fails:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.45.tar.gz &&
-cd SAS94_Collector_v5.2.45 &&
+tar -xzf SAS94_Collector_v5.2.46.tar.gz &&
+cd SAS94_Collector_v5.2.46 &&
 sh collect_sas94.sh
 ```
 
 The optional `.tar.gz.sha256` file is not required to start collection. If you
 copied it too and `sha256sum` is available, you can check the archive separately
-with `sha256sum -c SAS94_Collector_v5.2.45.tar.gz.sha256` in the archive's directory.
+with `sha256sum -c SAS94_Collector_v5.2.46.tar.gz.sha256` in the archive's directory.
 Do not run that optional command when the checksum file has not been copied.
 
-The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.45` and the
+The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.46` and the
 `Cliente:` prompt. Answer the dialogue in the same terminal. If it is already
 showing this prompt, collection setup has started; do not paste shell commands
-into that prompt. Results default to `SAS94_Collector_v5.2.45/SAS94-RESULTADOS`,
+into that prompt. Results default to `SAS94_Collector_v5.2.46/SAS94-RESULTADOS`,
 inside the extracted collector folder. Enter accepts this location; type another
 absolute path at the output prompt to change it. The collector creates the folder
 when needed. This default also applies when started from another directory or
@@ -41,7 +41,7 @@ the installation and, if applicable, execute SAS batch and read Metadata.
 
 O arranque mostra a versão em execução. Se ainda aparecer 5.2.38 no nome da
 pasta, copie e extraia o novo arquivo e execute o script dentro de
-`SAS94_Collector_v5.2.45`. Uma cópia antiga não se atualiza automaticamente.
+`SAS94_Collector_v5.2.46`. Uma cópia antiga não se atualiza automaticamente.
 
 Na escolha do ambiente, a lista aparece no próprio diálogo, sem mudar de ecrã
 nem apagar as perguntas anteriores. Marque **uma** opção:
@@ -79,34 +79,65 @@ pasta do collector; para mudar, escreva outro caminho absoluto.
 
 O **website oficial do cliente** serve para procurar o logótipo na preparação
 do relatório, no posto de trabalho. O collector apenas guarda o endereço.
-O **autor do documento** preenche o campo de autor no relatório. Enter omite
+O **autor do documento** preenche o campo de autor no relatório. Enter salta
 qualquer um destes campos para ser completado mais tarde.
 
 O diálogo está dividido em secções. Nas perguntas de sim/não, responda `s` ou `n`;
 Enter escolhe a letra em maiúscula (`[s/N]` = não; `[S/n]` = sim). Também são aceites
 `sim`, `não`, `nao`, `y`, `yes` e `no`. Texto inválido faz repetir a pergunta.
 
-Nos campos de caminhos e no servidor Metadata:
+Nos caminhos, **saltar** significa continuar sem preencher esse campo:
 
-- **Enter com sugestão entre `[ ]`** aceita essa sugestão.
-- **Enter com `[ ]` vazio** não fornece um valor.
-- **`-`** omite o valor, mesmo quando há uma sugestão.
+- **Enter para saltar**: continua sem indicar um caminho.
+- **Enter aceita; - salta**: Enter usa o caminho sugerido; `-` continua sem ele.
 
-Omitir não apaga nem altera ficheiros. Pode reduzir a informação recolhida;
-a descoberta através de outras raízes/processos pode ainda encontrar essa origem.
+Em **SASConfig/SASCFG**, indique de preferência a pasta que contém Lev1/Lev2,
+por exemplo `/opt/sasinside/SASConfig`. Também pode indicar diretamente
+`/opt/sasinside/SASConfig/Lev1` como raiz inicial desse nível. Outras raízes
+indicadas ou caminhos identificados nos processos podem acrescentar componentes.
 
-| Campo | O que indicar / efeito de omitir |
+O executável SAS é procurado em `SASHome/SASFoundation/9.4/sas`. Quando encontrado,
+é usado e mostrado automaticamente. O `sasv9.cfg` dessa mesma instalação também
+é usado automaticamente. Se faltar, procura-se uma configuração BatchServer ou
+WorkspaceServer na raiz indicada ou nos seus níveis. Uma única candidata é usada;
+várias candidatas exigem escolha. Sem configuração indicada, pode usar o padrão
+do SAS. Não é escolhido outro SAS do PATH quando falta o da instalação indicada.
+
+Exemplo do fluxo normal:
+
+```text
+--- Caminhos SAS ---
+
+SASHome (Enter para saltar): /opt/sasinside/SASHome
+
+SASConfig/SASCFG (ou Lev1/Lev2) (Enter para saltar): /opt/sasinside/SASConfig
+Executável SAS: /opt/sasinside/SASHome/SASFoundation/9.4/sas
+Configuração batch: /opt/sasinside/SASHome/SASFoundation/9.4/sasv9.cfg
+
+--- Caminhos opcionais ---
+
+SAS Software Depot (Enter para saltar):
+
+Deployment Plan (plan.xml) (Enter para saltar):
+```
+
+| Campo | O que indicar |
 | --- | --- |
-| SASHome | Diretoria dos produtos SAS instalados. |
-| Configuração SAS | Diretoria que contém Lev1/Lev2, ou o próprio nível. |
-| Executável SAS | Ficheiro `SASFoundation/9.4/sas`. Se omitir, não são iniciadas sessões SAS nem consultas Metadata; mantém-se a recolha de ficheiros/sistema. |
-| Configuração batch completa | `sasv9.cfg` completo usado ao iniciar SAS, não apenas `sasv9_usermods.cfg`. Enter aceita a sugestão; `-` usa os defaults do executável. |
-| SAS Software Depot | Diretoria dos ficheiros de instalação descarregados da SAS; pode já não estar presente. |
-| Deployment Plan | Ficheiro `plan.xml` usado na instalação, com componentes e distribuição planeada pelas máquinas. Pode não refletir alterações posteriores. É opcional; se omitido, usam-se as restantes fontes. |
-| Logs/configurações/certificados adicionais | Outras diretorias relevantes fora das raízes já indicadas. |
-| Outra raiz SAS | Outra instalação/configuração na mesma máquina; Enter termina a lista. |
-| Grid/LSF | Diretoria de configuração do gestor de trabalhos, se usado no ambiente. |
-| Metadata Server | Hostname/IP usado na ligação Metadata (pode ser um alias de serviço), não um caminho. Omitir impede a consulta Metadata nesta execução; ficheiros locais e sessão SAS continuam. As definições acessíveis apenas por essa consulta ficam em falta. |
+| SASHome | Pasta dos produtos instalados. |
+| SASConfig/SASCFG | Pasta que contém Lev1/Lev2, ou um nível específico. |
+| Executável SAS | Automático quando encontrado; caso contrário, indicar o caminho ou saltar. Saltar mantém a recolha local, sem sessões SAS/Metadata. |
+| Configuração batch | Automática quando identificada; em caso de dúvida, indicar um `sasv9.cfg` completo ou usar o padrão do SAS. |
+| SAS Software Depot | Pasta dos ficheiros de instalação, se disponível. |
+| Deployment Plan | Ficheiro `plan.xml` da instalação, se disponível. |
+| Logs/configurações/certificados adicionais | Pastas relevantes fora das raízes já indicadas. |
+| Outra raiz SAS | Outra instalação/configuração; Enter termina a lista. |
+| Grid/LSF | Pasta de configuração Grid/LSF, se existir. |
+| Metadata Server | Hostname/IP de ligação. Saltar mantém a recolha local e a sessão SAS, sem consultar Metadata. |
+
+Para substituir os valores automáticos, use `--sas-executable /caminho/sas` e
+`--sas-config /caminho/sasv9.cfg`. `--sas-config -` usa o padrão do SAS;
+`--skip-sas` desativa sessões SAS e consultas Metadata. Os ficheiros recolhidos
+continuam sujeitos à disponibilidade e às permissões da conta.
 
 Selecionar funções locais ou fornecer `plan.xml` não substitui a ligação Metadata.
 Quando indicada, a consulta Metadata de leitura decorre durante a descoberta,
@@ -117,13 +148,13 @@ antes da confirmação final; a password continua oculta e não é pedida se omi
 The dialogue asks for customer/project, official customer website, environment,
 author, output directory, server tier and actual SAS paths. The server name is
 detected automatically.
-The SAS executable is suggested from the selected SASHome. If available, supply
+The SAS executable is selected automatically from the supplied SASHome when available. If available, supply
 Metadata connection details; its password is entered without terminal echo.
 Review discovered local components and confirm collection. Local tiers guide
 discovery. Only an explicit All in One choice declares the complete environment
 to be on this machine; other tiers do not decide the number of machines.
 
-The dialogue asks **Autor do documento (preenche o campo de autor no relatório; Enter para omitir)**
+The dialogue asks **Autor do documento (preenche o campo de autor no relatório; Enter para saltar)**
 after the environment question. You can provide it with `--document-author 'Name'`.
 It is recorded as a manual declaration, not inferred from the login account.
 The report uses that same author name in Reviewed By; no second name is requested.

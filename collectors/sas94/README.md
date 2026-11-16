@@ -1,10 +1,10 @@
-# Copy and start instructions — collector 5.2.45
+# Copy and start instructions — collector 5.2.46
 
-Copy the single `SAS94_Collector_v5.2.45.tar.gz` archive. From its directory:
+Copy the single `SAS94_Collector_v5.2.46.tar.gz` archive. From its directory:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.45.tar.gz &&
-cd SAS94_Collector_v5.2.45 &&
+tar -xzf SAS94_Collector_v5.2.46.tar.gz &&
+cd SAS94_Collector_v5.2.46 &&
 sh collect_sas94.sh
 ```
 
@@ -13,7 +13,7 @@ collector failure. The command sequence stops if extraction fails. At the
 `Cliente:` prompt, answer the collector dialogue rather than pasting more shell
 commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
 
-Version 5.2.45 keeps the environment menu inline in the existing terminal
+Version 5.2.46 keeps the environment menu inline in the existing terminal
 dialogue, without switching screens or clearing previous questions. The default
 output is `SAS94-RESULTADOS` inside the collector directory, even when launched
 from elsewhere. Enter accepts that folder; type another absolute path to change
@@ -21,7 +21,21 @@ it. An explicit `--output-root /path/to/results` overrides the default suggestio
 The website prompt explains its use for the report logo; the author prompt
 explains that it fills the report author field.
 
-After the output directory, version 5.2.45 asks which tiers are on this server.
+Version 5.2.46 shortens the path dialogue. Supply SASHome and either the
+SASConfig/SASCFG root or a specific Lev1/Lev2 directory. A readable executable
+under the selected SASHome is used automatically and displayed once. The base
+sasv9.cfg beside that Foundation launcher is preferred; otherwise a single
+readable BatchServer/WorkspaceServer configuration under the selected root or
+its levels is used. Missing or ambiguous paths are requested briefly. The
+collector never silently selects another SAS installation from PATH.
+
+Optional paths say Enter para saltar when empty. A suggested path explicitly
+says Enter aceita; - salta. Skipping continues without that supplied path.
+The Depot and Deployment Plan prompts have no explanatory paragraphs. Explicit
+--sas-executable and --sas-config overrides remain available; --sas-config -
+uses SAS defaults, while --skip-sas disables SAS/Metadata execution.
+
+After the output directory, version 5.2.46 asks which tiers are on this server.
 Choose one or more numbers separated by commas: 1,2 selects Metadata and Compute
 on the same server. The options contain names only; option 9 has been removed
 and is rejected if entered. Option 7 remains Single Machine (All in One).
@@ -711,6 +725,9 @@ See [page 01 mapping](../../docs/sas94/COVER.md) for field ownership, precise co
 
 
 # Recolha SAS 9.4 — Shell portátil v5.2
+
+Estas instruções descrevem a versão histórica v5.2. Para os comandos e perguntas
+atuais, siga o início deste ficheiro e [QUICKSTART.md](QUICKSTART.md).
 
 Executar `sh collect_sas94.sh` no servidor Linux, sem Python, jq, xmlstarlet ou instalação de software. Manter junto do script a biblioteca `discovery_sas94.sh`, os cinco ficheiros AWK, o catálogo TSV e os dois programas SAS incluídos. Os coletores Python/PowerShell anteriores continuam disponíveis separadamente.
 
