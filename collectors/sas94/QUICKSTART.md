@@ -1,25 +1,25 @@
-# SAS 9.4 technical collector — 5.2.49
+# SAS 9.4 technical collector — 5.2.50
 
-Copy **SAS94_Collector_v5.2.49.tar.gz** to the Linux SAS server. This one archive
+Copy **SAS94_Collector_v5.2.50.tar.gz** to the Linux SAS server. This one archive
 contains all required companion files. In the directory containing the archive,
 paste the following block; `&&` stops the sequence if extraction or directory
 selection fails:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.49.tar.gz &&
-cd SAS94_Collector_v5.2.49 &&
+tar -xzf SAS94_Collector_v5.2.50.tar.gz &&
+cd SAS94_Collector_v5.2.50 &&
 sh collect_sas94.sh
 ```
 
 The optional `.tar.gz.sha256` file is not required to start collection. If you
 copied it too and `sha256sum` is available, you can check the archive separately
-with `sha256sum -c SAS94_Collector_v5.2.49.tar.gz.sha256` in the archive's directory.
+with `sha256sum -c SAS94_Collector_v5.2.50.tar.gz.sha256` in the archive's directory.
 Do not run that optional command when the checksum file has not been copied.
 
-The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.49` and the
+The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.50` and the
 `Cliente:` prompt. Answer the dialogue in the same terminal. If it is already
 showing this prompt, collection setup has started; do not paste shell commands
-into that prompt. Results default to `SAS94_Collector_v5.2.49/SAS94-RESULTADOS`,
+into that prompt. Results default to `SAS94_Collector_v5.2.50/SAS94-RESULTADOS`,
 inside the extracted collector folder. Enter accepts this location; type another
 absolute path at the output prompt to change it. The collector creates the folder
 when needed. This default also applies when started from another directory or
@@ -41,7 +41,7 @@ the installation and, if applicable, execute SAS batch and read Metadata.
 
 O arranque mostra a versão em execução. Se ainda aparecer 5.2.38 no nome da
 pasta, copie e extraia o novo arquivo e execute o script dentro de
-`SAS94_Collector_v5.2.49`. Uma cópia antiga não se atualiza automaticamente.
+`SAS94_Collector_v5.2.50`. Uma cópia antiga não se atualiza automaticamente.
 
 Na escolha do ambiente, a lista aparece no próprio diálogo, sem mudar de ecrã
 nem apagar as perguntas anteriores. Marque **uma** opção:
@@ -164,6 +164,32 @@ continuam sujeitos à disponibilidade e às permissões da conta.
 Selecionar funções locais ou fornecer `plan.xml` não substitui a ligação Metadata.
 Quando indicada, a consulta Metadata de leitura decorre durante a descoberta,
 antes da confirmação final; a password continua oculta e não é pedida se omitir.
+
+## Relatório legível da recolha
+
+No final, abra **`reports/RELATORIO_RECOLHA.txt`** na pasta de resultados.
+O caminho completo aparece no ecrã. Não precisa de ler os JSONL.
+
+O relatório mostra:
+
+- O que foi executado e se as consultas SAS produziram resultados.
+- As falhas e limitações que precisam de revisão.
+- Os ficheiros originais e o que foi extraído de cada um.
+- O nome do extrato `CONFIG_NNNNNN.txt` onde pode ler os valores recolhidos.
+- Os ficheiros legíveis de sistema, hardware, produtos, serviços e logs.
+
+Os extratos mantêm caminhos e referências de origem. Um ficheiro apenas
+inventariado não tem necessariamente conteúdo exportado. O Collector guarda
+campos técnicos selecionados; não copia todos os ficheiros originais.
+As vistas em texto têm limites de tamanho, assinalados caso sejam atingidos.
+
+**Estado: parcial** significa que há informação incompleta ou indisponível.
+A criação do pacote não confirma que todas as consultas resultaram.
+Se o SAS falhar, o relatório mostra o código de saída e, quando reconhecido,
+o tipo de erro de arranque. As credenciais e os logs SAS brutos não são exportados.
+
+Antes de iniciar, o ecrã apresenta apenas servidor, tiers, caminhos e tipos de
+informação previstos. A lista detalhada fica nos resultados, sem ocupar o ecrã.
 
 ## Report information
 

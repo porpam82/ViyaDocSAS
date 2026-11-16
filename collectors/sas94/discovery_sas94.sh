@@ -317,27 +317,70 @@ selected_role_applies() {
   return 1
 }
 
+summary_paths() {
+  sp_label=$1 sp_paths=$2
+  while IFS= read -r sp_path; do
+    [ -z "$sp_path" ] || say "$sp_label: $sp_path"
+  done <<EOF
+$sp_paths
+EOF
+}
+
+collection_summary() {
+  section 'Confirmar recolha'
+  say "Cliente: $CLIENT"
+  say "Ambiente: $ENVIRONMENT"
+  say "Servidor: $OBSERVED_HOST"
+  if [ "$ALL_IN_ONE_SELECTED" = yes ]; then
+    say 'Tiers: Single Machine (All in One)'
+  else
+    tier_labels "$SELECTED_ROLES" observed
+    say "Tiers: $TIER_LABELS"
+  fi
+  if [ "$ALL_IN_ONE_SELECTED" != yes ] && [ "$DEPLOYMENT_TYPE" = 'Single Machine Deployment' ]; then
+    say 'Instalação: uma única máquina'
+  fi
+  [ "$DEPLOYMENT_TYPE" != 'Multi-Machine Deployment' ] || say 'Instalação: várias máquinas'
+  say ''
+  summary_paths SASHome "${SAS_HOMES:-não indicada}"
+  summary_paths SASConfig "${CONFIG_ROOTS:-não indicada}"
+  summary_paths Depot "$DEPOT"
+  summary_paths 'Deployment Plan' "$PLAN"
+  summary_paths 'Grid/LSF' "$GRID_ROOT"
+  summary_paths 'Logs adicionais' "$LOG_ROOTS"
+  summary_paths 'Outras pastas' "$ADDITIONAL_ROOTS"
+  say "Resultados: $OUTPUT_ROOT"
+  if [ "$META_COLLECTED" = yes ]; then
+    say "Metadata: $META_HOST"
+    say "Repositório: $META_REPOSITORY"
+  fi
+  say ''
+  say 'Informação prevista para o relatório:'
+  say '  - Configurações SAS/Web e localizações dos logs.'
+  say '    Exemplos: sasv9*.cfg, setenv.sh, Utilities e logconfig*.xml.'
+  say '  - Produtos, licenças e plano de instalação, quando disponíveis.'
+  [ "$OFFLINE" = yes ] || say '  - Sistema operativo e hardware deste servidor.'
+  [ "$META_COLLECTED" != yes ] || say '  - Servidores, bibliotecas e ligações do Metadata.'
+  if [ "$INCLUDE_ADDITIONAL" = no ]; then
+    say 'Âmbito: tiers selecionados e ficheiros comuns.'
+  fi
+  say ''
+  say 'Não altera configurações nem serviços SAS. Não copia dados das tabelas.'
+  say 'Lista dos ficheiros no pacote: reports/collected-files.txt'
+}
+
 confirm_discovered_components() {
-  section 'Revisão dos componentes e confirmação'
-  tier_labels "$SELECTED_ROLES"
-  say "Função indicada para este servidor: $TIER_LABELS"
-  say 'Componentes locais encontrados (presença não comprova funcionamento):'
-  dc_extra=0 dc_found_roles=
+  # The detailed component tree is retained by export_discovered_components.
+  # Console length must not grow with every unknown directory/candidate.
+  dc_extra=0
   while IFS="$TAB" read -r dc_id dc_type dc_role dc_root dc_state dc_count; do
-    say "  $dc_type | $dc_root | $dc_state"
-    dc_found_roles=${dc_found_roles:+$dc_found_roles,}$dc_role
     if ! selected_role_applies "$dc_role"; then dc_extra=$((dc_extra+1)); fi
   done < "$S94_PRIVATE/discovery-preview"
-  tier_labels "$dc_found_roles" observed
-  say "Funções sugeridas pela descoberta local: $TIER_LABELS"
-  say "Instalação do ambiente completo: ${DEPLOYMENT_TYPE:-por confirmar}"
-  if [ -f "$OUT/collection/services/components.jsonl" ]; then
-    say "Candidatos de processos/serviços sem caminho de configuração identificado: $(wc -l < "$OUT/collection/services/components.jsonl") (mantidos como parciais)."
-  fi
   if [ "$dc_extra" -gt 0 ]; then
-    say "Componentes adicionais relativamente à seleção: $dc_extra"
     if [ "$NONINTERACTIVE" = no ] && [ "$INCLUDE_SET" = no ]; then
-      yes_no_prompt 'Pretende incluir todos os componentes adicionais detetados? [S/n]: ' yes
+      say ''
+      say 'Foram encontrados ficheiros técnicos além dos tiers selecionados.'
+      yes_no_prompt 'Incluir também esses ficheiros? [S/n]: ' yes
       INCLUDE_ADDITIONAL=$YES_NO_RESULT
     fi
   fi
@@ -348,15 +391,11 @@ confirm_discovered_components() {
       for dc_r in $dc_roles; do add_role "$dc_r"; case $dc_r in grid-control|grid-execution) add_role grid;; esac; done
     fi
   done < "$S94_PRIVATE/discovery-preview"
-  case ,$SELECTED_ROLES, in
-    *,auto,*|*,all,*) tier_labels "$ROLES" observed;;
-    *) tier_labels "$ROLES";;
-  esac
-  say "Recolha prevista neste servidor: $TIER_LABELS"
+  collection_summary
   if [ "$YES" = no ]; then
     [ "$NONINTERACTIVE" = no ] || fail 'Modo não interativo exige --yes para iniciar.'
     yes_no_prompt 'Iniciar a recolha? [s/N]: ' no
-    if [ "$YES_NO_RESULT" = no ]; then CANCELLED=yes; say 'Recolha cancelada após descoberta; consultas de leitura já efetuadas não alteraram SAS.'; exit 0; fi
+    if [ "$YES_NO_RESULT" = no ]; then CANCELLED=yes; say 'Recolha cancelada. Nenhum pacote foi criado.'; exit 0; fi
   fi
 }
 
@@ -410,7 +449,10 @@ AWK
   then append_facts "$OUT/collection/sas_configuration/web-inventory.jsonl" "$S94_PRIVATE/web-inventory.jsonl"
   else event web_inventory_export partial inventory_projection_failed; fi
   S94_SELECTED=$SELECTED_ROLES S94_EFFECTIVE=$ROLES S94_INCLUDE=$INCLUDE_ADDITIONAL S94_SOURCE=operator_prompt S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
-    awk -f "$JSON_AWK" -f - >> "$OUT/collection/sas_configuration/facts.jsonl" <<'AWK'
+    awk -f "$JSON_AWK" -f - > "$S94_PRIVATE/discovery-policy.jsonl" <<'AWK'
 BEGIN {emit("collection.discovery.policy","{\"selected_roles\":" s94_string(ENVIRON["S94_SELECTED"]) ",\"effective_roles\":" s94_string(ENVIRON["S94_EFFECTIVE"]) ",\"include_additional\":" jquote(ENVIRON["S94_INCLUDE"]) ",\"scope\":\"bounded local filesystem/process/service discovery; Metadata paths never scanned\",\"search_order\":\"shared breadth-first queue; directories yield after 128 entries\",\"non_runtime_content_policy\":\"reference, historical_candidate and recognized payload boundaries inventoried as partial; contents not interpreted\"}","confirmed","manual_user","discovery scope confirmation",0)}
 AWK
+  # Keep this final scope record separate: the configuration stream can already
+  # be at the importer's 16 MiB limit after file collection.
+  append_facts "$OUT/collection/sas_configuration/discovery-policy.jsonl" "$S94_PRIVATE/discovery-policy.jsonl"
 }

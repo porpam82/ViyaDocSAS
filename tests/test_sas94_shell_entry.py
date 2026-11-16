@@ -267,6 +267,11 @@ if command -v sha256sum >/dev/null 2>&1; then
 fi
 printf '%s\n' "$password"
 printf '%s\n' "$password" > "$log"
+case "$mode" in
+ startup_option) printf 'ERROR: Unrecognized SAS option name.\n' >> "$log"; exit 17;;
+ startup_license) printf 'ERROR: The SAS license has expired.\n' >&2; exit 17;;
+ startup_unknown) printf 'Unclassified synthetic startup failure.\n' >&2; exit 17;;
+esac
 if [ "$mode" = timeout ] && [ "$phase" = runtime ]; then
  sleep 60 &
  printf '%s\n' "$!" > "$trace/child-pid"
@@ -355,7 +360,7 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                  for answer in (confirm if isinstance(confirm, (list, tuple)) else [confirm])]
     optional_dialogue = {
         'Configuração Grid/LSF': '-',
-        'Pretende incluir todos os componentes adicionais detetados? [S/n]: ': include_additional,
+        'Incluir também esses ficheiros? [S/n]: ': include_additional,
     }
     optional_positions = {prompt: 0 for prompt in optional_dialogue}
     master, slave = pty.openpty()
@@ -446,7 +451,7 @@ def test_output_directory_default_is_next_to_script_and_overrides_remain_optiona
     assert code == 0, transcript
     suggested = default if destination_choice == 'default' else cli_output
     assert f'Diretoria de resultados [{suggested}]' in transcript
-    assert f'Saída: {expected}' in transcript
+    assert f'Resultados: {expected}' in transcript
     directory, archives, bundle = package(expected)
     assert archives and bundle['package_verification']['verified']
     assert_no_secret(directory, transcript)
@@ -601,7 +606,7 @@ def test_metadata_prompts_detect_selected_configuration_values_and_accept_enter(
     for prompt, value in zip(('Porta Metadata', 'Repositório Metadata'), values[1:]):
         assert '{} [{}]'.format(prompt, value) in transcript
     assert (trace / 'metadata-connection.txt').read_text().splitlines() == list(values)
-    assert 'Metadata: {} | Repositório: {}'.format(values[0], values[2]) in transcript
+    assert 'Metadata: {}\r\nRepositório: {}'.format(values[0], values[2]) in transcript
     directory, _, _ = package(output)
     assert_no_secret(directory, transcript)
 

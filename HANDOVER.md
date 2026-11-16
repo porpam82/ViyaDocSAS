@@ -1,3 +1,85 @@
+# Human collection report and concise console — 5.2.50, 16 November 2026
+
+The operator requested a short confirmation/final screen and a readable account
+of what the Collector actually collected. The source dialogue no longer prints
+the entire discovery tree or internal unknown/candidate rows. One spaced summary
+shows identity, selected tiers, paths and planned evidence; scope selection and
+additional-component consent are preserved. All in One is displayed once. The
+final screen shows a readable state, failed-marker count if nonzero, archive,
+result directory and the human report path instead of raw JSON.
+
+Every new package includes reports/RELATORIO_RECOLHA.txt with SAS execution and
+validation outcomes, original-file counts, missing content, failures/limits and
+an index linking original paths to reports/CONFIG_NNNNNN.txt. These text files
+render sanitized configuration projections with values and source locators/lines.
+Readable domain views include system, hardware, network, services, installation,
+Metadata, local SAS, logs, security and Grid when observations exist. No source
+configuration is reopened. The existing JSONL evidence remains the report input.
+Individual detailed text views are capped at 8 MiB with an explicit message;
+the human source index is also bounded. Original filenames are never flattened
+across instances: numeric projection IDs keep same-named files distinct.
+
+The operator supplied this actual v5.2.49 run during the task:
+cases/sas94/SAS94-RESULTADOS/sas94-sasserver.demo.sas.com-20261116T011857Z-211958-1.
+The recorded client/environment are asdas / lab; do not substitute SASTest or
+Production from earlier example dialogues. All 158 declared payload sizes and
+SHA-256 hashes matched. Manifest SHA-256:
+7b0dca4e0ac9f3debe045c96edbc88eb1fca3080ec73060773d9b6667de6f30f.
+
+Actual findings: discovery_service_properties failed with exit 1; sas_metadata
+and sas_runtime each ran once and failed with exit 17, with no query output
+directory. literal_metaparms_loaded succeeded. This does NOT establish that the
+Metadata connection/authentication itself succeeded, and exit 17 does not identify
+the cause. Raw SAS startup logs were not retained in that old package. There were
+240 structured_output_file_limit events, plus discovery/service/certificate limits.
+The 1147 partial / 561 unavailable aggregate markers are not unique failed files.
+
+A separate confirmed bug blocked the normal importer: sas_configuration/facts.jsonl
+was 16,777,804 bytes (588 above the 16 MiB limit). The final discovery policy record
+bypassed append_facts. v5.2.50 writes that record through append_facts into its own
+supported discovery-policy.jsonl payload. This prevents the closing overflow;
+it does not recover facts already omitted from the old run by output limits.
+The old bundle was also inspected read-only with a process-local 32 MiB diagnostic
+reader bound: its hashes/structure and 70,264 imported facts validated. The production
+importer was NOT changed and still rejects the original oversized stream by default.
+Do not call that original package normally importable or complete.
+
+Failed SAS invocations now inspect bounded private startup output for fixed
+categories (licence, option, config access, permissions, shared libraries, disk,
+initialization and numeric SAS errors). Only static categories/error codes enter
+events and the human report, never arbitrary log lines. Unknown causes remain
+explicit. A new live run is still needed to diagnose/fix the user's actual code 17;
+this release does not claim that SAS execution problem or the systemctl failure
+has been solved. Runtime/Metadata SAS program contents are unchanged.
+
+Human views of the already-collected evidence were created separately under:
+cases/sas94/SAS94-RESULTADOS/ANALISE_20261116T011857Z/.
+Start with RELATORIO_RECOLHA.html (self-contained, searchable) or
+RELATORIO_RECOLHA.txt. There are 3,016 original-path inventory entries and 137
+readable configuration projections. The source collection was not modified.
+Chromium verified all 3,016 entries, search (26 MetadataServer matches), opening
+a source entry and no JavaScript errors; the screenshot was visually inspected.
+The Collector itself generates portable TXT views, not this workstation HTML.
+
+Release: dist/SAS94_Collector_v5.2.50.tar.gz
+SHA-256: d2da1480dc989be818d8fba76acc7b06c56599900e9e49735e0864b44b1cac89
+All 16 members match current sources. Earlier archives/checksums are unchanged.
+Extracted-package checks passed inline mouse/multi-tier selection, SASHome and
+LevN validation, automatic metaparms with fake SAS Metadata/runtime invocation,
+credential exclusion, checksum-verified import including human views, Compute
+runtime, manual Metadata fallback, 150 unknown directories retained in evidence
+without expanding console output, and five final status/archive availability cases.
+
+Final targeted regression: 108 tests passed in 196.19 seconds. Shell syntax
+and Git whitespace checks passed.
+New meaningful tests cover readable values/path provenance/Unicode, mixed-instance
+same-basename extraction, honest missing SAS outputs, the near-16-MiB final append,
+and startup errors with no credential exposure. No live SAS engine was available.
+Diagnostics: diagnostics/operations/sas94-clear-summary-20261116/ contains
+Validation.json, Collected_Run_Review.json, verify_release.py, review_collected_run.py,
+console transcripts and human-report.png. Existing reports, architecture risks
+recorded in CHECKPOINT.md, and prior backups were not changed.
+
 # Mouse tier selection and SAS path validation — 5.2.49, 16 November 2026
 
 The operator reported that entering SASConfig in the SASHome prompt was accepted

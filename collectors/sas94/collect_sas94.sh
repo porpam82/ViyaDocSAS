@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.49
+VERSION=5.2.50
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -16,6 +16,7 @@ SYSTEM_AWK=$SCRIPT_DIR/parse_sas94_system.awk
 FILES_AWK=$SCRIPT_DIR/parse_sas94_files.awk
 METAPARMS_AWK=$SCRIPT_DIR/parse_metaparms.awk
 RESULTS_AWK=$SCRIPT_DIR/parse_sas94_results.awk
+HUMAN_AWK=$SCRIPT_DIR/render_sas94_report.awk
 CATALOG=$SCRIPT_DIR/file_catalog.tsv
 COMPONENTS_AWK=$SCRIPT_DIR/classify_sas94_components.awk
 DISCOVERY_LIB=$SCRIPT_DIR/discovery_sas94.sh
@@ -424,7 +425,7 @@ while [ "$#" -gt 0 ]; do
 done
 apply_single_machine_selection
 for dep in awk sed grep cat wc mkdir chmod rm rmdir cp mv date uname tr sort dirname dd ls sleep find env; do has "$dep" || fail "Comando básico necessário indisponível: $dep"; done
-for resource in "$JSON_AWK" "$SYSTEM_AWK" "$FILES_AWK" "$METAPARMS_AWK" "$RESULTS_AWK" "$CATALOG" "$COMPONENTS_AWK" "$DISCOVERY_LIB" "$ENVIRONMENT_LIB" "$TIERS_LIB" "$SCRIPT_DIR/Collect-SAS94-Runtime.sas" "$SCRIPT_DIR/Collect-SAS94-Metadata.sas"; do readable_file "$resource" || fail 'Pacote incompleto; manter os ficheiros distribuídos juntos.'; done
+for resource in "$JSON_AWK" "$SYSTEM_AWK" "$FILES_AWK" "$METAPARMS_AWK" "$RESULTS_AWK" "$HUMAN_AWK" "$CATALOG" "$COMPONENTS_AWK" "$DISCOVERY_LIB" "$ENVIRONMENT_LIB" "$TIERS_LIB" "$SCRIPT_DIR/Collect-SAS94-Runtime.sas" "$SCRIPT_DIR/Collect-SAS94-Metadata.sas"; do readable_file "$resource" || fail 'Pacote incompleto; manter os ficheiros distribuídos juntos.'; done
 . "$ENVIRONMENT_LIB" || fail 'Menu de ambientes indisponível; pacote incompleto.'
 . "$TIERS_LIB" || fail 'Menu de tiers indisponível; pacote incompleto.'
 for bound in "$MAX_FILES" "$MAX_DEPTH" "$MAX_FILE_BYTES" "$MAX_TOTAL_BYTES" "$MAX_LOG_BYTES" "$MAX_LOG_TOTAL" "$LOG_DAYS" "$SAS_TIMEOUT" "$COMMAND_TIMEOUT" "$SCAN_SECONDS"; do
@@ -689,22 +690,8 @@ if [ "$NONINTERACTIVE" = no ] && [ "$SKIP_SAS" = no ] && [ "$SKIP_METADATA" = no
     say 'Sem consulta Metadata.'
   fi
 fi
-section 'Resumo das opções'
-say "Cliente: $CLIENT | Ambiente: $ENVIRONMENT | Servidor observado: $OBSERVED_HOST"
-say "Arquitetura do ambiente completo: ${DEPLOYMENT_TYPE:-ainda não confirmada}"
-say "Website oficial do cliente: ${CUSTOMER_WEBSITE:-não indicado}"
-say 'O website fica registado para procurar o logótipo na estação de geração do relatório.'
-say "Autor do documento: ${DOCUMENT_AUTHOR:-ainda não confirmado}"
-say "Data sugerida para o relatório: ${STARTED%%T*} (data da recolha; sujeita a revisão)"
-tier_labels "$ROLES"
-say "Função indicada para este servidor: $TIER_LABELS"
-say "Saída: $OUTPUT_ROOT"
-say "SASHome: ${SAS_HOME:-não indicado} | Configuração: ${CONFIG_ROOT:-não indicada}"
-say "Metadata: ${META_HOST:-não indicado} | Repositório: $META_REPOSITORY"
-say 'Recolha de leitura; sem autoexec da instalação, alterações de serviços ou dados das tabelas.'
-say 'A descobrir componentes locais antes da confirmação. Esta etapa pode demorar alguns minutos.'
-if [ -n "$META_HOST" ]; then say 'A consulta Metadata usa a ligação indicada durante esta descoberta.'
-else say 'Sem consulta Metadata nesta execução.'; fi
+section 'A preparar a recolha'
+say 'A procurar ficheiros de configuração SAS. Aguarde...'
 [ -d "$OUTPUT_ROOT" ] || OUTPUT_ROOT_CREATED=yes
 mkdir -p "$OUTPUT_ROOT" || fail 'Não foi possível criar a diretoria de saída.'
 readable_dir "$OUTPUT_ROOT" && [ -w "$OUTPUT_ROOT" ] || fail 'Saída sem permissão de escrita.'
@@ -1179,6 +1166,31 @@ run_sas_phase() {
     ${LD_LIBRARY_PATH:+"LD_LIBRARY_PATH=$LD_LIBRARY_PATH"} "$@"
   COMMAND_CWD=
   rs_state=$CMD_STATE rs_rc=$CMD_RC rs_found=no
+  if [ "$rs_state" != completed ]; then
+    # Export fixed diagnostic categories only, never arbitrary log text: SAS
+    # startup output can contain configuration values or connection secrets.
+    {
+      for rs_log in "$S94_PRIVATE/command.out" "$S94_PRIVATE/command.err" "$rs_dir/batch.log"; do
+        [ ! -f "$rs_log" ] || dd if="$rs_log" bs=1024 count=1024 2>/dev/null
+      done
+    } | awk '
+      function note(code) {if(!seen[code]++)print code;found=1}
+      {line=tolower($0)
+       if(line~/license.*(expired|invalid)|setinit.*(expired|invalid)|site validation|authorization.*expired/)note("sas_diagnostic_license")
+       if(line~/unrecognized.*option|invalid.*option|option.*(not recognized|not valid)/)note("sas_diagnostic_option")
+       if(line~/(unable|cannot|could not).*open.*config/)note("sas_diagnostic_config")
+       if(line~/permission denied|insufficient authorization to access/)note("sas_diagnostic_access")
+       if(line~/error while loading shared libraries|cannot open shared object file/)note("sas_diagnostic_libraries")
+       if(line~/no space left on device/)note("sas_diagnostic_disk")
+       if(line~/initialization.*failed|failed.*initialization/)note("sas_diagnostic_initialization")
+       if(match($0,/ERROR [0-9]+-[0-9]+/)) {code=substr($0,RSTART+6,RLENGTH-6);note("sas_diagnostic_error_" code)}
+      }
+      END {if(!found)print "sas_diagnostic_unidentified"}
+    ' > "$rs_dir/diagnostics.txt"
+    while IFS= read -r rs_diagnostic; do
+      event sas_${rs_phase}_diagnostic partial "$rs_diagnostic"
+    done < "$rs_dir/diagnostics.txt"
+  fi
   for rs_result in "$rs_dir/raw"/"$rs_phase"-*; do
     readable_dir "$rs_result" || continue
     rs_found=yes
@@ -1309,37 +1321,14 @@ EOF
     END {bad=counts["failed"]+counts["partial"]+counts["not_available"]+counts["not_found"]+counts["inferred"]+counts["error"]+counts["conflict"];
       print "{\"status\":\"" (bad?"partial":"completed") "\",\"status_markers\":{\"completed\":" (counts["completed"]+0) ",\"partial\":" (counts["partial"]+0) ",\"failed\":" (counts["failed"]+0) ",\"not_available\":" (counts["not_available"]+0) ",\"not_applicable\":" (counts["not_applicable"]+0) "},\"scope\":\"Status markers include file, event and fact limitations; review individual records. No operational acceptance was performed.\"}" }
   ' "$OUT/validation/events.jsonl" "$OUT/evidence/files.jsonl" "$OUT"/collection/*/*.jsonl > "$OUT/validation/report.json"
-  cat > "$OUT/reports/collection-report.txt" <<EOF
-SAS 9.4 collector $VERSION
-Collection: $COLLECTION_ID
-Source host: $OBSERVED_HOST
-UTC: $STARTED
-
-Read collection.json, validation/report.json and validation/events.jsonl.
-evidence/files.jsonl lists matched, unavailable and bounded file patterns.
-It includes rotated/compressed application log filenames and sizes within the scan bounds.
-collection/logs/facts.jsonl contains bounded severity counts, never raw log lines.
-Logging XML extracts distinguish configured filenames and rotation patterns; variables are not expanded.
-reports/collected-files.txt maps each source to the actual content delivered.
-evidence/configuration/*.jsonl contains sanitized technical extracts per source,
-with values, source file/hash, line or XML locator, and parser omissions/status.
-These are selected-field extracts, NOT original .cfg/.xml/.sh file copies.
-Inventory-only entries explicitly have content_status=not_exported.
-collection/metadata/endpoints.jsonl contains recorded endpoints when available.
-collection/services/facts.jsonl includes system.account_groups.<account> (UID, primary GID,
-all group GIDs and completeness) plus NSS group names and the selected OS accounts.
-Default report accounts are sas,sasdemo,sassrv; --os-accounts customizes them.
-Group membership is not proof of permissions or creation during the engagement.
-collection/sas_installation/facts.jsonl records Depot disk usage: du -sh as
-sas.paths.depot_size_human and du -sk as sas.paths.depot_size_bytes.
-These are occupied filesystem space, not the vendor's minimum requirement.
-Data is selected evidence: no raw configuration, passwords, private keys or business tables.
-The local SAS batch has installation autoexec disabled. Its libraries/options
-do not prove every remote Workspace context. Metadata results depend on account visibility.
-File plans/licences/configuration are not tests of installed or functioning services.
-Hash tool: ${HASH_TOOL:-not available; integrity hashes were not performed}
-Do not modify this package before import; the manifest covers its contents.
-EOF
+  set -- "$OUT/collection.json" "$OUT/validation/report.json" "$OUT/validation/events.jsonl" "$OUT/evidence/files.jsonl" "$OUT"/collection/*/facts.jsonl
+  for human_projection in "$OUT"/evidence/configuration/*.jsonl; do
+    [ ! -f "$human_projection" ] || set -- "$@" "$human_projection"
+  done
+  if ! S94_REPORT_DIR="$OUT/reports" awk -f "$HUMAN_AWK" "$@" > "$OUT/reports/RELATORIO_RECOLHA.txt"; then
+    fail 'Não foi possível criar o relatório legível; resultados conservados na pasta.'
+  fi
+  printf '%s\n' 'Abra RELATORIO_RECOLHA.txt nesta pasta. Inclui o resultado, as falhas e o índice dos extratos CONFIG_*.txt.' > "$OUT/reports/collection-report.txt"
   # All names under OUT are fixed collector-owned paths, never input filenames.
   (cd "$OUT" && { printf 'collection.json\n'; find collection evidence validation reports -type f -print; }) | sort > "$S94_PRIVATE/payloads"
   : > "$OUT/manifest/files.jsonl"
@@ -1386,10 +1375,9 @@ case $METAPARMS_STATUS in
     event metadata_connection partial "$METAPARMS_STATUS" "${METAPARMS_FILE:-metaparms.sas}";;
 esac
 if [ "$OFFLINE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$META_HOST" ] && [ -n "$SECRET_FILE" ] && readable_executable "$SAS_EXE"; then
-  say 'A consultar Metadata para a descoberta (somente leitura)...'
+  say 'A consultar servidores, bibliotecas e ligações no Metadata...'
   run_sas_phase metadata Collect-SAS94-Metadata.sas
   META_COLLECTED=yes
-  if [ -f "$OUT/collection/metadata/components.jsonl" ]; then say "Registos de componentes Metadata: $(wc -l < "$OUT/collection/metadata/components.jsonl"). Os caminhos remotos não são pesquisados localmente."; fi
 fi
 confirm_discovered_components || fail 'Não foi possível confirmar o âmbito; recolha não iniciada.'
 scalar_fact system collection.server_label "$SERVER_LABEL" operator_prompt server_label confirmed manual_user
@@ -1512,8 +1500,24 @@ if has tar; then
     event packaging failed tar_failed_results_directory_retained; finalize
   fi
 fi
+section 'Recolha terminada'
+awk '
+  /"status":"completed"/ {state="completed"}
+  /"status":"partial"/ {state="partial"}
+  {if (match($0,/"failed":[0-9]+/)) {
+    failures=substr($0,RSTART+9,RLENGTH-9)+0
+  }}
+  END {
+    if (state=="completed") print "Estado: concluída."
+    else if (state=="partial") print "Estado: parcial — rever antes de gerar o relatório."
+    else print "Estado: indisponível — consultar os detalhes."
+    if (failures>0) print "Registos com falha: " failures
+  }
+' "$OUT/validation/report.json"
+say ''
+say "Pacote: ${ARCHIVE:-não criado; utilizar a pasta de resultados}"
+say ''
 say "Pasta de resultados: $OUT"
-say "Pacote: ${ARCHIVE:-não disponível; utilizar a pasta de resultados}"
-say "Estado: $(cat "$OUT/validation/report.json")"
-say 'Recolha terminada. Rever os itens parciais/indisponíveis antes de gerar o relatório.'
+say ''
+say "Relatório legível: $OUT/reports/RELATORIO_RECOLHA.txt"
 exit 0

@@ -94,9 +94,9 @@ def test_identifying_compute_locally_does_not_decide_environment_layout(tmp_path
     _, _, bundle = package(destination)
     facts = [f for f in bundle['facts'] if f['key'] == 'deployment.type']
     assert ([f['value'] for f in facts]) == ([expected] if expected else [])
-    assert 'Funções sugeridas pela descoberta local: Compute' in transcript
-    assert 'Instalação do ambiente completo: ' + (expected or 'por confirmar') in transcript
-    assert 'Recolha prevista neste servidor: Compute' in transcript
+    assert 'Tiers: Compute' in transcript
+    assert ('Instalação: várias máquinas' in transcript) == (expected is not None)
+    assert 'Funções sugeridas pela descoberta local:' not in transcript
     assert any(f['key'] == 'configuration.MEMSIZE' for f in bundle['facts'])
 
 

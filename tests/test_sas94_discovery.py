@@ -321,7 +321,7 @@ def test_interactive_operator_can_decline_extra_component_collection_after_disco
         write(root, 'SASMeta/MetadataServer/sasv9.cfg', '-MEMSIZE 3G\n')
     code, transcript, output, _ = interactive(tmp_path, roles='metadata', include_additional='n', config_setup=add_metadata)
     assert code == 0, transcript
-    assert transcript.count('Pretende incluir todos os componentes adicionais detetados?') == 1
+    assert transcript.count('Incluir também esses ficheiros?') == 1
     assert transcript.count('Iniciar a recolha?') == 1
     directory, _, bundle = package(output)
     assert any(row['value']['type'] == 'workspace_server' for row in components(directory))
