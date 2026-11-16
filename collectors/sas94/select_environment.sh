@@ -51,7 +51,7 @@ environment_menu_size() {
   [ "$#" = 2 ] || return 1
   case $1:$2 in *[!0-9:]*) return 1;; esac
   ENV_MENU_ROWS=$1 ENV_MENU_COLUMNS=$2
-  [ "$1" -ge 18 ] && [ "$2" -ge 72 ]
+  [ "$1" -ge $((${ENV_MENU_LINES:-15}+3)) ] && [ "$2" -ge 72 ]
 }
 
 environment_menu_same_size() {
@@ -141,7 +141,7 @@ environment_cursor_position() {
       [ "$em_row" -le "$ENV_MENU_ROWS" ] && [ "$em_column" -le "$ENV_MENU_COLUMNS" ] || return 0
       ENV_MENU_PENDING=${em_probe%"$ENV_MENU_ESCAPE["*}
       ENV_MENU_TOP=$em_row
-      [ "$ENV_MENU_TOP" -le $((ENV_MENU_ROWS-14)) ] || ENV_MENU_TOP=$((ENV_MENU_ROWS-14))
+      [ "$ENV_MENU_TOP" -le $((ENV_MENU_ROWS-${ENV_MENU_LINES:-15}+1)) ] || ENV_MENU_TOP=$((ENV_MENU_ROWS-${ENV_MENU_LINES:-15}+1))
       ENV_MENU_MOUSE=yes;;
   esac
 }
@@ -194,15 +194,16 @@ environment_mouse_click() {
   em_row=$((em_row-ENV_MENU_TOP+1))
   if [ "$em_action" = release ]; then
     # Confirm on release, consuming the complete click before normal prompts.
-    if [ "$ENV_MENU_CONFIRM_ARMED" = yes ] && [ "$em_row" = 12 ] && [ "$em_column" -ge 3 ] && [ "$em_column" -le 15 ]; then
+    if [ "$ENV_MENU_CONFIRM_ARMED" = yes ] && [ "$em_row" = $((${ENV_MENU_CHOICES:-5}+7)) ] && [ "$em_column" -ge 3 ] && [ "$em_column" -le 15 ]; then
       ENV_MENU_KEY=confirm
     fi
     ENV_MENU_CONFIRM_ARMED=no
-  elif [ "$em_row" -ge 6 ] && [ "$em_row" -le 10 ] && [ "$em_column" -ge 3 ] && [ "$em_column" -le 30 ]; then
-    ENV_MENU_SELECTED=$((em_row-5))
-    ENV_MENU_FOCUS=$ENV_MENU_SELECTED
+  elif [ "$em_row" -ge 6 ] && [ "$em_row" -le $((${ENV_MENU_CHOICES:-5}+5)) ] && [ "$em_column" -ge 3 ] && [ "$em_column" -le "${ENV_MENU_CLICK_COLUMNS:-30}" ]; then
+    ENV_MENU_FOCUS=$((em_row-5))
+    if [ "${ENV_MENU_KIND:-environment}" = tiers ]; then tiers_menu_toggle "$ENV_MENU_FOCUS"
+    else ENV_MENU_SELECTED=$ENV_MENU_FOCUS; fi
     ENV_MENU_MESSAGE='Prima Enter ou clique em Confirmar para continuar.'
-  elif [ "$em_row" = 12 ] && [ "$em_column" -ge 3 ] && [ "$em_column" -le 15 ]; then
+  elif [ "$em_row" = $((${ENV_MENU_CHOICES:-5}+7)) ] && [ "$em_column" -ge 3 ] && [ "$em_column" -le 15 ]; then
     ENV_MENU_CONFIRM_ARMED=yes
   fi
 }
@@ -266,6 +267,7 @@ environment_mouse_menu() {
 }
 
 select_environment() {
+  ENV_MENU_KIND=environment ENV_MENU_LINES=15 ENV_MENU_CHOICES=5 ENV_MENU_CLICK_COLUMNS=30
   if environment_mouse_available; then
     environment_mouse_menu || environment_number_menu
   else

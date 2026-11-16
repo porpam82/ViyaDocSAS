@@ -1,10 +1,10 @@
-# Copy and start instructions — collector 5.2.48
+# Copy and start instructions — collector 5.2.49
 
-Copy the single `SAS94_Collector_v5.2.48.tar.gz` archive. From its directory:
+Copy the single `SAS94_Collector_v5.2.49.tar.gz` archive. From its directory:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.48.tar.gz &&
-cd SAS94_Collector_v5.2.48 &&
+tar -xzf SAS94_Collector_v5.2.49.tar.gz &&
+cd SAS94_Collector_v5.2.49 &&
 sh collect_sas94.sh
 ```
 
@@ -13,7 +13,7 @@ collector failure. The command sequence stops if extraction fails. At the
 `Cliente:` prompt, answer the collector dialogue rather than pasting more shell
 commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
 
-Version 5.2.48 keeps the environment menu inline in the existing terminal
+Version 5.2.49 keeps the environment menu inline in the existing terminal
 dialogue, without switching screens or clearing previous questions. The default
 output is `SAS94-RESULTADOS` inside the collector directory, even when launched
 from elsewhere. Enter accepts that folder; type another absolute path to change
@@ -21,11 +21,29 @@ it. An explicit `--output-root /path/to/results` overrides the default suggestio
 The website prompt explains its use for the report logo; the author prompt
 explains that it fills the report author field.
 
-Version 5.2.48 keeps automatic SAS executable/batch selection silent in the
+Version 5.2.49 keeps automatic SAS executable/batch selection silent in the
 normal dialogue. Missing or ambiguous paths can still require a choice. The
 Deployment Plan input accepts a directory containing plan.xml or the file path;
 no recursive search or arbitrary XML-file selection is performed. A directory
 without a readable plan.xml produces a specific retry message.
+
+The tier selector now supports multiple mouse checkboxes in the same terminal,
+without opening another window. Numbers 1-7, arrows and Space/x also mark or
+unmark choices; Enter or Confirmar accepts them. Every combination uses the same
+role parser as the plain numbered menu. 0 switches to comma-separated numeric
+input; q exits. Unsupported/small terminals use the numbered menu. Mouse and
+terminal modes are restored before path/password prompts and on interruption.
+
+Interactive SASHome input must contain recognized installation markers: the
+Foundation, Deployment Manager or Web product directories, or the deployment
+registry. A configuration directory is no longer accepted just because it exists.
+Web-only SASHome does not require a Foundation executable. SASConfig/SASCFG input
+must contain a readable Lev<number> directory or name that level directly.
+Empty directories and names such as Lev2backup do not establish a configuration
+level. Existing advanced CLI/offline root inputs retain their partial-source
+inventory behavior. Missing paths, wrong file types, permissions and symlinks
+now have separate messages. The Foundation executable is still resolved from
+the selected SASHome/SASFoundation/9.4/sas; no customer path is hardcoded.
 
 The additional logs, configurations/certificates and extra-root questions are
 removed from normal setup. Discovery within supplied SASHome/SASConfig paths
@@ -64,7 +82,7 @@ Optional paths say Enter para saltar when empty; a suggested path says Enter
 aceita; - salta. --sas-executable and --sas-config retain explicit overrides;
 --sas-config - uses SAS defaults, while --skip-sas disables SAS/Metadata execution.
 
-After the output directory, version 5.2.48 asks which tiers are on this server.
+After the output directory, version 5.2.49 asks which tiers are on this server.
 Choose one or more numbers separated by commas: 1,2 selects Metadata and Compute
 on the same server. The options contain names only; option 9 has been removed
 and is rejected if entered. Option 7 remains Single Machine (All in One).

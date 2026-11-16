@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.48
+VERSION=5.2.49
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -20,6 +20,7 @@ CATALOG=$SCRIPT_DIR/file_catalog.tsv
 COMPONENTS_AWK=$SCRIPT_DIR/classify_sas94_components.awk
 DISCOVERY_LIB=$SCRIPT_DIR/discovery_sas94.sh
 ENVIRONMENT_LIB=$SCRIPT_DIR/select_environment.sh
+TIERS_LIB=$SCRIPT_DIR/select_tiers.sh
 CLIENT= ENVIRONMENT= SERVER_LABEL= ROLES= OUTPUT_ROOT= SAS_HOME= CONFIG_ROOT= SAS_EXE= SAS_CONFIG=
 SAS_CONFIG_SET=no SAS_CONFIG_SELECTION=operator-selected
 OUTPUT_ROOT=$SCRIPT_DIR/SAS94-RESULTADOS
@@ -106,6 +107,55 @@ yes_no_prompt() {
     esac
   done
 }
+path_error() {
+  pe_path=$1 pe_kind=$2
+  case $pe_kind in sas_home|sas_config_root) pe_kind=dir;; esac
+  if ! absolute_path "$pe_path"; then
+    say 'Indique um caminho absoluto, sem segmentos . ou .. nem caracteres de controlo.'
+    return
+  fi
+  pe_parent=$pe_path
+  while [ "$pe_parent" != / ]; do
+    if [ -L "$pe_parent" ]; then
+      say "O caminho contém um link simbólico: $pe_parent. Indique o caminho real."
+      return
+    fi
+    if [ -d "$pe_parent" ] && [ ! -x "$pe_parent" ]; then
+      say "Sem permissão para aceder à pasta: $pe_parent"
+      return
+    fi
+    pe_parent=${pe_parent%/*}; [ -n "$pe_parent" ] || pe_parent=/
+  done
+  if [ ! -e "$pe_path" ]; then say "Caminho inexistente: $pe_path"
+  elif [ "$pe_kind" = dir ] && [ ! -d "$pe_path" ]; then say "Este caminho não é uma pasta: $pe_path"
+  elif [ "$pe_kind" != dir ] && [ ! -f "$pe_path" ]; then say "Este caminho não é um ficheiro: $pe_path"
+  elif [ ! -r "$pe_path" ]; then say "Sem permissão de leitura: $pe_path"
+  else say "Não foi possível aceder ao caminho: $pe_path"; fi
+}
+sas_home_directory() {
+  readable_dir "$1" || return 1
+  # Installation markers, not a customer-specific absolute path. Web-only
+  # SASHome is valid even when it has no Foundation executable.
+  for shd_marker in "$1/SASFoundation/9.4" "$1/SASDeploymentManager/9.4" \
+      "$1/SASWebApplicationServer/9.4" "$1/SASWebServer/9.4"; do
+    readable_dir "$shd_marker" && return 0
+  done
+  readable_file "$1/deploymntreg/registry.xml" || readable_file "$1/SASDeploymentRegistry/9.4/registry.xml"
+}
+sas_level_directory() {
+  readable_dir "$1" || return 1
+  sld_name=${1%/}; sld_name=${sld_name##*/}
+  case $sld_name in Lev[0-9]*) sld_number=${sld_name#Lev};; *) return 1;; esac
+  case $sld_number in *[!0-9]*) return 1;; *) return 0;; esac
+}
+sas_config_directory() {
+  readable_dir "$1" || return 1
+  sas_level_directory "$1" && return 0
+  for scd_level in "$1"/Lev[0-9]*; do
+    sas_level_directory "$scd_level" && return 0
+  done
+  return 1
+}
 path_prompt() {
   pp_label=$1 pp_default=$2 pp_kind=$3
   while :; do
@@ -118,6 +168,21 @@ path_prompt() {
     fi
     [ -n "$ANSWER" ] || ANSWER=$pp_default
     case $ANSWER in ''|-) P_RESULT=; return;; esac
+    case $pp_kind in
+      sas_home|sas_config_root)
+        if readable_dir "$ANSWER"; then
+          if { [ "$pp_kind" = sas_home ] && sas_home_directory "$ANSWER"; } || \
+             { [ "$pp_kind" = sas_config_root ] && sas_config_directory "$ANSWER"; }; then
+            P_RESULT=${ANSWER%/}; return
+          fi
+          if [ "$pp_kind" = sas_home ]; then
+            say 'Pasta não reconhecida como SASHome. Indique a pasta dos produtos SAS, não a SASConfig.' >&2
+          else
+            say 'Pasta de configuração inválida: deve conter Lev1, Lev2, etc., ou ser o próprio nível LevN.' >&2
+          fi
+          continue
+        fi;;
+    esac
     if [ "$pp_kind" = plan ]; then
       if readable_dir "$ANSWER"; then
         if readable_file "${ANSWER%/}/plan.xml"; then P_RESULT=${ANSWER%/}/plan.xml; return; fi
@@ -127,7 +192,7 @@ path_prompt() {
     fi
     if { [ "$pp_kind" = dir ] && readable_dir "$ANSWER"; } || { [ "$pp_kind" = file ] && readable_file "$ANSWER"; } || { [ "$pp_kind" = executable ] && readable_executable "$ANSWER"; }; then P_RESULT=${ANSWER%/}; [ -n "$P_RESULT" ] || P_RESULT=/; return; fi
     if [ "$pp_kind" = executable ]; then executable_error "$ANSWER" >&2
-    else say 'Caminho indisponível, sem permissão ou com links simbólicos. Indique o caminho absoluto real.' >&2; fi
+    else path_error "$ANSWER" "$pp_kind" >&2; fi
   done
 }
 suggest() {
@@ -359,8 +424,9 @@ while [ "$#" -gt 0 ]; do
 done
 apply_single_machine_selection
 for dep in awk sed grep cat wc mkdir chmod rm rmdir cp mv date uname tr sort dirname dd ls sleep find env; do has "$dep" || fail "Comando básico necessário indisponível: $dep"; done
-for resource in "$JSON_AWK" "$SYSTEM_AWK" "$FILES_AWK" "$METAPARMS_AWK" "$RESULTS_AWK" "$CATALOG" "$COMPONENTS_AWK" "$DISCOVERY_LIB" "$ENVIRONMENT_LIB" "$SCRIPT_DIR/Collect-SAS94-Runtime.sas" "$SCRIPT_DIR/Collect-SAS94-Metadata.sas"; do readable_file "$resource" || fail 'Pacote incompleto; manter os ficheiros distribuídos juntos.'; done
+for resource in "$JSON_AWK" "$SYSTEM_AWK" "$FILES_AWK" "$METAPARMS_AWK" "$RESULTS_AWK" "$CATALOG" "$COMPONENTS_AWK" "$DISCOVERY_LIB" "$ENVIRONMENT_LIB" "$TIERS_LIB" "$SCRIPT_DIR/Collect-SAS94-Runtime.sas" "$SCRIPT_DIR/Collect-SAS94-Metadata.sas"; do readable_file "$resource" || fail 'Pacote incompleto; manter os ficheiros distribuídos juntos.'; done
 . "$ENVIRONMENT_LIB" || fail 'Menu de ambientes indisponível; pacote incompleto.'
+. "$TIERS_LIB" || fail 'Menu de tiers indisponível; pacote incompleto.'
 for bound in "$MAX_FILES" "$MAX_DEPTH" "$MAX_FILE_BYTES" "$MAX_TOTAL_BYTES" "$MAX_LOG_BYTES" "$MAX_LOG_TOTAL" "$LOG_DAYS" "$SAS_TIMEOUT" "$COMMAND_TIMEOUT" "$SCAN_SECONDS"; do
   case $bound in ''|*[!0-9]*) fail 'Os limites devem ser inteiros positivos.';; esac
   [ "$bound" -gt 0 ] && [ "$bound" -le 1073741824 ] || fail 'Limite fora do intervalo permitido.'
@@ -399,26 +465,12 @@ if [ "$NONINTERACTIVE" = no ]; then
   say 'A pasta será criada automaticamente se ainda não existir.'
   prompt "Diretoria de resultados [$OUTPUT_ROOT]: "; OUTPUT_ROOT=${ANSWER:-$OUTPUT_ROOT}
   if [ -z "$ROLES" ]; then
-    section 'Quais são os tiers deste servidor?'
-    say ''
-    say '1 Metadata'
-    say '2 Compute'
-    say '3 Middle Tier'
-    say '4 Grid Control/Management'
-    say '5 Grid Node'
-    say '6 Visual Analytics/VAAR'
-    say '7 Single Machine (All in One)'
-    say '0 Sair'
-    while :; do
-      prompt 'Tiers deste servidor (1-7; ex.: 1,2): '
-      parse_menu_roles "$ANSWER" && break
-      say 'Seleção inválida. Escolha 1 a 7, separados por vírgulas; 0 para sair.'
-    done
+    select_tiers
     apply_single_machine_selection
   fi
   section 'Caminhos SAS'
-  if [ -z "$SAS_HOME" ]; then suggest "$SAS_HOME_HINT" "${SASHOME:-}" /opt/sas/SASHome /opt/sas/sashome /opt/sas/sasbin /app/sas/SASHome /app/sas/sashome /opt/SASHome; path_prompt 'SASHome' "$SUGGESTION" dir; SAS_HOME=$P_RESULT; fi
-  if [ -z "$CONFIG_ROOT" ]; then suggest "${SAS_CONFIG_ROOT:-}" /opt/sas/config /opt/sas/sascfg /app/sas/config; path_prompt 'SASConfig/SASCFG (ou Lev1/Lev2)' "$SUGGESTION" dir; CONFIG_ROOT=$P_RESULT; fi
+  if [ -z "$SAS_HOME" ]; then suggest "$SAS_HOME_HINT" "${SASHOME:-}" /opt/sas/SASHome /opt/sas/sashome /opt/sas/sasbin /app/sas/SASHome /app/sas/sashome /opt/SASHome; sas_home_directory "$SUGGESTION" || SUGGESTION=; path_prompt 'SASHome' "$SUGGESTION" sas_home; SAS_HOME=$P_RESULT; fi
+  if [ -z "$CONFIG_ROOT" ]; then suggest "${SAS_CONFIG_ROOT:-}" /opt/sas/config /opt/sas/sascfg /app/sas/config; sas_config_directory "$SUGGESTION" || SUGGESTION=; path_prompt 'SASConfig/SASCFG (ou Lev1/Lev2)' "$SUGGESTION" sas_config_root; CONFIG_ROOT=$P_RESULT; fi
   if [ -z "$SAS_EXE" ] && [ "$SKIP_SAS" = no ]; then
     suggest_executable "${SAS_HOME:+$SAS_HOME/SASFoundation/9.4/sas}"
     if [ -n "$SUGGESTION" ]; then SAS_EXE=$SUGGESTION

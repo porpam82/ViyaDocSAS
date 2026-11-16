@@ -296,11 +296,14 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                 environment_answer='TEST', terminal='dumb', output_answer=None, cli_args=(),
                 expect_batch_prompt=False, config_answer=None, metadata_prompt=False,
                 metadata_user_answer='fixture_tech', plan_answer='',
-                metadata_port_answer=None, metadata_repository_answer=None, automatic_metadata=False):
+                metadata_port_answer=None, metadata_repository_answer=None, automatic_metadata=False,
+                sas_home_answer=None, tier_menu_keys=None):
     tools = tools or tools_path(tmp_path, optional=('sha256sum', 'gzip', 'stty', 'setsid', 'basename'))
     config = fixture_config(tmp_path)
     if config_setup:
         config_setup(config)
+    if not any(p.is_dir() and p.name.startswith('Lev') and p.name[3:].isdigit() for p in config.iterdir()):
+        (config / 'Lev1').mkdir()
     if metadata_defaults:
         host, port, repository = metadata_defaults
         (config / 'SASApp/WorkspaceServer/sasv9.cfg').write_text(
@@ -308,6 +311,7 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                 host, port, repository))
     sas_home = tmp_path / 'SASHome'
     sas_home.mkdir()
+    (sas_home / 'SASDeploymentManager/9.4').mkdir(parents=True)
     if sas_home_setup:
         sas_home_setup(sas_home)
     output = output or tmp_path / "operator's results"
@@ -316,10 +320,13 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
         ('Ambiente (' if terminal == 'dumb' else 'Selecione apenas um ambiente. Nenhum esta marcado ainda.', environment_answer),
         ('Autor do documento (', 'Fixture Report Author'),
     ]
-    sequence += [('Diretoria de resultados [', str(output) if output_answer is None else output_answer),
-                 ('Tiers deste servidor (', roles)]
+    sequence += [('Diretoria de resultados [', str(output) if output_answer is None else output_answer)]
+    if terminal != 'dumb':
+        sequence.append(('Selecione um ou varios tiers; Enter confirma.', '0' if tier_menu_keys is None else tier_menu_keys))
+    if terminal == 'dumb' or tier_menu_keys is None:
+        sequence.append(('Tiers deste servidor (', roles))
     sequence += [
-        ('SASHome ', str(sas_home)),
+        ('SASHome ', str(sas_home) if sas_home_answer is None else str(sas_home_answer)),
         ('SASConfig/SASCFG (', str(config) if config_answer is None else str(config_answer)),
     ]
     launcher = sas_home / 'SASFoundation/9.4/sas'

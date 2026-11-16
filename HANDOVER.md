@@ -1,3 +1,59 @@
+# Mouse tier selection and SAS path validation — 5.2.49, 16 November 2026
+
+The operator reported that entering SASConfig in the SASHome prompt was accepted
+because the directory existed, followed by a missing SAS executable question.
+The interactive SASHome prompt now requires recognized installation markers:
+SASFoundation/9.4, SASDeploymentManager/9.4, SASWebApplicationServer/9.4,
+SASWebServer/9.4, or the standard/alternative deployment registry file. It does
+not infer SASHome from a directory name or hardcode a customer's absolute path.
+A Web-only installation is valid without Foundation. Executable discovery still
+uses the selected SASHome/SASFoundation/9.4/sas, with the existing launch-only
+symlink exception. General source-directory symlinks remain excluded.
+
+At the user's explicit request, interactive SASConfig/SASCFG input must contain
+a readable Lev<number> directory or point to that level directly. Arbitrary
+numeric levels are accepted, including Lev123; LevABC and Lev2backup are not
+levels. Missing, wrong-type, permission and symbolic-link errors have separate
+messages. Empty input still explicitly skips a source. Advanced CLI/offline
+root inputs retain their existing partial-inventory behavior; these stricter
+structural checks apply to the interactive path dialogue.
+
+select_tiers.sh adds inline multiple checkboxes, mouse selection/confirmation,
+numbers, arrows and Space/x. All tier combinations use the existing numeric
+role parser. Several local tiers never imply All in One unless 7 is selected.
+The environment menu's bounded key/cursor/mouse handling is shared, parameterized
+for the 17-line tier block. Both menus retain normal scrollback, restore terminal
+and mouse modes before path/password prompts, and fall back to a plain numeric
+menu on small/unsupported/resized terminals. 0 switches to numeric input; q
+cancels. No dialog, whiptail, Python or new target installation is required.
+
+Archive: dist/SAS94_Collector_v5.2.49.tar.gz
+SHA-256: 293ea96af60b5f9f56a5be668d8169fd6f922fcffd79efc578bae2e9d3bd6446
+All 15 archive members match source; previous archives/checksums are unchanged.
+The extracted package passed mouse selection of All in One, rejected a missing
+path and SASConfig supplied as SASHome, rejected SASHome as SASConfig, then used
+the correct Foundation executable and metaparms connection automatically. Both
+SAS drivers were invoked, the result archive imported with verified hashes,
+and credentials stayed out of outputs. Separate extracted-package checks cover
+mouse multi-selection/deselection/confirmation, Compute runtime and invalid
+metaparms fallback. The saved ANSI transcript was inspected.
+Evidence: diagnostics/operations/sas94-tiers-paths-20261116/Validation.json,
+automatic-setup.txt and verify_release.py.
+
+Final regression: 138 tests passed in 340.57 seconds. Coverage includes both
+inline menus, all 127 nonempty checkbox combinations, mouse deselection and
+confirmation, numeric fallback, scrolling, resize/interruption restoration,
+SASHome/configuration swaps, arbitrary numbered levels, missing/type/permission/
+symlink errors, automatic Foundation selection, launch symlinks, mixed tiers in
+Word, metaparms/credential handling and legacy plan-directory setup. Shell syntax
+and git diff whitespace checks passed. No implementation failures remain in the
+selected suite; no broader project-wide test result is claimed.
+
+Validation uses actual POSIX shell and terminal events with simulated SAS;
+it does not prove live customer SAS authentication or a physical SSH mouse.
+Metadata/runtime query contents, report generators, prior customer reports,
+CHECKPOINT architecture risks and existing backups remain unchanged.
+
 # Automatic metaparms connection and tier-scoped SAS execution — 5.2.48, 16 November 2026
 
 The user authorized automatic connection from the existing metaparms.sas and

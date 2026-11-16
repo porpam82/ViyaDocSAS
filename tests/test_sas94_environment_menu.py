@@ -25,11 +25,11 @@ def click(row, *, top=5, column=7):
 
 def finish_steps(value):
     return [('Ambiente selecionado: [x] ' + value, b''),
-            ('Diretoria de resultados [', b'\n'), ('Tiers deste servidor (', b'0\n')]
+            ('Diretoria de resultados [', b'\n'), ('--- Quais são os tiers deste servidor? ---', b'q\n')]
 
 
 def environment_dialogue(tmp_path, steps, *, term='xterm-256color', size=(24, 80), stty=True,
-                         cursor_row=5, cursor_reply=None):
+                         cursor_row=5, cursor_reply=None, cli_args=(), cursor_reply_once=False):
     path = entry.tools_path(tmp_path, optional=('stty',) if stty else ())
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', *size, 0, 0))
@@ -39,7 +39,7 @@ def environment_dialogue(tmp_path, steps, *, term='xterm-256color', size=(24, 80
     proc = subprocess.Popen(
         ['/bin/sh', str(entry.SCRIPT), '--client', 'Environment fixture',
          '--customer-website', 'https://www.example.com/', '--document-author', 'Fixture Author',
-         '--output-root', str(tmp_path / 'results')],
+         '--output-root', str(tmp_path / 'results'), *cli_args],
         stdin=slave, stdout=slave, stderr=slave, cwd=tmp_path, env=env, start_new_session=True)
     received = bytearray()
     cursor = position = query_position = 0
@@ -53,6 +53,8 @@ def environment_dialogue(tmp_path, steps, *, term='xterm-256color', size=(24, 80
             if query >= 0:
                 if cursor_reply is not None:
                     os.write(master, cursor_reply)
+                    if cursor_reply_once:
+                        cursor_reply = None
                 elif cursor_row is not None:
                     os.write(master, f'\x1b[{cursor_row};1R'.encode())
                 query_position = query + len('\x1b[6n')
@@ -206,5 +208,5 @@ def test_missing_or_invalid_cursor_report_keeps_inline_keyboard_selection(tmp_pa
 
 def test_input_typed_during_cursor_probe_is_not_lost(tmp_path):
     code, text = environment_dialogue(tmp_path, finish_steps('Production'),
-                                    cursor_reply=b'4\r\x1b[5;1R')
+                                    cursor_reply=b'4\r\x1b[5;1R', cursor_reply_once=True)
     assert code == 0 and '4 [x] Production' in text

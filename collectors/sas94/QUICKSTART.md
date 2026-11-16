@@ -1,25 +1,25 @@
-# SAS 9.4 technical collector — 5.2.48
+# SAS 9.4 technical collector — 5.2.49
 
-Copy **SAS94_Collector_v5.2.48.tar.gz** to the Linux SAS server. This one archive
+Copy **SAS94_Collector_v5.2.49.tar.gz** to the Linux SAS server. This one archive
 contains all required companion files. In the directory containing the archive,
 paste the following block; `&&` stops the sequence if extraction or directory
 selection fails:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.48.tar.gz &&
-cd SAS94_Collector_v5.2.48 &&
+tar -xzf SAS94_Collector_v5.2.49.tar.gz &&
+cd SAS94_Collector_v5.2.49 &&
 sh collect_sas94.sh
 ```
 
 The optional `.tar.gz.sha256` file is not required to start collection. If you
 copied it too and `sha256sum` is available, you can check the archive separately
-with `sha256sum -c SAS94_Collector_v5.2.48.tar.gz.sha256` in the archive's directory.
+with `sha256sum -c SAS94_Collector_v5.2.49.tar.gz.sha256` in the archive's directory.
 Do not run that optional command when the checksum file has not been copied.
 
-The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.48` and the
+The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.49` and the
 `Cliente:` prompt. Answer the dialogue in the same terminal. If it is already
 showing this prompt, collection setup has started; do not paste shell commands
-into that prompt. Results default to `SAS94_Collector_v5.2.48/SAS94-RESULTADOS`,
+into that prompt. Results default to `SAS94_Collector_v5.2.49/SAS94-RESULTADOS`,
 inside the extracted collector folder. Enter accepts this location; type another
 absolute path at the output prompt to change it. The collector creates the folder
 when needed. This default also applies when started from another directory or
@@ -41,7 +41,7 @@ the installation and, if applicable, execute SAS batch and read Metadata.
 
 O arranque mostra a versão em execução. Se ainda aparecer 5.2.38 no nome da
 pasta, copie e extraia o novo arquivo e execute o script dentro de
-`SAS94_Collector_v5.2.48`. Uma cópia antiga não se atualiza automaticamente.
+`SAS94_Collector_v5.2.49`. Uma cópia antiga não se atualiza automaticamente.
 
 Na escolha do ambiente, a lista aparece no próprio diálogo, sem mudar de ecrã
 nem apagar as perguntas anteriores. Marque **uma** opção:
@@ -226,7 +226,11 @@ compatibility; the approved report rules no longer consume them.
 
 ## Tier deste servidor
 
-Depois da pasta de resultados, selecione um ou vários tiers:
+Depois da pasta de resultados, selecione um ou vários tiers. Nos terminais
+compatíveis, clique nas linhas para marcar/desmarcar `[x]`; também pode usar os
+números, as setas e Espaço/x. Enter ou Confirmar aceita a seleção, sem abrir outra
+janela. `0` muda para o menu por números abaixo; `q` sai. Se o terminal não
+suportar o menu interativo, aparece diretamente a alternativa por números:
 
 ```text
 --- Quais são os tiers deste servidor? ---
@@ -247,6 +251,15 @@ Indique os números separados por vírgulas: **1,2** seleciona Metadata e Comput
 no mesmo servidor; **1,2,3** acrescenta Middle Tier. Selecionar vários tiers não
 afirma que o ambiente completo está nesta máquina. **7** declara Single Machine
 (All in One). A opção **9** foi removida do menu.
+
+Nos caminhos, indique a **SASHome** que contém os produtos instalados. A pasta
+SASConfig não é aceite como SASHome apenas por existir. O executável é procurado
+automaticamente em `SASHome/SASFoundation/9.4/sas`.
+
+Para **SASConfig/SASCFG**, indique uma pasta com níveis `Lev1`, `Lev2`, etc., ou
+o próprio nível, como `/caminho/SASConfig/Lev1`. Uma pasta sem um nível `Lev`
+seguido apenas de números é rejeitada. As validações aplicam-se aos caminhos
+indicados no diálogo; entradas CLI/offline avançadas mantêm recolhas parciais.
 
 A descoberta de componentes continua a funcionar internamente. Os tiers que
 escolheu são guardados separadamente dos componentes adicionais encontrados,
