@@ -9,15 +9,23 @@ import subprocess
 import tempfile
 
 
-PARSER_MODES = frozenset({
+CONFIG_PARSER_MODES = frozenset({
     'cfg', 'properties', 'response', 'xml', 'registry_text', 'registry_history',
     'registry_xml_history', 'sid', 'sas', 'pam', 'grid', 'httpd', 'postgresql',
     'pg_hba', 'pg_ident', 'limits', 'nsswitch', 'shell_env', 'startup',
     'service_control', 'java_wrapper', 'none',
 })
+SYSTEM_FILE_MODES = frozenset({'os', 'cpu', 'memory', 'interfaces', 'manufacturer', 'model'})
+SYSTEM_PARSER_MODES = frozenset({'os', 'cpu', 'memory', 'interfaces', 'scalar', 'lscpu', 'df',
+                               'ip', 'processes', 'passwd', 'group', 'account_groups', 'service',
+                               'depot', 'depot_human', 'lsid', 'bhosts', 'bqueues'})
+PARSER_MODES = CONFIG_PARSER_MODES | {'command:stdout', 'sas:runtime', 'sas:metadata'} | {
+    'system:' + mode for mode in SYSTEM_FILE_MODES}
 MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 PARSER_TIMEOUT = 30
-PACKAGE_PARSE_TIMEOUT = 120
+# A real multi-component configuration package alone takes about 107 seconds;
+# command and SAS-result parsing share this explicit five-minute package budget.
+PACKAGE_PARSE_TIMEOUT = 300
 PARSER_ROOT = Path(__file__).resolve().parents[3] / 'collectors' / 'sas94'
 # POSIX sh measures -f in 512-byte blocks. The Python read also enforces 16 MiB.
 # exec makes the AWK process itself the process killed on a timeout.
@@ -26,15 +34,26 @@ PARSER_COMMAND = 'ulimit -c 0 && ulimit -f 32768 && exec "$1" -v "mode=$2" -f "$
 
 def parse_original(raw, entry, *, timeout=PARSER_TIMEOUT):
     mode = entry['parser']
-    if mode not in PARSER_MODES:
+    if mode not in CONFIG_PARSER_MODES:
         raise ValueError('Unsupported original file parser')
     if mode == 'none':
         return b''
+    return _run_parser(raw, entry, 'parse_sas94_files.awk', mode, timeout=timeout)
+
+
+def parse_system(raw, entry, mode, *, timeout=PARSER_TIMEOUT, variables=None, auxiliary=None):
+    if mode not in SYSTEM_PARSER_MODES:
+        raise ValueError('Unsupported system file parser')
+    return _run_parser(raw, entry, 'parse_sas94_system.awk', mode, timeout=timeout,
+                       variables=variables, auxiliary=auxiliary)
+
+
+def _run_parser(raw, entry, script, mode, *, timeout, variables=None, auxiliary=None):
     if timeout <= 0:
         raise ValueError('Original file package parsing time limit')
     awk = shutil.which('awk', path='/usr/bin:/bin')
     primitives, parser = (PARSER_ROOT / name for name in
-                          ('sas94_json.awk', 'parse_sas94_files.awk'))
+                          ('sas94_json.awk', script))
     if not awk or not primitives.is_file() or not parser.is_file():
         raise ValueError('Trusted original file parser is unavailable')
     source = entry['source']
@@ -48,8 +67,19 @@ def parse_original(raw, entry, *, timeout=PARSER_TIMEOUT):
         'S94_COLLECTED_AT': source['collected_utc'],
         'S94_SOURCE_BYTES': str(len(raw)),
     }
+    variables, auxiliary = variables or {}, auxiliary or {}
+    if (set(variables) - {'S94_KEY', 'S94_VALUE', 'S94_STATUS', 'S94_CLASS', 'S94_LOCATOR'}
+            or set(auxiliary) - {'S94_LINKS_FILE', 'S94_PROCESS_LINKS'}):
+        raise ValueError('Unsupported trusted parser variable')
+    environment.update(variables)
     try:
         with tempfile.TemporaryDirectory(prefix='sas94-parse-') as private:
+            for number, (variable, content) in enumerate(auxiliary.items()):
+                aux_path = Path(private) / ('source-' + str(number))
+                with aux_path.open('xb') as stream:
+                    stream.write(content)
+                aux_path.chmod(0o600)
+                environment[variable] = str(aux_path)
             with tempfile.TemporaryFile(dir=private) as output:
                 result = subprocess.run(
                     ['/bin/sh', '-c', PARSER_COMMAND, 'sas94-parser', awk, mode,

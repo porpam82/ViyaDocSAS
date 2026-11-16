@@ -52,6 +52,39 @@ def test_sas_awk_account_projection_is_synchronized():
     sync(check=True)
 
 
+def test_dynamic_sas_account_keys_use_comparisons_not_expressions_in_in_list():
+    """DATA-step IN lists allow constants, not CATS function invocations."""
+    import re
+    from app.platforms.sas94.account_rules import sas_projection
+    expression = sas_projection()
+    dynamic = re.findall(r"repository_key=cats\(([^)]*)\)", expression)
+    assert len(dynamic) == 8
+    assert not re.search(r"\bin\s*\(\s*cats\s*\(", expression, re.I)
+    # Both naming conventions must remain scoped to this component class.
+    for component in ('customeraddon', 'anotheraddon'):
+        projected = set()
+        for clause in dynamic:
+            parts = clause.split(',')
+            projected.add(''.join(component if part == 'repository_class' else part.strip("'")
+                                  for part in parts))
+        expected = {prefix + component + '.' + suffix
+                    for prefix in ('', 'webapp.')
+                    for suffix in ('dbms.userid', 'db.userid', 'dbms.admin.userid', 'login.userid')}
+        assert projected == expected
+        assert not any(key.startswith('foreignaddon.') for key in projected)
+
+
+def test_metadata_failure_header_exists_before_inventory_compilation_and_note_is_one_statement():
+    from pathlib import Path
+    program = (Path(__file__).resolve().parents[1] / 'collectors/sas94/Collect-SAS94-Metadata.sas').read_text()
+    ready = program.index('%if &_s94m_ready=0')
+    inventory = program.index('    length timestamp $32 host $256 source $512', ready)
+    header = "put 'timestamp,host,phase,query_type,uri,probe,return_code,status,detail';"
+    assert header in program[ready:inventory]
+    note = next(line for line in program.splitlines() if '%put NOTE: Review metadata-status.csv' in line)
+    assert note.count(';') == 1 and note.rstrip().endswith(';')
+
+
 def test_portable_metadata_output_preserves_all_selected_account_fields_including_logical_servers(tmp_path):
     from tests.test_sas94_shell_sas import metadata_files,parse,PREFIX
     files=metadata_files(tmp_path);expected=[]

@@ -219,6 +219,31 @@ def test_offline_originals_keep_null_host_and_unparsed_metaparms_stays_private(t
     assert not any(row['key'] == 'inventory.file_parse' for row in collected['facts'])
 
 
+@pytest.mark.parametrize('status,code', [('failed', 2), ('partial', 124), ('partial', 0), ('completed', 0)])
+def test_registry_partial_command_keeps_readable_evidence_without_confirming_products(tmp_path, status, code):
+    name = 'gerados/registry-0001-current/DeploymentRegistry.txt'
+    raw = b'SAS Installed Software And Components\nProduct: base\nVersion: 9.4\nDisplay Name: Base SAS\n'
+    data = generated(originals(), name, 'registry_text', raw)
+    rows = [json.loads(line) for line in data[shell_collection.ORIGINAL_INDEX].splitlines()]
+    rows[-1].update(status=status, exit_code=code)
+    rows[-1]['source'].update(cwd='/sas/deploymntreg', output_file='/private/current/DeploymentRegistry.txt')
+    data[shell_collection.ORIGINAL_INDEX] = jsonl(rows)
+    collected, _ = shell_collection.read_shell_collection(directory(tmp_path / 'package', seal(data)))
+    product = next(row for row in collected['facts'] if row['key'] == 'sas.products')
+    assert product['status'] == ('confirmed' if status == 'completed' else 'inferred')
+    assert product['validation']['command_status'] == status
+    assert product['validation']['command_exit_code'] == code
+    assert product['source']['sha256'] == digest(raw)
+    assert product['source']['output_file'] == '/private/current/DeploymentRegistry.txt'
+
+
+def test_internal_discovery_tsv_is_preserved_without_being_evaluated(tmp_path):
+    name = 'gerados/descoberta/observations.tsv'
+    data = generated(originals(), name, 'none', b'PRIVATE_DISCOVERY_RAW\n', ['collect_sas94.sh internal:discovery'])
+    collected, _ = shell_collection.read_shell_collection(directory(tmp_path / 'package', data))
+    assert 'PRIVATE_DISCOVERY_RAW' not in json.dumps(collected)
+
+
 @pytest.mark.parametrize('failure', ['timeout', 'failure', 'output-limit', 'missing-awk'])
 def test_parser_failures_are_bounded_and_never_echo_private_input(tmp_path, monkeypatch, failure):
     if failure == 'missing-awk':

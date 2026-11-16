@@ -57,7 +57,8 @@ discovery_runtime() {
   if [ "$CMD_STATE" = completed ]; then OBSERVED_FQDN=$(cat "$CMD_OUT"); clean_text "$OBSERVED_FQDN" || OBSERVED_FQDN=; fi
   run_bounded discovery_processes "$COMMAND_TIMEOUT" ps -eo pid=,ppid=,user=,comm=
   if [ "$CMD_STATE" = completed ]; then
-    # Examine selected path arguments privately; never export full process arguments.
+    # Examine arguments only to locate configuration. Original mode preserves
+    # the selected process reads in restricted raw outputs for later analysis.
     awk '$1~/^[0-9]+$/ && $2~/^[0-9]+$/ {if(n++<512) print $1 "\t" $4}' "$CMD_OUT" > "$S94_PRIVATE/discovery-pids"
     if [ "$(wc -l < "$CMD_OUT")" -gt 512 ]; then event component_process_discovery partial process_limit_512; fi
     while IFS="$TAB" read -r dp_pid dp_name; do
@@ -70,13 +71,23 @@ discovery_runtime() {
         objspawn|spawner) dp_type=object-spawner; dp_relevant=yes;;
         sas|sasexe|sasenv|SAS*) dp_relevant=yes;;
       esac
-      if has readlink; then dp_exe=$(readlink "/proc/$dp_pid/exe" 2>/dev/null) || dp_exe=; fi
+      if has readlink; then
+        if [ "${FILE_CONTENT:-extracts}" = original ]; then
+          run_bounded discovery_process_executable "$COMMAND_TIMEOUT" readlink "/proc/$dp_pid/exe"
+          [ "$CMD_STATE" != completed ] || dp_exe=$(cat "$CMD_OUT")
+        else dp_exe=$(readlink "/proc/$dp_pid/exe" 2>/dev/null) || dp_exe=; fi
+      fi
       if [ -n "$dp_exe" ] && absolute_safe "$dp_exe" && discovery_path_in_roots "$dp_exe"; then dp_relevant=yes; dp_signal=$dp_exe; fi
       # Java/custom wrappers count only if an observed configured path belongs to SAS roots.
       if [ "$dp_relevant" = yes ] || [ "$dp_name" = java ]; then
         : > "$S94_PRIVATE/discovery-process-paths"
         if [ -r "/proc/$dp_pid/cmdline" ]; then
-          dd if="/proc/$dp_pid/cmdline" of="$S94_PRIVATE/discovery-argv" bs=1024 count=64 2>/dev/null
+          if [ "${FILE_CONTENT:-extracts}" = original ]; then
+            run_bounded discovery_process_arguments "$COMMAND_TIMEOUT" cat "/proc/$dp_pid/cmdline"
+            # The complete stdout is already indexed. Limit only the private
+            # path-discovery input, preserving the existing 64 KiB control cap.
+            dd if="$CMD_OUT" of="$S94_PRIVATE/discovery-argv" bs=1024 count=64 2>/dev/null
+          else dd if="/proc/$dp_pid/cmdline" of="$S94_PRIVATE/discovery-argv" bs=1024 count=64 2>/dev/null; fi
           if [ "$(bytes "$S94_PRIVATE/discovery-argv")" -ge 65536 ]; then event component_process_discovery partial argument_path_scan_limit_64KiB "pid=$dp_pid"; fi
           tr '\000' '\n' < "$S94_PRIVATE/discovery-argv" | awk '
             prev=="-config" && /^\// {print "config\t" $0}
@@ -280,6 +291,15 @@ discovery_scan_directory() {
           event component_discovery partial active_scan_time_limit "$dscan_root"; return
         fi;;
       esac
+      if [ "${FILE_CONTENT:-extracts}" = original ] && [ "${DISCOVERY_ENTRY_LIMITED:-no}" != yes ]; then
+        DISCOVERY_ENTRY_BYTES=$((${DISCOVERY_ENTRY_BYTES:-0}+${#dscan_path}+1))
+        if [ "$DISCOVERY_ENTRY_BYTES" -le "$MAX_FILE_BYTES" ]; then
+          printf '%s\000' "$dscan_path" >> "$S94_PRIVATE/discovery-entries"
+        else
+          DISCOVERY_ENTRY_LIMITED=yes
+          event component_discovery partial raw_directory_entries_byte_limit "$dscan_root"
+        fi
+      fi
       if [ ! -d "$dscan_path" ] && ! discovery_report_candidate "$dscan_path"; then continue; fi
       if ! absolute_safe "$dscan_path"; then
         event component_discovery not_available unsafe_path_or_symlink "$dscan_path"
@@ -377,6 +397,8 @@ discovery_classify() {
 
 discover_components() {
   : > "$S94_PRIVATE/discovery-roots"; : > "$S94_PRIVATE/discovery-observations"; : > "$S94_PRIVATE/discovery-outcomes"
+  : > "$S94_PRIVATE/discovery-entries"
+  DISCOVERY_ENTRY_BYTES=0 DISCOVERY_ENTRY_LIMITED=no
   S94_DISCOVERY_OUTCOMES=$S94_PRIVATE/discovery-outcomes
   S94_COMPONENT_OBSERVATIONS=$S94_PRIVATE/discovery-endpoints
   export S94_COMPONENT_OBSERVATIONS
@@ -507,6 +529,17 @@ collect_discovered_files() {
 }
 
 export_discovered_components() {
+  if [ "${FILE_CONTENT:-extracts}" = original ]; then
+    for dc_input in observations roots outcomes endpoints plan entries; do
+      dc_extension=tsv; [ "$dc_input" != entries ] || dc_extension=nul
+      dc_source=$S94_PRIVATE/discovery-$dc_input
+      [ -f "$dc_source" ] || continue
+      S94_CAPTURE_CWD=$S94_PRIVATE S94_CAPTURE_PROBE=discovery_inventory S94_CAPTURE_OUTPUT_FILE=$dc_source
+      if ! export_original_file "$dc_source" "gerados/descoberta/$dc_input.$dc_extension" none 'collect_sas94.sh internal:discovery' command; then
+        event component_discovery partial raw_discovery_input_not_exported "$dc_input"
+      fi
+    done
+  fi
   if discovery_classify export > "$S94_PRIVATE/components.jsonl"; then
     append_facts "$OUT/collection/sas_configuration/components.jsonl" "$S94_PRIVATE/components.jsonl"
   else event component_export failed classifier_export_failed; fi

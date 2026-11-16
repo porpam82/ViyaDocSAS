@@ -143,7 +143,19 @@ def _payload_name(name):
 def _generated_name(name):
     return isinstance(name, str) and bool(re.fullmatch(
         r'gerados/(?:registry-[0-9]{4,6}-(?:current|all)/DeploymentRegistry\.(?:txt|html)'
-        r'|sas-(?:metadata|runtime)/(?:stdout\.txt|stderr\.txt|batch\.log))', name))
+        r'|descoberta/(?:(?:observations|roots|outcomes|endpoints|plan)\.tsv|entries\.nul)'
+        r'|comandos/[0-9]{6}-[A-Za-z0-9_.-]{1,80}/(?:stdout|stderr)\.txt'
+        r'|sas-(?:metadata|runtime)/(?:stdout\.txt|stderr\.txt|batch\.log)'
+        r'|sas-runtime/resultado-[0-9]{4,6}/(?:runtime-(?:context|options|libraries|status)\.csv|product-status\.log|setinit\.log)'
+        r'|sas-metadata/resultado-[0-9]{4,6}/metadata-(?:context|objects|attributes|associations|status)\.csv)', name))
+
+
+def _absolute_original_name(name):
+    if (not isinstance(name, str) or not name.startswith('/') or name.startswith('//')
+            or len(name.encode('utf-8')) > 3072):
+        raise ValueError('Invalid original file source path')
+    _relative_name(name[1:])
+    return name
 
 
 def _file_bytes(path, maximum):
@@ -564,6 +576,7 @@ def _verify_originals(payloads, inventory, envelope):
     """
     indexed = _records(payloads.get(ORIGINAL_INDEX, b''))
     originals, file_sources, generated = {}, set(), set()
+    execution_groups, output_sources = {}, set()
     expected_host = None if envelope.get('mode') == 'offline_files_only' else envelope['hostname']
     hashes = envelope['hash_status'] == 'completed'
     inventory_by_path = {}
@@ -579,6 +592,10 @@ def _verify_originals(payloads, inventory, envelope):
             raise ValueError('Original file index host differs from collection host')
         if not isinstance(source, dict) or ('file' in source) == ('command' in source):
             raise ValueError('Original file requires exactly one source identity')
+        for field in ('cwd', 'output_file'):
+            if field in source:
+                if not (field == 'cwd' and source[field] == '/'):
+                    _absolute_original_name(source[field])
         stamp = source.get('collected_utc')
         if not isinstance(stamp, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z', stamp):
             raise ValueError('Invalid original file collection timestamp')
@@ -595,11 +612,9 @@ def _verify_originals(payloads, inventory, envelope):
                 or (not hashes and digest is not None)):
             raise ValueError('Original file source hash differs from payload or hash availability')
         if 'file' in source:
-            original = source['file']
-            if (not isinstance(original, str) or not original.startswith('/')
-                    or original.startswith('//') or len(original.encode('utf-8')) > 3072):
-                raise ValueError('Invalid original file source path')
-            _relative_name(original[1:])
+            original = _absolute_original_name(source['file'])
+            if mode.startswith(('command:', 'sas:')) or 'output_file' in source:
+                raise ValueError('Original file has a command-only parser or identity')
             if name != 'ficheiros' + original or original in file_sources:
                 raise ValueError('Original payload path differs from its source')
             file_sources.add(original)
@@ -628,11 +643,66 @@ def _verify_originals(payloads, inventory, envelope):
                     or sum(len(part.encode('utf-8')) for part in parts) > 8192
                     or not _generated_name(name)):
                 raise ValueError('Invalid generated original command or path')
-            expected_mode = ('none' if name.endswith('.html') or name.startswith('gerados/sas-')
-                             else 'registry_history' if '-all/' in name else 'registry_text')
+            if name.startswith('gerados/comandos/'):
+                match = re.fullmatch(r'gerados/comandos/([0-9]{6})-([A-Za-z0-9_.-]{1,80})/(stdout|stderr)\.txt', name)
+                expected_mode = 'command:stdout' if match[3] == 'stdout' else 'none'
+                if (row.get('probe') != match[2] or 'cwd' not in source
+                        or row.get('status') not in {'completed', 'partial', 'failed', 'not_available'}
+                        or type(row.get('exit_code')) is not int or not 0 <= row['exit_code'] <= 255
+                        or (row['status'] == 'completed') != (row['exit_code'] == 0)):
+                    raise ValueError('Invalid original command execution metadata')
+                group = str(PurePosixPath(name).parent)
+                execution = (source['command'], source['cwd'], stamp, row['host'], row['probe'], row['status'], row['exit_code'])
+                if group in execution_groups and execution_groups[group] != execution:
+                    raise ValueError('Original command streams have inconsistent execution metadata')
+                execution_groups[group] = execution
+            elif '/resultado-' in name:
+                expected_mode = 'sas:runtime' if name.startswith('gerados/sas-runtime/') else 'sas:metadata'
+                if ('output_file' not in source or 'cwd' not in source
+                        or PurePosixPath(source['output_file']).name != PurePosixPath(name).name):
+                    raise ValueError('SAS result requires its original output filename')
+                if (row.get('status') not in {'completed', 'partial', 'failed', 'not_available'}
+                        or type(row.get('exit_code')) is not int or not 0 <= row['exit_code'] <= 255
+                        or (row['status'] == 'completed') != (row['exit_code'] == 0)):
+                    raise ValueError('SAS result requires consistent invocation status')
+                original_output = source['output_file']
+                if original_output in output_sources:
+                    raise ValueError('Duplicate original SAS result source')
+                output_sources.add(original_output)
+                group = str(PurePosixPath(name).parent)
+                execution = (source['command'], source['cwd'], stamp, row['host'],
+                             str(PurePosixPath(original_output).parent), expected_mode,
+                             row['status'], row['exit_code'])
+                if group in execution_groups and execution_groups[group] != execution:
+                    raise ValueError('SAS result group has inconsistent source identities')
+                execution_groups[group] = execution
+                entries = inventory_by_path.get(original_output, [])
+                if entries:
+                    if len(entries) != 1:
+                        raise ValueError('SAS result has duplicate inventory references')
+                    inv = entries[0]
+                    reference = inv.get('original_content')
+                    if (inv.get('content_status') != 'original' or inv.get('status') != 'completed'
+                            or inv.get('collected_content') is not None or inv.get('bytes') != size
+                            or ('host' in inv and inv['host'] != row['host'])
+                            or ('collected_utc' in inv and inv['collected_utc'] != stamp)
+                            or _digest_value(inv.get('sha256')) != digest
+                            or not isinstance(reference, dict) or reference.get('path') != name
+                            or reference.get('parser') != mode or reference.get('format') != 'original'
+                            or reference.get('original_copy') is not True or reference.get('status') != 'completed'):
+                        raise ValueError('SAS result inventory differs from its index')
+                    file_sources.add(original_output)
+            else:
+                expected_mode = ('none' if name.endswith('.html') or name.startswith(('gerados/sas-', 'gerados/descoberta/'))
+                                 else 'registry_history' if '-all/' in name else 'registry_text')
+                if name.startswith('gerados/registry-') and ('status' in row or 'exit_code' in row):
+                    if (row.get('status') not in {'completed', 'partial', 'failed', 'not_available'}
+                            or type(row.get('exit_code')) is not int or not 0 <= row['exit_code'] <= 255
+                            or (row['status'] == 'completed' and row['exit_code'] != 0)):
+                        raise ValueError('Invalid registry output execution metadata')
             if mode != expected_mode:
                 raise ValueError('Generated registry parser differs from output kind')
-            if mode != 'none' and len(parts) != 1:
+            if mode in {'registry_text', 'registry_history'} and len(parts) != 1:
                 raise ValueError('Parsed generated source requires one command description')
             generated.add(name)
         originals[name] = row
@@ -645,9 +715,11 @@ def _verify_originals(payloads, inventory, envelope):
     return originals
 
 
-def _original_facts(payloads, originals, envelope, source_hashes):
+def _original_facts(payloads, originals, envelope, source_hashes, events):
     deadline = time.monotonic() + PACKAGE_PARSE_TIMEOUT
     for name, entry in sorted(originals.items()):
+        if entry['parser'].startswith(('system:', 'command:', 'sas:')):
+            continue
         raw = parse_original(payloads[name], entry, timeout=deadline - time.monotonic())
         rows = _records(raw)
         if entry['parser'] == 'none':
@@ -675,7 +747,56 @@ def _original_facts(payloads, originals, envelope, source_hashes):
             fact = _fact(row, envelope, payload=name, line=source.get('line', 1),
                          source_hashes=source_hashes)
             fact['validation'].update(parser_location='analysis_machine', parser_output_line=number)
+            if name.startswith('gerados/registry-') and 'status' in entry:
+                fact['validation'].update(command_status=entry['status'], command_exit_code=entry['exit_code'])
+                for field in ('cwd', 'output_file'):
+                    if field in original:
+                        fact['source'][field] = original[field]
+                if entry['status'] != 'completed' and fact['status'] == 'confirmed':
+                    fact['status'] = 'inferred'
             yield fact
+    system_entries = {name: entry for name, entry in originals.items()
+                      if entry['parser'].startswith(('system:', 'command:'))}
+    sas_entries = {name: entry for name, entry in originals.items() if entry['parser'].startswith('sas:')}
+    delegates = []
+    if system_entries:
+        from .raw_system import parse_system_sources
+        delegates.append((parse_system_sources, system_entries, {}))
+    if sas_entries:
+        from .raw_sas_results import parse_sas_results
+        delegates.append((parse_sas_results, sas_entries, {'identity_entries': system_entries}))
+    for parser, entries, options in delegates:
+        rows, parser_events = parser(payloads, entries, timeout=deadline - time.monotonic(), **options)
+        for event in parser_events:
+            _safe_object(event, 'original parsing event')
+            if event.get('status') not in STATE_MAP:
+                raise ValueError('Invalid original parsing event state')
+            events.append(event)
+        for row in rows:
+            validation = row.get('validation') or {}
+            name = validation.get('shell_payload')
+            if name not in entries:
+                raise ValueError('Parsed original fact lacks its verified payload identity')
+            entry, source = entries[name], row.get('source')
+            if not isinstance(source, dict):
+                raise ValueError('Parsed original fact lacks its source')
+            expected = entry['source']
+            if entry['parser'].startswith('sas:'):
+                expected_command = expected['command'] if isinstance(expected['command'], list) else [expected['command']]
+                actual_command = source.get('command', expected_command)
+                actual_command = actual_command if isinstance(actual_command, list) else [actual_command]
+                matches = (source.get('file') == expected['output_file']
+                           and actual_command == expected_command)
+            else:
+                matches = (source.get('file') == expected.get('file')
+                           and source.get('command') == expected.get('command'))
+            if (not matches or _digest_value(source.get('sha256')) != _digest_value(expected['sha256'])
+                    or source.get('collected_utc') != expected['collected_utc']
+                    or (not entry['parser'].startswith('sas:') and row.get('host') not in (None, entry['host']))):
+                raise ValueError('Parsed original fact differs from verified source')
+            yield _fact(row, envelope, payload=name,
+                        line=validation.get('shell_payload_line', source.get('line', 1)),
+                        source_hashes=source_hashes)
 
 
 def read_shell_collection(path):
@@ -721,6 +842,12 @@ def read_shell_collection(path):
                 if len(facts) > MAX_RECORDS:
                     raise ValueError('Shell fact count limit')
     originals = _verify_originals(payloads, inventory, envelope)
+    for entry in originals.values():
+        original_output, digest = entry['source'].get('output_file'), _digest_value(entry['source'].get('sha256'))
+        if original_output and digest:
+            if original_output in source_hashes and source_hashes[original_output] != digest:
+                raise ValueError('Contradictory original command output hashes')
+            source_hashes[original_output] = digest
     _verify_projections(payloads, inventory, envelope, source_hashes, seen_facts)
     _verify_source_tree(payloads, inventory, original_paths=originals.keys())
     for line, row in inventory:
@@ -755,7 +882,7 @@ def read_shell_collection(path):
     _safe_object(report, 'validation report')
     # Every envelope, fact, inventory, event and index has now been validated.
     # Original files are interpreted only after that complete validation stage.
-    for fact in _original_facts(payloads, originals, envelope, source_hashes):
+    for fact in _original_facts(payloads, originals, envelope, source_hashes, events):
         identity = _fact_identity(fact)
         if identity in seen_facts:
             seen_facts[identity]['validation'].setdefault('duplicate_payload_coordinates', []).append(

@@ -5,10 +5,10 @@ set +v
 set +a
 umask 077
 ulimit -c 0 2>/dev/null || :
-unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
+unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN S94_CAPTURE_CWD S94_CAPTURE_PROBE S94_CAPTURE_STATUS S94_CAPTURE_EXIT_CODE S94_CAPTURE_OUTPUT_FILE ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.54
+VERSION=5.2.55
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -752,6 +752,7 @@ printf 'Source file\tCollection status\tContent delivered\tPackage file\tDetail\
 : > "$OUT/evidence/original-files.jsonl"
 : > "$S94_PRIVATE/original-directories"
 ORIGINAL_COUNT=0 ORIGINAL_BYTES=0 ORIGINAL_DIR_COUNT=0 ORIGINAL_INDEX_BYTES=0
+RAW_COMMAND_COUNT=0
 FACT_HOST=$OBSERVED_HOST; [ "$OFFLINE" = no ] || FACT_HOST=
 HASH_TOOL=
 if has sha256sum; then HASH_TOOL=sha256sum; elif has shasum; then HASH_TOOL=shasum; elif has openssl; then HASH_TOOL=openssl; fi
@@ -812,11 +813,14 @@ export_original_file() {
   # Export only the already bounded snapshot. Never execute or interpret its
   # content, and never reopen the installation source while copying it.
   eo_snapshot=$1 eo_relative=$2 eo_parser=$3 eo_source=$4 eo_kind=$5
+  eo_cwd=${S94_CAPTURE_CWD:-} eo_probe=${S94_CAPTURE_PROBE:-} eo_status=${S94_CAPTURE_STATUS:-}
+  eo_exit_code=${S94_CAPTURE_EXIT_CODE:-} eo_output_file=${S94_CAPTURE_OUTPUT_FILE:-}
+  unset S94_CAPTURE_CWD S94_CAPTURE_PROBE S94_CAPTURE_STATUS S94_CAPTURE_EXIT_CODE S94_CAPTURE_OUTPUT_FILE
   EXPORTED_ORIGINAL=
   if ! readable_file "$eo_snapshot" || ! clean_text "$eo_relative" || ! clean_text "$eo_source"; then
     event original_content partial invalid_original_source "$eo_source"; return 1
   fi
-  case $eo_parser in cfg|properties|response|xml|registry_text|registry_history|registry_xml_history|sid|sas|pam|grid|httpd|postgresql|pg_hba|pg_ident|limits|nsswitch|shell_env|startup|service_control|java_wrapper|none) ;;
+  case $eo_parser in cfg|properties|response|xml|registry_text|registry_history|registry_xml_history|sid|sas|pam|grid|httpd|postgresql|pg_hba|pg_ident|limits|nsswitch|shell_env|startup|service_control|java_wrapper|none|command:stdout|system:os|system:cpu|system:memory|system:interfaces|system:manufacturer|system:model|sas:runtime|sas:metadata) ;;
     *) event original_content partial unsupported_original_parser "$eo_source"; return 1;;
   esac
   case $eo_kind in
@@ -826,6 +830,18 @@ export_original_file() {
       fi;;
     command)
       case $eo_relative in
+        gerados/descoberta/observations.tsv|gerados/descoberta/roots.tsv|gerados/descoberta/outcomes.tsv|gerados/descoberta/endpoints.tsv|gerados/descoberta/plan.tsv|gerados/descoberta/entries.nul)
+          [ "$eo_parser" = none ] || return 1;;
+        gerados/comandos/[0-9][0-9][0-9][0-9][0-9][0-9]-*/stdout.txt)
+          [ "$eo_parser" = command:stdout ] || return 1;;
+        gerados/comandos/[0-9][0-9][0-9][0-9][0-9][0-9]-*/stderr.txt)
+          [ "$eo_parser" = none ] || return 1;;
+        gerados/sas-runtime/resultado-[0-9][0-9][0-9][0-9]/*)
+          [ "$eo_parser" = sas:runtime ] || return 1
+          case ${eo_relative##*/} in runtime-context.csv|runtime-options.csv|runtime-libraries.csv|runtime-status.csv|product-status.log|setinit.log) ;; *) return 1;; esac;;
+        gerados/sas-metadata/resultado-[0-9][0-9][0-9][0-9]/*)
+          [ "$eo_parser" = sas:metadata ] || return 1
+          case ${eo_relative##*/} in metadata-context.csv|metadata-objects.csv|metadata-attributes.csv|metadata-associations.csv|metadata-status.csv) ;; *) return 1;; esac;;
         gerados/registry-[0-9][0-9][0-9][0-9]-current/DeploymentRegistry.txt|gerados/registry-[0-9][0-9][0-9][0-9]-all/DeploymentRegistry.txt)
           case $eo_parser in registry_text|registry_history) ;; *) return 1;; esac;;
         gerados/registry-[0-9][0-9][0-9][0-9]-current/DeploymentRegistry.html|gerados/registry-[0-9][0-9][0-9][0-9]-all/DeploymentRegistry.html|gerados/sas-metadata/stdout.txt|gerados/sas-metadata/stderr.txt|gerados/sas-metadata/batch.log|gerados/sas-runtime/stdout.txt|gerados/sas-runtime/stderr.txt|gerados/sas-runtime/batch.log)
@@ -834,12 +850,19 @@ export_original_file() {
       esac;;
     *) event original_content partial invalid_original_source_kind "$eo_source"; return 1;;
   esac
+  if [ -n "$eo_cwd" ] && ! absolute_path "$eo_cwd"; then event original_content partial invalid_capture_cwd "$eo_source"; return 1; fi
+  if [ -n "$eo_output_file" ] && ! absolute_path "$eo_output_file"; then event original_content partial invalid_capture_output_file "$eo_source"; return 1; fi
+  case $eo_probe in *[!A-Za-z0-9_.-]*) event original_content partial invalid_capture_probe "$eo_source"; return 1;; esac
+  case $eo_status in ''|completed|partial|failed|not_available|not_applicable) ;; *) event original_content partial invalid_capture_status "$eo_source"; return 1;; esac
+  case $eo_exit_code in *[!0-9]*) event original_content partial invalid_capture_exit_code "$eo_source"; return 1;; esac
   # Keep names literally (including spaces and Unicode), while rejecting path
   # aliases, controls and separators incompatible with the package importer.
   if ! S94_ORIGINAL_PATH=$eo_relative awk 'BEGIN {
     p=ENVIRON["S94_ORIGINAL_PATH"]
     if(length(p)>3100 || p~/^[\/]/ || p~/[[:cntrl:]\\]/ || p~/\/\//)exit 1
     n=split(p,a,"/"); for(i=1;i<=n;i++)if(a[i]=="" || a[i]=="." || a[i]==".." || length(a[i])>255)exit 1
+    if(a[1]=="gerados" && a[2]=="comandos" && (n!=4 || a[3]~/[^A-Za-z0-9_.-]/))exit 1
+    if(a[1]=="gerados" && a[2]~/^sas-/ && a[3]~/^resultado-/ && n!=4)exit 1
   }'; then event original_content partial unsafe_original_output_path "$eo_source"; return 1; fi
   eo_size=$(bytes "$eo_snapshot")
   case $eo_size in ''|*[!0-9]*) event original_content partial original_size_unavailable "$eo_source"; return 1;; esac
@@ -852,13 +875,22 @@ export_original_file() {
   # Validate and prepare the metadata record before writing a public payload.
   if ! S94_ORIGINAL_PATH=$eo_relative S94_ORIGINAL_PARSER=$eo_parser S94_ORIGINAL_SOURCE=$eo_source S94_ORIGINAL_KIND=$eo_kind \
     S94_ORIGINAL_BYTES=$eo_size S94_ORIGINAL_HASH=$eo_hash S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+    S94_ORIGINAL_CWD=$eo_cwd S94_ORIGINAL_PROBE=$eo_probe S94_ORIGINAL_STATUS=$eo_status S94_ORIGINAL_EXIT_CODE=$eo_exit_code S94_ORIGINAL_OUTPUT_FILE=$eo_output_file \
       awk -f "$JSON_AWK" -f - > "$S94_PRIVATE/original-entry.jsonl" <<'AWK'
 BEGIN {
   p=ENVIRON["S94_ORIGINAL_PATH"]; origin=ENVIRON["S94_ORIGINAL_SOURCE"]; h=ENVIRON["S94_ORIGINAL_HASH"]
   if(!safe(p) || !safe(origin))exit 2
   sha=length(h)==64?jquote(h):"null"
   src=ENVIRON["S94_ORIGINAL_KIND"]=="command"?"\"command\":[" jquote(origin) "]":"\"file\":" jquote(origin)
-  print "{\"path\":" jquote(p) ",\"bytes\":" (ENVIRON["S94_ORIGINAL_BYTES"]+0) ",\"sha256\":" sha ",\"parser\":" jquote(ENVIRON["S94_ORIGINAL_PARSER"]) ",\"source\":{" src ",\"sha256\":" sha ",\"collected_utc\":" jquote(collected_at) "},\"host\":" (host!=""?jquote(host):"null") "}"
+  cwd=ENVIRON["S94_ORIGINAL_CWD"]; output=ENVIRON["S94_ORIGINAL_OUTPUT_FILE"]
+  if((cwd!="" && !safe(cwd)) || (output!="" && !safe(output)))exit 2
+  if(cwd!="")src=src ",\"cwd\":" jquote(cwd)
+  if(output!="")src=src ",\"output_file\":" jquote(output)
+  extra=""; probe=ENVIRON["S94_ORIGINAL_PROBE"]; status=ENVIRON["S94_ORIGINAL_STATUS"]; rc=ENVIRON["S94_ORIGINAL_EXIT_CODE"]
+  if(probe!="")extra=extra ",\"probe\":" jquote(probe)
+  if(status!="")extra=extra ",\"status\":" jquote(status)
+  if(rc!="")extra=extra ",\"exit_code\":" (rc+0)
+  print "{\"path\":" jquote(p) ",\"bytes\":" (ENVIRON["S94_ORIGINAL_BYTES"]+0) ",\"sha256\":" sha ",\"parser\":" jquote(ENVIRON["S94_ORIGINAL_PARSER"]) ",\"source\":{" src ",\"sha256\":" sha ",\"collected_utc\":" jquote(collected_at) "},\"host\":" (host!=""?jquote(host):"null") extra "}"
 }
 AWK
   then event original_content partial invalid_original_metadata "$eo_source"; return 1; fi
@@ -946,11 +978,39 @@ append_facts() {
   STRUCTURED_BYTES=$((${STRUCTURED_BYTES:-0}+af_new))
   STRUCTURED_RECORDS=$((${STRUCTURED_RECORDS:-0}+af_records))
 }
+capture_command_outputs() {
+  [ "${FILE_CONTENT:-extracts}" = original ] || return 0
+  # A private counter also remains unique if a caller runs in a subshell.
+  cc_counter=0
+  if [ -f "$S94_PRIVATE/command-counter" ]; then cc_counter=$(cat "$S94_PRIVATE/command-counter"); fi
+  case $cc_counter in ''|*[!0-9]*) event raw_command partial invalid_command_counter; return 1;; esac
+  RAW_COMMAND_COUNT=$((cc_counter+1))
+  [ "$RAW_COMMAND_COUNT" -le 999999 ] || { event raw_command partial command_count_limit; return 1; }
+  printf '%s\n' "$RAW_COMMAND_COUNT" > "$S94_PRIVATE/command-counter"
+  cc_folder=gerados/comandos/$(printf '%06d' "$RAW_COMMAND_COUNT")-$rb_name
+  for cc_stream in stdout stderr; do
+    cc_source=$CMD_OUT cc_parser=command:stdout
+    if [ "$cc_stream" = stderr ]; then cc_source=$S94_PRIVATE/command.err; cc_parser=none; fi
+    S94_CAPTURE_CWD=$rb_cwd S94_CAPTURE_PROBE=$rb_name S94_CAPTURE_STATUS=$CMD_STATE S94_CAPTURE_EXIT_CODE=$CMD_RC
+    if ! export_original_file "$cc_source" "$cc_folder/$cc_stream.txt" "$cc_parser" "$rb_command" command; then
+      event raw_command partial command_output_not_exported "$cc_folder/$cc_stream.txt"
+    fi
+  done
+}
 run_bounded() {
   rb_name=$1 rb_seconds=$2; shift 2
+  rb_command= rb_separator= rb_cwd=${COMMAND_CWD:-$S94_PRIVATE}
+  if [ "${FILE_CONTENT:-extracts}" = original ]; then
+    for rb_argument do rb_command=$rb_command$rb_separator$(registry_quote "$rb_argument"); rb_separator=' '; done
+  fi
   CMD_OUT=$S94_PRIVATE/command.out CMD_STATE=not_available CMD_RC=127
   : > "$CMD_OUT"
-  if ! has "$1"; then event "$rb_name" not_available command_missing "$1"; return 0; fi
+  : > "$S94_PRIVATE/command.err"
+  if ! has "$1"; then
+    event "$rb_name" not_available command_missing "$1"
+    [ "${FILE_CONTENT:-extracts}" != original ] || capture_command_outputs
+    return 0
+  fi
   rb_limit=$((rb_seconds*TICKS)); rb_ticks=0
   GROUPED=no
   if has setsid; then GROUPED=yes; fi
@@ -989,8 +1049,11 @@ run_bounded() {
     if [ "$CMD_RC" -eq 0 ]; then event "$rb_name" completed command_returned_zero
     else CMD_STATE=failed; event "$rb_name" failed "command_exit_$CMD_RC"; fi
   fi
+  [ "${FILE_CONTENT:-extracts}" != original ] || capture_command_outputs
 }
 system_parse() {
+  # Raw command outputs and selected system files are interpreted after import.
+  [ "${FILE_CONTENT:-extracts}" != original ] || return 0
   sp_mode=$1 sp_domain=$2 sp_file=$3 sp_source=$4
   sp_kind=file; case $sp_source in /*) ;; *) sp_kind=command;; esac
   if S94_SOURCE=$sp_source S94_SOURCE_KIND=$sp_kind S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
@@ -999,16 +1062,47 @@ system_parse() {
   else event "$sp_mode" partial parser_failed "$sp_source"; fi
 }
 system_file() {
+  if [ "${FILE_CONTENT:-extracts}" = original ]; then
+    sy_mode=$1 sy_path=$3
+    if ! readable_file "$sy_path"; then event "$sy_mode" not_available system_file_unreadable "$sy_path"; return; fi
+    grep -F -x "$sy_path" "$S94_PRIVATE/seen" >/dev/null 2>&1 && return
+    # /proc and /sys report zero or synthetic sizes. Bound the actual bytes read.
+    if ! dd if="$sy_path" of="$S94_PRIVATE/system-input" bs=1024 count=$((MAX_FILE_BYTES/1024+1)) 2> "$S94_PRIVATE/read.err"; then
+      event "$sy_mode" failed system_file_read_failed "$sy_path"; return
+    fi
+    sy_size=$(bytes "$S94_PRIVATE/system-input")
+    if [ "$sy_size" -gt "$MAX_FILE_BYTES" ] || [ $((TOTAL_BYTES+sy_size)) -gt "$MAX_TOTAL_BYTES" ]; then
+      inventory "$sy_path" "$sy_size" '' "system_$sy_mode" all partial byte_limit_inventory_only; return
+    fi
+    TOTAL_BYTES=$((TOTAL_BYTES+sy_size))
+    hash_file "$S94_PRIVATE/system-input" || { event "$sy_mode" partial system_file_hash_failed "$sy_path"; return; }
+    sy_hash=$HASH
+    S94_CAPTURE_PROBE=system_$sy_mode S94_CAPTURE_STATUS=completed
+    if export_original_file "$S94_PRIVATE/system-input" "ficheiros$sy_path" "system:$sy_mode" "$sy_path" file; then
+      printf '%s\n' "$sy_path" >> "$S94_PRIVATE/seen"
+      inventory "$sy_path" "$sy_size" "$sy_hash" "system_$sy_mode" all completed original_copy_complete_parse_in_application "$EXPORTED_ORIGINAL" original "system:$sy_mode"
+      event "$sy_mode" completed original_system_file_copied "$sy_path"
+    else inventory "$sy_path" "$sy_size" "$sy_hash" "system_$sy_mode" all partial original_copy_unavailable; fi
+    return
+  fi
   if readable_file "$3"; then system_parse "$1" "$2" "$3" "$3"; event "$1" completed read_selected_system_fields "$3"
   else event "$1" not_available system_file_unreadable "$3"; fi
 }
 collect_linux() {
   if [ "$OFFLINE" = yes ]; then event linux not_applicable offline_files_only; return; fi
-  scalar_fact system system.hostname "$OBSERVED_HOST" 'uname -n' hostname
-  scalar_fact system system.kernel "$(uname -r)" 'uname -r' kernel
-  scalar_fact hardware system.architecture "$(uname -m)" 'uname -m' architecture
+  if [ "$FILE_CONTENT" = original ]; then
+    run_bounded hostname "$COMMAND_TIMEOUT" uname -n
+    run_bounded kernel "$COMMAND_TIMEOUT" uname -r
+    run_bounded architecture "$COMMAND_TIMEOUT" uname -m
+  else
+    scalar_fact system system.hostname "$OBSERVED_HOST" 'uname -n' hostname
+    scalar_fact system system.kernel "$(uname -r)" 'uname -r' kernel
+    scalar_fact hardware system.architecture "$(uname -m)" 'uname -m' architecture
+  fi
   run_bounded fqdn "$COMMAND_TIMEOUT" hostname -f
-  if [ "$CMD_STATE" = completed ]; then scalar_fact system system.fqdn "$(cat "$CMD_OUT")" 'hostname -f' fqdn; else scalar_fact system system.fqdn '' 'hostname -f' fqdn not_found; fi
+  if [ "$FILE_CONTENT" != original ]; then
+    if [ "$CMD_STATE" = completed ]; then scalar_fact system system.fqdn "$(cat "$CMD_OUT")" 'hostname -f' fqdn; else scalar_fact system system.fqdn '' 'hostname -f' fqdn not_found; fi
+  fi
   if readable_file /etc/os-release; then system_file os system /etc/os-release; else system_file os system /usr/lib/os-release; fi
   system_file cpu hardware /proc/cpuinfo
   run_bounded cpu_platform "$COMMAND_TIMEOUT" lscpu
@@ -1017,7 +1111,8 @@ collect_linux() {
   for dmi in sys_vendor product_name; do
     dp=/sys/devices/virtual/dmi/id/$dmi
     case $dmi in sys_vendor) dk=manufacturer;; *) dk=model;; esac
-    if readable_file "$dp"; then scalar_fact hardware system.$dk "$(cat "$dp")" "$dp" whole_file; else scalar_fact hardware system.$dk '' "$dp" whole_file not_found; fi
+    if [ "$FILE_CONTENT" = original ]; then system_file "$dk" hardware "$dp"
+    elif readable_file "$dp"; then scalar_fact hardware system.$dk "$(cat "$dp")" "$dp" whole_file; else scalar_fact hardware system.$dk '' "$dp" whole_file not_found; fi
   done
   run_bounded filesystems "$COMMAND_TIMEOUT" df -P -T -k
   if [ "$CMD_STATE" != completed ]; then run_bounded filesystems_posix "$COMMAND_TIMEOUT" df -P -k; fi
@@ -1036,12 +1131,19 @@ collect_linux() {
     : > "$S94_PRIVATE/process-links"
     if has readlink; then
       awk '$1~/^[0-9]+$/ && tolower($4)~/(sas|java|httpd|postgres|lim$|res$|mbatchd|sbatchd)/ {if(n++<512) print $1}' "$CMD_OUT" > "$S94_PRIVATE/process-ids"
-      while IFS= read -r cp_pid; do cp_exe=$(readlink "/proc/$cp_pid/exe" 2>/dev/null) || continue; printf '%s\t%s\n' "$cp_pid" "$cp_exe" >> "$S94_PRIVATE/process-links"; done < "$S94_PRIVATE/process-ids"
+      while IFS= read -r cp_pid; do
+        if [ "$FILE_CONTENT" = original ]; then
+          run_bounded process_executable "$COMMAND_TIMEOUT" readlink "/proc/$cp_pid/exe"
+          [ "$CMD_STATE" = completed ] || continue
+          cp_exe=$(cat "$CMD_OUT")
+        else cp_exe=$(readlink "/proc/$cp_pid/exe" 2>/dev/null) || continue; fi
+        printf '%s\t%s\n' "$cp_pid" "$cp_exe" >> "$S94_PRIVATE/process-links"
+      done < "$S94_PRIVATE/process-ids"
     else event process_executables not_available readlink_missing; fi
     S94_PROCESS_LINKS=$S94_PRIVATE/process-links; export S94_PROCESS_LINKS
-    system_parse processes services "$CMD_OUT" 'ps -eo pid,ppid,user,comm'
+    system_parse processes services "$S94_PRIVATE/process-list" 'ps -eo pid,ppid,user,comm'
     unset S94_PROCESS_LINKS
-    awk 'tolower($4)~/(sas|java|httpd|postgres|lim$|res$|mbatchd|sbatchd)/ && $3~/^[A-Za-z_][A-Za-z0-9_.@-]*[$]?$/ {a[$3]=1} END {n=0; for(u in a) if(n++<32) print u}' "$CMD_OUT" >> "$S94_PRIVATE/accounts"
+    awk 'tolower($4)~/(sas|java|httpd|postgres|lim$|res$|mbatchd|sbatchd)/ && $3~/^[A-Za-z_][A-Za-z0-9_.@-]*[$]?$/ {a[$3]=1} END {n=0; for(u in a) if(n++<32) print u}' "$S94_PRIVATE/process-list" >> "$S94_PRIVATE/accounts"
   fi
   awk '!seen[$0]++ && n++<32' "$S94_PRIVATE/accounts" > "$S94_PRIVATE/accounts.unique"
   scalar_fact services report.os_accounts "$OS_ACCOUNTS" operator_prompt 'OS account selection for report section 6.2; defaults are query targets, not account-existence claims' confirmed manual_user
@@ -1145,6 +1247,42 @@ registry_generate() {
   COMMAND_CWD=
   COMMAND_OUTPUT_DIR=
   rg_state=$CMD_STATE rg_rc=$CMD_RC
+  if [ "${FILE_CONTENT:-original}" = original ]; then
+    # Preserve every available vendor output even when the command failed or
+    # returned an empty/partial result. Content validation belongs to the app.
+    rg_detail=registry_generated_original_pending_application_parse
+    if [ "$rg_state" != completed ]; then
+      rg_detail=command_exit_$rg_rc
+      [ "$rg_state" != partial ] || rg_detail=timeout_or_output_limit
+    fi
+    for rg_input in "$rg_jar" "$rg_xml"; do
+      hash_file "$rg_input" || HASH=changed
+      rg_expected=$rg_xml_hash; [ "$rg_input" != "$rg_jar" ] || rg_expected=$rg_jar_hash
+      if [ "$HASH" != "$rg_expected" ] && [ "$rg_state" = completed ]; then rg_state=partial; rg_detail=registry_input_changed; fi
+    done
+    for rg_name in DeploymentRegistry.txt DeploymentRegistry.html; do
+      rg_output=$rg_out/$rg_name
+      if ! readable_file "$rg_output"; then
+        if [ "$rg_name" = DeploymentRegistry.txt ] && [ "$rg_state" = completed ]; then rg_state=partial; rg_detail=registry_output_missing_or_empty; fi
+        continue
+      fi
+      rg_mode=none
+      if [ "$rg_name" = DeploymentRegistry.txt ]; then
+        rg_mode=registry_text; [ "$rg_scope" != all ] || rg_mode=registry_history
+        rg_output_bytes=$(bytes "$rg_output")
+        hash_file "$rg_output" || HASH=
+        rg_output_hash=$HASH
+        if [ "$rg_output_bytes" -eq 0 ] && [ "$rg_state" = completed ]; then rg_state=partial; rg_detail=registry_output_missing_or_empty; fi
+      fi
+      rg_relative=gerados/registry-$(printf '%04d' "$rg_index")-$rg_scope/$rg_name
+      S94_CAPTURE_CWD=$rg_dir S94_CAPTURE_PROBE=viewregistry_${rg_scope}_command S94_CAPTURE_STATUS=$rg_state S94_CAPTURE_EXIT_CODE=$rg_rc S94_CAPTURE_OUTPUT_FILE=$rg_output
+      if ! export_original_file "$rg_output" "$rg_relative" "$rg_mode" "$rg_command" command; then
+        [ "$rg_state" != completed ] || rg_state=partial
+        rg_detail=registry_original_export_failed
+      fi
+    done
+    registry_result; return
+  fi
   if [ "$rg_state" != completed ]; then
     rg_detail=command_exit_$rg_rc
     [ "$rg_state" != partial ] || rg_detail=timeout_or_output_limit
@@ -1173,18 +1311,6 @@ registry_generate() {
     if [ "$HASH" != "$rg_expected" ]; then rg_state=partial; rg_detail=registry_input_changed; registry_result; return; fi
   done
   rg_mode=registry_text; [ "$rg_scope" != all ] || rg_mode=registry_history
-  if [ "${FILE_CONTENT:-original}" = original ]; then
-    rg_relative=gerados/registry-$(printf '%04d' "$rg_index")-$rg_scope/DeploymentRegistry.txt
-    if export_original_file "$S94_PRIVATE/registry-input" "$rg_relative" "$rg_mode" "$rg_command" command; then
-      rg_detail=registry_generated_original_pending_application_parse
-    else rg_state=partial; rg_detail=registry_original_export_failed; fi
-    if readable_file "$rg_out/DeploymentRegistry.html"; then
-      if ! export_original_file "$rg_out/DeploymentRegistry.html" "${rg_relative%.txt}.html" none "$rg_command" command; then
-        rg_state=partial; rg_detail=registry_html_export_failed
-      fi
-    fi
-    registry_result; return
-  fi
   if ! (ulimit -f 16384 2>/dev/null || :; S94_SOURCE=$rg_command S94_SOURCE_KIND=command S94_SOURCE_SHA=$rg_output_hash S94_HOST=$FACT_HOST S94_COLLECTED_AT=$rg_time \
     awk -v mode="$rg_mode" -f "$JSON_AWK" -f "$FILES_AWK" "$S94_PRIVATE/registry-input") > "$S94_PRIVATE/registry-facts.jsonl" 2> "$S94_PRIVATE/parse.err"; then
     rg_state=partial; rg_detail=registry_output_invalid; registry_result; return
@@ -1340,7 +1466,7 @@ collect_files() {
     run_bounded depot_size_human "$COMMAND_TIMEOUT" du -sh "$DEPOT"
     if [ "$CMD_STATE" = completed ]; then
       system_parse depot_human sas_installation "$CMD_OUT" "du -sh $DEPOT"
-    else
+    elif [ "$FILE_CONTENT" != original ]; then
       scalar_fact sas_installation sas.paths.depot_size_human '' "du -sh $DEPOT" 'human-readable allocated size unavailable; numeric probe follows' not_found
     fi
     run_bounded depot_size "$COMMAND_TIMEOUT" du -sk "$DEPOT"
@@ -1386,8 +1512,8 @@ run_sas_phase() {
   COMMAND_CWD=$rs_dir
   run_bounded sas_$rs_phase "$SAS_TIMEOUT" "$@"
   COMMAND_CWD=
-  rs_state=$CMD_STATE rs_rc=$CMD_RC rs_found=no rs_valid=no
-  if [ "$rs_state" != completed ]; then
+  rs_state=$CMD_STATE rs_rc=$CMD_RC rs_found=no rs_valid=no rs_result_index=0
+  if [ "$rs_state" != completed ] && [ "$FILE_CONTENT" != original ]; then
     # Export fixed diagnostic categories only, never arbitrary log text: SAS
     # startup text is kept only in the restricted original-file payload below,
     # never in console messages, JSON facts or the human summary.
@@ -1415,7 +1541,10 @@ run_sas_phase() {
   fi
   for rs_result in "$rs_dir/raw"/"$rs_phase"-*; do
     readable_dir "$rs_result" || continue
-    rs_found=yes
+    rs_found=yes; rs_result_index=$((rs_result_index+1))
+    if [ "$rs_result_index" -gt 9999 ]; then event sas_$rs_phase partial query_output_directory_limit; break; fi
+    rs_result_relative=gerados/sas-$rs_phase/resultado-$(printf '%04d' "$rs_result_index")
+    rs_complete=yes
     set --
     case $rs_phase in
       runtime) rs_names='runtime-context.csv runtime-options.csv runtime-libraries.csv runtime-status.csv product-status.log setinit.log';;
@@ -1425,10 +1554,24 @@ run_sas_phase() {
       rs_path=$rs_result/$rs_name
       if readable_file "$rs_path" && file_size "$rs_path" && [ "$FSIZE" -le "$MAX_FILE_BYTES" ]; then
         set -- "$@" "$rs_path"
-        hash_file "$rs_path" || :
-        inventory "$rs_path" "$FSIZE" "$HASH" "sas_query_$rs_phase" "$ROLES" completed trusted_query_output_parsed_not_copied
-      else event sas_$rs_phase partial expected_output_unavailable "$rs_name"; fi
+        if [ "$FILE_CONTENT" = original ]; then
+          S94_CAPTURE_CWD=$rs_dir S94_CAPTURE_PROBE=sas_$rs_phase S94_CAPTURE_STATUS=$rs_state S94_CAPTURE_EXIT_CODE=$rs_rc S94_CAPTURE_OUTPUT_FILE=$rs_path
+          if ! export_original_file "$rs_path" "$rs_result_relative/$rs_name" "sas:$rs_phase" "$rs_invocation" command; then
+            rs_complete=no; event sas_$rs_phase partial raw_query_output_not_exported "$rs_name"
+          fi
+        else
+          hash_file "$rs_path" || :
+          inventory "$rs_path" "$FSIZE" "$HASH" "sas_query_$rs_phase" "$ROLES" completed trusted_query_output_parsed_not_copied
+        fi
+      else rs_complete=no; event sas_$rs_phase partial expected_output_unavailable "$rs_name"; fi
     done
+    if [ "$FILE_CONTENT" = original ]; then
+      if [ "$rs_complete" = yes ]; then
+        event sas_${rs_phase}_outputs completed raw_query_outputs_preserved_pending_application_parse "$rs_result_relative"
+      else event sas_${rs_phase}_outputs partial raw_query_outputs_incomplete "$rs_result_relative"; fi
+      # No SAS result validation or report normalization occurs on the host.
+      continue
+    fi
     if [ "$#" -eq 0 ]; then event sas_$rs_phase partial no_accepted_query_files; continue; fi
     if S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED awk -v mode="${rs_phase}_check" -f "$JSON_AWK" -f "$RESULTS_AWK" "$@" > "$S94_PRIVATE/check.out" 2> "$S94_PRIVATE/check.err"; then
       if [ "$rs_state" = completed ] && [ "$rs_rc" -eq 0 ]; then event sas_${rs_phase}_validation completed expected_query_results_present; rs_valid=yes
@@ -1451,24 +1594,25 @@ run_sas_phase() {
     fi
   done
   [ "$rs_found" = yes ] || event sas_$rs_phase not_available no_query_output_directory
-  if [ "$rs_valid" != yes ]; then
-    if [ "${FILE_CONTENT:-original}" = original ]; then
-      # These are outputs of the collector's own SAS invocation, not customer
-      # operational logs. Keep startup messages for diagnosis. Never export the
-      # generated driver: it contains the private Metadata credential.
-      for rs_diagnostic_name in stdout.txt stderr.txt batch.log; do
-        case $rs_diagnostic_name in
-          stdout.txt) rs_diagnostic_source=$S94_PRIVATE/command.out;;
-          stderr.txt) rs_diagnostic_source=$S94_PRIVATE/command.err;;
-          batch.log) rs_diagnostic_source=$rs_dir/batch.log;;
-        esac
-        if readable_file "$rs_diagnostic_source" && [ -s "$rs_diagnostic_source" ]; then
-          if ! export_original_file "$rs_diagnostic_source" "gerados/sas-$rs_phase/$rs_diagnostic_name" none "$rs_invocation" command; then
-            event sas_${rs_phase}_diagnostic partial startup_output_export_failed
-          fi
+  if [ "${FILE_CONTENT:-original}" = original ]; then
+    # Keep all streams from this invocation, including empty successful ones.
+    # Driver, query source and credential files are never exported.
+    for rs_diagnostic_name in stdout.txt stderr.txt batch.log; do
+      case $rs_diagnostic_name in
+        stdout.txt) rs_diagnostic_source=$S94_PRIVATE/command.out;;
+        stderr.txt) rs_diagnostic_source=$S94_PRIVATE/command.err;;
+        batch.log) rs_diagnostic_source=$rs_dir/batch.log;;
+      esac
+      if readable_file "$rs_diagnostic_source"; then
+        S94_CAPTURE_CWD=$rs_dir S94_CAPTURE_PROBE=sas_$rs_phase S94_CAPTURE_STATUS=$rs_state S94_CAPTURE_EXIT_CODE=$rs_rc
+        # stdout/stderr are command streams backed by a reused private buffer,
+        # not distinct output files. Only batch.log has a phase-specific file.
+        [ "$rs_diagnostic_name" != batch.log ] || S94_CAPTURE_OUTPUT_FILE=$rs_diagnostic_source
+        if ! export_original_file "$rs_diagnostic_source" "gerados/sas-$rs_phase/$rs_diagnostic_name" none "$rs_invocation" command; then
+          event sas_${rs_phase}_diagnostic partial startup_output_export_failed
         fi
-      done
-    fi
+      else event sas_${rs_phase}_diagnostic not_available startup_output_not_created "$rs_diagnostic_name"; fi
+    done
   fi
 }
 collect_sas() {
@@ -1606,7 +1750,7 @@ case $METAPARMS_STATUS in
   ambiguous|invalid_or_unreadable|changed_or_unreadable)
     event metadata_connection partial "$METAPARMS_STATUS" "${METAPARMS_FILE:-metaparms.sas}";;
 esac
-if [ "$OFFLINE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$META_HOST" ] && [ -n "$SECRET_FILE" ] && readable_executable "$SAS_EXE"; then
+if [ "$FILE_CONTENT" = extracts ] && [ "$OFFLINE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$META_HOST" ] && [ -n "$SECRET_FILE" ] && readable_executable "$SAS_EXE"; then
   say 'A consultar servidores, bibliotecas e ligações no Metadata...'
   run_sas_phase metadata Collect-SAS94-Metadata.sas
   META_COLLECTED=yes
@@ -1655,12 +1799,12 @@ for pair in sas_home config_root depot plan; do
   if [ "$OFFLINE" = yes ]; then scalar_fact sas_installation collection.input_roots.$pair "$pv" operator_prompt "$pair; offline input path, not installed path" "$ps" manual_user
   else scalar_fact sas_installation sas.paths.$pk "$pv" operator_prompt "$pair; operator-selected path, availability recorded" "$ps" manual_user; fi
 done
-if [ "$OFFLINE" = no ] && [ -n "$SAS_EXE" ]; then
+if [ "$FILE_CONTENT" = extracts ] && [ "$OFFLINE" = no ] && [ -n "$SAS_EXE" ]; then
   if readable_executable "$SAS_EXE"; then
     scalar_fact sas_installation sas.paths.executable "$SAS_EXE" "$SAS_EXE" 'selected launcher; regular, readable and executable; symlinks permitted only for launch' confirmed live_system
   fi
 fi
-if [ "$OFFLINE" = no ]; then
+if [ "$FILE_CONTENT" = extracts ] && [ "$OFFLINE" = no ]; then
   if [ "$SAS_CONFIG_SET" = yes ] && [ -n "$SAS_CONFIG" ]; then
     config_state=not_found
     readable_file "$SAS_CONFIG" && config_state=confirmed

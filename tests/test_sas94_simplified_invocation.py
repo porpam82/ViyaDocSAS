@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tarfile
 
+from app.platforms.sas94.shell_collection import read_shell_collection
 from tests import test_sas94_shell_entry as shell
 
 
@@ -64,10 +65,20 @@ def test_default_invocation_inherits_site_environment_and_includes_each_query_on
     events = shell.events(directory)
     assert all(any(event.get('probe') == 'sas_' + phase and event['status'] == 'completed'
                    for event in events) for phase in ('metadata', 'runtime'))
-    assert any(event.get('probe') == 'sas_runtime_validation' and event['status'] == 'completed' for event in events)
-    # The small shared Metadata fixture does not certify every live query type;
-    # its validation is still recorded independently of command execution.
-    assert any(event.get('probe') == 'sas_metadata_validation' for event in events)
+    assert not any(event.get('probe') in ['sas_runtime_validation', 'sas_metadata_validation'] for event in events)
+    indexed = [json.loads(line) for line in (directory / 'evidence/original-files.jsonl').read_text().splitlines()]
+    for phase in ['runtime', 'metadata']:
+        outputs = [row for row in indexed if row['parser'] == 'sas:' + phase]
+        fixtures = list((tmp_path / 'sas-fixtures' / phase).iterdir())
+        assert len(outputs) == len(fixtures)
+        for row in outputs:
+            assert (directory / row['path']).read_bytes() == (
+                tmp_path / 'sas-fixtures' / phase / Path(row['path']).name).read_bytes()
+    # Query validation belongs to the application, after verifying originals.
+    collected, _ = read_shell_collection(directory)
+    assert any(event.get('probe') == 'sas_runtime_validation' and event['status'] == 'completed'
+               for event in collected['events'])
+    assert any(event.get('probe') == 'sas_metadata_validation' for event in collected['events'])
 
 
 def test_only_explicit_config_and_tls_overrides_are_added(tmp_path):
@@ -110,10 +121,8 @@ def test_exit17_preserves_startup_diagnostics_in_original_mode_without_the_drive
         assert_positional_invocation(argv_for(trace, phase))
         assert any(event.get('probe') == 'sas_' + phase and event.get('detail') == 'command_exit_17' for event in events)
         assert any(event.get('probe') == 'sas_' + phase and event.get('detail') == 'no_query_output_directory' for event in events)
-        assert any(event.get('probe') == 'sas_' + phase + '_diagnostic' and event.get('detail') == 'sas_diagnostic_unidentified'
-                   for event in events)
-        assert not any(event.get('probe') == 'sas_' + phase + '_diagnostic' and event.get('detail') == 'sas_diagnostic_license'
-                       for event in events)
+        assert not any(event.get('probe') == 'sas_' + phase + '_diagnostic'
+                       and event.get('detail', '').startswith('sas_diagnostic_') for event in events)
         for name, content in expected.items():
             relative = 'gerados/sas-' + phase + '/' + name
             raw = (directory / relative).read_bytes()
@@ -122,6 +131,7 @@ def test_exit17_preserves_startup_diagnostics_in_original_mode_without_the_drive
             assert row['parser'] == 'none' and row['bytes'] == len(raw)
             assert row['sha256'] == hashlib.sha256(raw).hexdigest()
             assert row['source'].get('command') and not row['source'].get('file')
+            assert row['status'] == 'failed' and row['exit_code'] == 17
     assert_driver_not_exported(directory, archives)
     assert shell.PASSWORD not in transcript
     assert all(shell.PASSWORD not in path.read_text() for path in directory.rglob('*') if path.is_file())

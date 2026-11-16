@@ -1,11 +1,11 @@
-# Começar — SAS 9.4 Collector v5.2.54
+# Começar — SAS 9.4 Collector v5.2.55
 
-Copie `SAS94_Collector_v5.2.54.tar.gz` para cada servidor SAS e execute na pasta
+Copie `SAS94_Collector_v5.2.55.tar.gz` para cada servidor SAS e execute na pasta
 onde colocou o arquivo:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.54.tar.gz &&
-cd SAS94_Collector_v5.2.54 &&
+tar -xzf SAS94_Collector_v5.2.55.tar.gz &&
+cd SAS94_Collector_v5.2.55 &&
 sh collect_sas94.sh
 ```
 
@@ -27,9 +27,10 @@ SAS necessários e gera o Deployment Registry automaticamente. Não precisa de
 executar os programas individualmente.
 
 No fim, abra `reports/RELATORIO_RECOLHA.txt` dentro da pasta de resultados.
-Encontrará os originais completos em `ficheiros/` e os relatórios Registry e
-mensagens de erro SAS em `gerados/`, quando disponíveis. A aplicação interpreta
-os originais ao receber o pacote; já não precisa de ler JSONL manualmente.
+Encontrará os ficheiros completos em `ficheiros/` e os resultados completos
+dos comandos, Registry e consultas SAS em `gerados/`, quando disponíveis.
+`reports/COMANDOS.txt` mostra o que foi executado e onde está a saída.
+A aplicação faz o parse ao receber o pacote; não precisa de ler JSONL manualmente.
 Os originais podem conter credenciais de configuração; mantenha o pacote privado.
 
 Entregue o `.tar.gz` completo gerado. Uma recolha parcial pode conter informação
@@ -38,7 +39,7 @@ Entregue o `.tar.gz` completo gerado. Uma recolha parcial pode conter informaç�
 O ficheiro `.tar.gz.sha256` é opcional. Se o copiou, pode verificar o arquivo com:
 
 ```sh
-sha256sum -c SAS94_Collector_v5.2.54.tar.gz.sha256
+sha256sum -c SAS94_Collector_v5.2.55.tar.gz.sha256
 ```
 
 Não execute essa verificação se não tiver copiado o ficheiro `.sha256`.

@@ -114,10 +114,13 @@ class _Output:
                                          'identity_basis': basis, 'source_ids': [self.source['id']]})
 
     def reference(self, locator=None, line=None, **extra):
-        return {'source_id': self.source['id'], 'path': self.source['path'],
-                'relative_path': self.source['relative_path'], 'sha256': self.source['sha256'],
-                'locator': locator, 'line': line, 'command': self.source.get('command'),
-                'collected_at': self.source.get('collected_at'), **extra}
+        reference = {'source_id': self.source['id'], 'path': self.source['path'],
+                     'relative_path': self.source['relative_path'], 'sha256': self.source['sha256'],
+                     'locator': locator, 'line': line, 'command': self.source.get('command'),
+                     'collected_at': self.source.get('collected_at'), **extra}
+        if self.source.get('input_sources'):
+            reference['input_sources'] = self.source['input_sources']
+        return reference
 
     def fact(self, key, value, *, locator=None, line=None, host=_UNSET, component=None,
              evidence_class='file_configuration', status=None, method='automatic', recorded_at=None, **extra):
@@ -686,6 +689,16 @@ def _adapt_collection(collection, package_source):
                       'collected_at': src.get('collected_utc') or when, 'analyzed_at': bundle['analyzed_utc'],
                       'collection_host': src.get('collection_host') or hostname,
                       'package': package_source, 'command': safe_value(command)}
+            if isinstance(src.get('related_sources'), list) and src['related_sources']:
+                primary = {key: value for key, value in src.items() if key != 'related_sources'}
+                payload = (item.get('validation') or {}).get('shell_payload')
+                if payload:
+                    primary['payload'] = payload
+                # Linux joins use original capture identities rather than the
+                # source_id references used by normalized Metadata joins. Keep
+                # every input in both the source and fact reference so hashes
+                # and paths survive adaptation, conflicts and JSON round trips.
+                source['input_sources'] = safe_value([primary, *src['related_sources']])
             source_index[source_key] = source
             bundle['sources'].append(source)
         out = _Output(bundle, source)

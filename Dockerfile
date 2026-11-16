@@ -10,7 +10,7 @@ RUN pip install --no-cache-dir -r requirements/runtime.lock \
     && useradd --uid 10001 --gid viya --no-create-home viya \
     && mkdir /data && chown viya:viya /data
 COPY app ./app
-COPY collectors/sas94/sas94_json.awk collectors/sas94/parse_sas94_files.awk ./collectors/sas94/
+COPY collectors/sas94/sas94_json.awk collectors/sas94/parse_sas94_files.awk collectors/sas94/parse_sas94_system.awk collectors/sas94/parse_sas94_results.awk ./collectors/sas94/
 COPY report-templates/viya4/SAS_Viya_Platform_Installation_Report_Template_v2.docx ./report-templates/viya4/
 COPY report-templates/sas94/SAS94_Installation_Report_Template.docx ./report-templates/sas94/
 USER viya

@@ -130,6 +130,13 @@
 
   %if &_s94m_ready=0 %then %goto s94m_finish;
 
+  /* Keep a readable failure status even if the inventory step cannot compile.
+     A successful inventory step writes its own header and replaces this one. */
+  data _null_;
+    file s94msts encoding='utf-8' dsd dlm=',' lrecl=32767;
+    put 'timestamp,host,phase,query_type,uri,probe,return_code,status,detail';
+  run;
+
   data _null_;
     length timestamp $32 host $256 source $512 context_key $48
            active_repository expected_repository metadata_server $512
@@ -612,7 +619,7 @@
             (repository_class='vfabrchyperc' and repository_key in ('vfabrchyperc.dbms.admin.userid','vfabrchyperc.server.admin.userid','vfabrchyperc.server.database.user','vfabrchyperc.server.database.userid','vfabrchyperc.server.short.admin.userid')) or
             (repository_class='webappsrv' and repository_key in ('webappsrv.dbms.admin.userid','webappsrv.dbms.userid')) or
             (repository_class='webinfpltfm' and repository_key in ('dbms.biservmid.admin.userid','dbms.biservmid.userid')) or
-            (not missing(repository_class) and repository_key in (cats(repository_class,'.dbms.userid'),cats(repository_class,'.db.userid'),cats(repository_class,'.dbms.admin.userid'),cats(repository_class,'.login.userid'),cats('webapp.',repository_class,'.dbms.userid'),cats('webapp.',repository_class,'.db.userid'),cats('webapp.',repository_class,'.dbms.admin.userid'),cats('webapp.',repository_class,'.login.userid')))));
+            (not missing(repository_class) and (repository_key=cats(repository_class,'.dbms.userid') or repository_key=cats(repository_class,'.db.userid') or repository_key=cats(repository_class,'.dbms.admin.userid') or repository_key=cats(repository_class,'.login.userid') or repository_key=cats('webapp.',repository_class,'.dbms.userid') or repository_key=cats('webapp.',repository_class,'.db.userid') or repository_key=cats('webapp.',repository_class,'.dbms.admin.userid') or repository_key=cats('webapp.',repository_class,'.login.userid')))));
           /* END GENERATED ACCOUNT PROJECTION */
           /* BEGIN GENERATED PORT PROJECTION */
           allowed_report=allowed_report or (query_type in ('SoftwareComponent','ServerComponent','ServiceComponent') and (
@@ -770,7 +777,7 @@
     end;
   run;
   %put NOTE: SAS94 metadata evidence directory: %superq(_s94m_dir);
-  %put NOTE: Review metadata-status.csv; this is bounded visible metadata, not a full or effective-security export.;
+  %put NOTE: Review metadata-status.csv. This is bounded visible metadata, not a full or effective-security export.;
 
 %s94m_finish:
   options &_s94m_saved;

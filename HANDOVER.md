@@ -1,3 +1,85 @@
+# Whole raw technical collection and workstation parsing — 5.2.55, 16 November 2026
+
+The operator required complete inputs throughout the Collector, including command
+outputs and SAS query outputs. Default `original` now preserves selected technical
+source bytes, stdout/stderr (including empty streams), SAS CSV/procedure logs and
+batch logs, and Registry TXT/HTML even on failed executions. Commands retain quoted
+argv, cwd, probe, execution status and exit code. SAS result provenance includes
+the original absolute output path. Configuration originals retain their names.
+`reports/COMANDOS.txt` is a human index of commands and output paths; it does not
+replace or print the raw bodies. Discovery preserves its TSV control observations,
+NUL-delimited enumerated paths and process readlink/cmdline inputs.
+
+The workstation verifies originals before using the trusted file/system/SAS AWK
+parsers. Default collection no longer runs report-value SYSTEM/FILES/RESULTS
+parsers on the SAS host. Discovery still interprets necessary control information
+to locate/select sources, and exports its component/control inventory with the
+underlying observations preserved. Manual declarations remain explicit.
+`--file-content extracts` and old collection envelopes remain compatible.
+Raw does not remove the existing technical scope or limits: business tables,
+operational log payloads, general JAR contents, metaparms/private drivers and
+credential stores remain excluded; config originals and process outputs can
+contain sensitive values and retain private modes. Limit/missing/failure events
+remain explicit. Uncollected oversized sources are not called complete originals.
+
+Raw command parsing reconstructs Linux/hardware/network/services/accounts/Grid
+observations in the application, retaining all input provenance for multi-input
+facts in normalized sources and references. Raw SAS groups are validated/parsed
+there with original file/hash/line provenance. Observed hostname -f evidence is
+passed to the Metadata locality resolver, without inventing DNS suffixes. Conflicting
+FQDN captures are not silently selected. Failed/partial generated Registry values
+are not promoted to confirmed. Oversized parser records/captures are isolated so
+other valid sources survive, with partial events. Docker includes the trusted
+system/results AWKs alongside the file parser. Parser subprocesses remain bounded;
+collected scripts are never executed by the importer.
+
+The simple SAS launch remains `sas driver.sas -log batch.log`, inheriting the site
+environment; explicit config/CA overrides remain available. In original mode,
+Runtime runs once on the selected executable, and Metadata once when configured,
+after collection confirmation. Outputs remain raw on both success and failure;
+exit zero alone does not establish usable query results.
+
+Latest received v5.2.54 archive remains unchanged:
+`cases/sas94/sas94-sasserver.demo.sas.com-20261116T031930Z-497770-1.tar.gz`.
+SHA-256: b781a690225d4f7e56ae77bafffc473457eec2ca4047bce9968d48ab99564a41.
+Envelope: sadsa / Development, collected 2026-11-16T03:18:27Z. Runtime succeeded
+(rc 0), validated six outputs, 134 runtime records and one license record. Metadata
+failed (rc 2): DATA-step IN contained CATS expressions (22-322/76-322), and a %put
+semicolon exposed prose as code (180-322). Both source and generating account-rule
+code are corrected; a separate status-header step now survives inventory compile
+failure. No live SAS compilation of the corrected program was possible locally.
+
+The archive had 715 complete sources + 5 generated artifacts (27,916,221 bytes),
+756 manifest entries / 757 checksums verified. sasv9_local.cfg and sasenv_local
+were complete. Both Registry generations succeeded; their equivalent 359 product
+and 163 hotfix records are not additive. There are three identified PostgreSQL
+service components, distinct from internal databases. Nine of 12 context candidates
+were test/template directories: do not report 12 configured SASApps.
+Actual application import/normalization completed in 331 seconds with structural
+validation; 104 conflict groups (4698 facts) require scope review. Discovery limits
+and service/PAM-source gaps remain. Audit artifacts:
+`diagnostics/operations/sas94-audit-20261116T031930Z/ANALISE_RECOLHA.md`,
+`SAS_AUDIT.md`, `SAS_EVIDENCE.json` and `application-import.json`.
+
+Release: `dist/SAS94_Collector_v5.2.55.tar.gz`.
+SHA-256: 214ece5438ea86f3f1b3903c63c2aba43d8dbe46fa35f2850a51a305d192260e.
+Validation: 214 application tests passed (206 combined raw/original/package tests
+plus 8 Metadata evidence tests). The initial focused compatibility run had 136
+passes and three old expectations for host parsing; those expectations were
+updated to assert raw preservation and workstation validation. The subsequent
+Registry/invocation/raw run passed 20 tests; after the final stdout/stderr source
+identity fix, 12 raw/invocation tests passed. The latter includes real procfs bytes
+over 64 KiB, preserving the complete raw stream while bounding only the private
+control read. Shell syntax, account-rule synchronization and Git whitespace checks
+passed. No live SAS/vendor Java or Docker build was possible here.
+The extracted final archive passed UI, originals, raw-command/SAS/Registry, failure,
+manifest and import checks; all 16 members match sources and prior release archive
+hashes are unchanged.
+Release verification record: `diagnostics/operations/sas94-raw-collector-20261116/Validation.json`.
+
+The general architecture/identity/Word issues in CHECKPOINT remain outside this
+change. No Word report or original customer archive was changed.
+
 # Original sources, automatic Registry and simple SAS invocation — 5.2.54, 16 November 2026
 
 The user requested full original configuration files, parsing on the application

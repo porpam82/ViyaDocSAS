@@ -230,7 +230,7 @@ def test_original_registry_outputs_are_parsed_on_application_and_keep_complete_b
     directory, raw_rows, bundle = collected_rows(destination)
     assert not product_ids(raw_rows)
     index = [json.loads(line) for line in (directory / 'evidence/original-files.jsonl').read_text().splitlines()]
-    generated = [row for row in index if row['path'].startswith('gerados/')]
+    generated = [row for row in index if row['path'].startswith('gerados/registry-')]
     assert len(generated) == 2
     for row in generated:
         expected = fixture['history_text' if '-all/' in row['path'] else 'current_text'].encode()

@@ -121,7 +121,8 @@ function phase(label,p,    s) {
   if(s=="")print label ": não executado nesta recolha."
   else {
     print label ": " state(s) "."
-    print "  Execuções: " phase_count[p] ". " (s=="completed"?"Processo terminou sem erro; resultados sujeitos à validação abaixo.":reason(phase_detail[p]))
+    print "  Execuções: " phase_count[p] ". " (s=="completed"?"Processo terminou sem erro.":reason(phase_detail[p]))
+    if(get(identity,"file_content")=="original")print "  Os resultados completos serão analisados e validados na aplicação."
     if(no_output[p])print "  Sem resultados da consulta. Esta informação falta para o documento."
     if(query_validation[p]!="")print "  Validação dos resultados: " state(query_validation[p]) "."
   }
@@ -356,6 +357,44 @@ function generated_summary(    i) {
   if(generated_count>50)print "Mostrados 50 de " generated_count "; lista completa em evidence/original-files.jsonl."
   print "Conteúdo integral gerado por comandos; as referências acima não são ficheiros da instalação."
 }
+function remember_command(line,    path,folder,src,raw,p,command,stream) {
+  path=get(line,"path");folder=path;sub(/\/[^\/]+$/,"",folder)
+  if(!(folder in command_seen)) {
+    command_seen[folder]=1;command_order[++command_count]=folder
+    src=get(line,"source");raw=get(src,"command")
+    # Raw capture stores one already shell-quoted argv string. Display that
+    # string literally; do not quote the entire invocation a second time.
+    token(raw,2);command=jt;p=jp
+    while(substr(raw,p,1)~/[ \t\r\n]/ && p<=length(raw))p++
+    if(substr(raw,p,1)!="]")command=command_text(raw)
+    command_invocation[folder]=command;command_cwd[folder]=get(src,"cwd")
+    command_probe[folder]=get(line,"probe");command_status[folder]=get(line,"status")
+    command_exit[folder]=get(line,"exit_code")
+  }
+  stream=path;sub(/^.*\//,"",stream)
+  command_stream[folder SUBSEP stream]=path
+  command_size[folder SUBSEP stream]=get(line,"bytes")
+}
+function commands_report(    dest,i,folder,j,stream,key) {
+  if(!command_count)return
+  dest=report_dir "/COMANDOS.txt"
+  start_view(dest,"COMANDOS E RESULTADOS COMPLETOS")
+  out("Caminhos relativos à pasta da recolha. O conteúdo é analisado na aplicação.",dest)
+  out("Um ficheiro vazio pode ser um resultado válido; consulte o código de saída.",dest)
+  for(i=1;i<=command_count;i++) {
+    folder=command_order[i]
+    out("",dest);out(i ". " command_probe[folder],dest)
+    out("Comando: " command_invocation[folder],dest)
+    out("Diretoria de execução: " command_cwd[folder],dest)
+    out("Estado: " state(command_status[folder]) " | Código de saída: " command_exit[folder],dest)
+    for(j=1;j<=2;j++) {
+      stream=j==1?"stdout.txt":"stderr.txt";key=folder SUBSEP stream
+      if(key in command_stream)out(stream ": " command_stream[key] " (" command_size[key] " bytes)",dest)
+      else out(stream ": não exportado; consultar os eventos da recolha.",dest)
+    }
+  }
+  close(dest)
+}
 
 # Summarize discovered roots, not internal PostgreSQL databases or service health.
 function remember_component(line,    value,type,path,name,group,key,status) {
@@ -446,7 +485,8 @@ FILENAME~/\/evidence\/original-files[.]jsonl$/ {
   original_payload[original_path]=1
   if(original_file!="")original_source[original_file]=original_path
   else if(get(original,"command")!="") {
-    generated_count++;generated_path[generated_count]=original_path;generated_bytes[generated_count]=get($0,"bytes")
+    if(original_path~/^gerados\/comandos\/[0-9]+-[A-Za-z0-9_.-]+\/(stdout|stderr)[.]txt$/)remember_command($0)
+    else {generated_count++;generated_path[generated_count]=original_path;generated_bytes[generated_count]=get($0,"bytes")}
   }
   next
 }
@@ -483,6 +523,7 @@ FILENAME~/\/evidence\/configuration\/[0-9]+-.*[.]jsonl$/ {
 }
 END {
   tree_finish()
+  commands_report()
   print "RELATÓRIO DA RECOLHA SAS 9.4"
   print "Cliente: " get(identity,"client")
   print "Ambiente: " get(identity,"environment")
@@ -499,6 +540,7 @@ END {
   phase("Metadata — servidores, bibliotecas e ligações","sas_metadata")
   print ""
   phase("Runtime — opções, bibliotecas locais e produtos SAS","sas_runtime")
+  if(command_count)print "\nComandos registados: " command_count ". Comando, pasta, estado e stdout/stderr: reports/COMANDOS.txt"
   registry_summary()
   generated_summary()
   component_summary()
@@ -536,7 +578,8 @@ END {
   if(original_count || get(identity,"file_content")=="original")print "- Importar o pacote completo na aplicação para interpretar os ficheiros originais."
   print "- Localizações de logs: provêm de configurações e do inventário; não são logs completos."
   print "- Metadata/Runtime: usar apenas os resultados efetivamente produzidos e validados."
-  print "- Linux/hardware e restantes observações: consultar os ficheiros legíveis acima."
+  if(command_count)print "- Linux/hardware e restantes comandos: reports/COMANDOS.txt indica os resultados completos."
+  else print "- Linux/hardware e restantes observações: consultar os ficheiros legíveis acima."
   print "- Produtos/licenças/plano dependem das fontes encontradas; presença não prova utilização."
   print "- Não foram copiados dados das tabelas nem alteradas configurações ou serviços SAS."
   print "- Conservar o pacote original para a geração do documento e rastreabilidade."

@@ -62,8 +62,8 @@ def projection():
 def sas_projection():
     clauses=["(repository_class='"+cls+"' and repository_key in ("+','.join("'"+k+"'" for k in sorted(keys))+'))'
              for cls,keys in sorted(projection().items())]
-    clauses.append("(not missing(repository_class) and repository_key in ("+','.join(
-        "cats("+prefix+",'."+suffix+"')" for prefix in ("repository_class","'webapp.',repository_class")
+    clauses.append("(not missing(repository_class) and ("+' or '.join(
+        "repository_key=cats("+prefix+",'."+suffix+"')" for prefix in ("repository_class","'webapp.',repository_class")
         for suffix in ('dbms.userid','db.userid','dbms.admin.userid','login.userid'))+'))')
     return "          allowed_report=allowed_report or (query_type in ('SoftwareComponent','ServerComponent','LogicalServer','ServiceComponent') and (\n            "+' or\n            '.join(clauses)+'));'
 

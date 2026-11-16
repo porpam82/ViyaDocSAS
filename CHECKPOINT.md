@@ -1,3 +1,34 @@
+# Atualização do checkpoint — Collector 5.2.55, 16 de novembro de 2026
+
+O modo normal preserva agora fontes completas em todo o percurso técnico:
+configurações, ficheiros de sistema, stdout/stderr dos comandos, resultados CSV
+SAS, logs de procedimentos/arranque e TXT/HTML do Registry. Os índices ligam cada
+output ao comando, diretoria de execução, estado, código de saída e hash.
+`reports/COMANDOS.txt` apresenta essas referências de forma legível.
+
+A aplicação interpreta os ficheiros, comandos Linux e resultados SAS após validar
+o pacote. A descoberta local mantém a leitura necessária para encontrar fontes,
+mas preserva as observações e inputs para revisão. Continuam a existir limites
+explícitos de tamanho/tempo/entradas; uma omissão ou saída parcial não é uma
+recolha completa. O âmbito técnico selecionado não inclui dados das tabelas.
+
+A recolha real v5.2.54 de 03:18:27Z confirmou Runtime com código 0 e resultados
+válidos; Metadata falhou com código 2. Corrigidos no programa e no gerador dois
+erros de sintaxe: funções dentro de IN e um ponto e vírgula prematuro em %put.
+O cabeçalho do CSV de estado é agora criado antes do passo principal. É necessária
+nova execução real para confirmar o Metadata; testes locais usam SAS/Java simulados.
+
+A auditoria do TAR está em
+`diagnostics/operations/sas94-audit-20261116T031930Z/ANALISE_RECOLHA.md`.
+A importação real passou validação estrutural, mantendo limitações de descoberta
+e divergências de valores que requerem resolução de âmbito. As questões de
+arquitetura/identidade/Word da auditoria original abaixo continuam pendentes.
+Detalhes da entrega e validações no início de HANDOVER.md.
+Pacote: `dist/SAS94_Collector_v5.2.55.tar.gz`.
+SHA-256: `214ece5438ea86f3f1b3903c63c2aba43d8dbe46fa35f2850a51a305d192260e`.
+
+---
+
 # Atualização do checkpoint — Collector 5.2.54, 16 de novembro de 2026
 
 A recolha agora preserva os ficheiros originais de configuração e entrega-os à
