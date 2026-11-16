@@ -112,6 +112,49 @@ def test_command_streams_preserve_argv_cwd_bytes_failure_empty_missing_and_no_st
     assert original == {path: (output / path).read_bytes() for path in original}
 
 
+@pytest.mark.parametrize('command_length', [6306, 8192])
+def test_long_failed_command_keeps_both_streams_and_imports_with_exact_argv(tmp_path, command_length):
+    from tests.test_sas94_shell_package import directory, payloads, seal
+
+    program = tmp_path / 'long-command'
+    program.write_text('#!/bin/sh\nprintf "long stdout\\n"\nprintf "long stderr\\n" >&2\nexit 1\n')
+    program.chmod(0o700)
+    quoted_program = "'" + str(program).replace("'", "'\\''") + "'"
+    argument = 'x' * (command_length - len(quoted_program) - 3)
+    output, _, _ = raw_helper(tmp_path,
+        'run_bounded long_fixture 3 ' + shlex.quote(str(program)) + ' ' + shlex.quote(argument))
+    indexed = records(output / 'evidence/original-files.jsonl')
+    assert len(indexed) == 2
+    for row in indexed:
+        assert len(row['source']['command'][0]) == command_length
+        assert shlex.split(row['source']['command'][0]) == [str(program), argument]
+        assert row['status'] == 'failed' and row['exit_code'] == 1
+    assert (output / indexed[0]['path']).read_bytes() == b'long stdout\n'
+    assert (output / indexed[1]['path']).read_bytes() == b'long stderr\n'
+    render_raw(output)
+    assert indexed[0]['source']['command'][0] in (output / 'reports/COMANDOS.txt').read_text()
+    data = payloads(host='fixture.example', facts=[], inventory=[])
+    for file in output.rglob('*'):
+        if file.is_file() and (file.is_relative_to(output / 'gerados') or file.name == 'original-files.jsonl'):
+            data[file.relative_to(output).as_posix()] = file.read_bytes()
+    imported = directory(tmp_path / 'imported', seal(data))
+    _, provenance = read_shell_collection(imported)
+    assert provenance['verification']['verified']
+    assert (imported / indexed[0]['path']).read_bytes() == b'long stdout\n'
+
+
+def test_command_beyond_application_text_limit_is_explicitly_not_exported(tmp_path):
+    argument = 'x' * 8193
+    output, private, _ = raw_helper(tmp_path,
+        'if clean_text ' + shlex.quote(argument[:4097]) + '; then exit 8; fi\n'
+        'run_bounded too_long 3 /bin/true ' + shlex.quote(argument))
+    assert not records(output / 'evidence/original-files.jsonl')
+    events = (private / 'events').read_text()
+    assert events.count('command_source_text_limit_8192') == 2
+    assert events.count('command_output_not_exported') == 2
+    assert not (output / 'gerados').exists()
+
+
 def test_proc_system_file_uses_actual_bytes_when_stat_reports_zero(tmp_path):
     source = Path('/proc/sys/kernel/ostype')
     if not source.exists():

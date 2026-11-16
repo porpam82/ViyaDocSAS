@@ -1,11 +1,11 @@
-# Começar — SAS 9.4 Collector v5.2.55
+# Começar — SAS 9.4 Collector v5.2.56
 
-Copie `SAS94_Collector_v5.2.55.tar.gz` para cada servidor SAS e execute na pasta
+Copie `SAS94_Collector_v5.2.56.tar.gz` para cada servidor SAS e execute na pasta
 onde colocou o arquivo:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.55.tar.gz &&
-cd SAS94_Collector_v5.2.55 &&
+tar -xzf SAS94_Collector_v5.2.56.tar.gz &&
+cd SAS94_Collector_v5.2.56 &&
 sh collect_sas94.sh
 ```
 
@@ -39,7 +39,7 @@ Entregue o `.tar.gz` completo gerado. Uma recolha parcial pode conter informaç�
 O ficheiro `.tar.gz.sha256` é opcional. Se o copiou, pode verificar o arquivo com:
 
 ```sh
-sha256sum -c SAS94_Collector_v5.2.55.tar.gz.sha256
+sha256sum -c SAS94_Collector_v5.2.56.tar.gz.sha256
 ```
 
 Não execute essa verificação se não tiver copiado o ficheiro `.sha256`.

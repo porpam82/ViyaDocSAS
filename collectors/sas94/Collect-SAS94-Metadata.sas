@@ -239,14 +239,16 @@
     phase='connection_guard';
     probe_name='active_metadata_connection';
     return_code=.;
-    if missing(metadata_server) or missing(active_repository) then do;
+    /* GETOPTION can retain surrounding quotes; keep raw context above and
+       compare the repository values, not their option representation. */
+    if missing(metadata_server) or missing(dequote(strip(active_repository))) then do;
       status='not_run_connection_not_configured';
       detail='METASERVER and METAREPOSITORY must be configured by the caller; no repository is assumed.';
       link status_row;
       stop;
     end;
-    if not missing(expected_repository) and
-       strip(expected_repository) ne strip(active_repository) then do;
+    if not missing(dequote(strip(expected_repository))) and
+       dequote(strip(expected_repository)) ne dequote(strip(active_repository)) then do;
       status='not_run_repository_mismatch';
       detail='Expected repository differs from the active repository. No metadata query was issued.';
       link status_row;

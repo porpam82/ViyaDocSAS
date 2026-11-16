@@ -1,3 +1,25 @@
+# Atualização do checkpoint — Collector 5.2.56, 16 de novembro de 2026
+
+A recolha real v5.2.55 de 14:01:37Z passou a verificação de integridade e a
+importação estrutural. Runtime funciona; Metadata não consultou objetos porque
+o guard comparava `'Foundation'` com `Foundation`. Dois streams de um comando
+systemctl com 6.306 caracteres também ficaram por exportar.
+
+A v5.2.56 corrige as duas causas: normaliza aspas apenas na comparação do
+repositório e aceita descrições de comandos até 8.192 caracteres, preservando os
+restantes limites. Os 73 testes locais passaram; falta executar a correção no SAS
+real. Não foram preenchidos retroativamente os dados em falta no TAR recebido.
+
+Mantêm-se os limites de descoberta atingidos (5.000 entradas / 256 serviços),
+a distinção de três contextos configurados face a nove candidatos de teste/template,
+os 104 grupos de valores divergentes na importação e as limitações de arquitetura/
+identidade/Word anteriormente auditadas. Detalhes e validações em HANDOVER.md.
+Relatório legível: diagnostics/operations/sas94-audit-20261116T140227Z/ANALISE_RECOLHA.md.
+Pacote: dist/SAS94_Collector_v5.2.56.tar.gz
+SHA-256: 6cfd9db821016ca8ec78c18e2c9573e6d6e898747feeb1c22435225bbea35f95
+
+---
+
 # Atualização do checkpoint — Collector 5.2.55, 16 de novembro de 2026
 
 O modo normal preserva agora fontes completas em todo o percurso técnico:

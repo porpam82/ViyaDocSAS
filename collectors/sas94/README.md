@@ -1,10 +1,10 @@
-# SAS 9.4 Collector — v5.2.55
+# SAS 9.4 Collector — v5.2.56
 
-Copie `SAS94_Collector_v5.2.55.tar.gz` para o servidor SAS. Na pasta do arquivo:
+Copie `SAS94_Collector_v5.2.56.tar.gz` para o servidor SAS. Na pasta do arquivo:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.55.tar.gz &&
-cd SAS94_Collector_v5.2.55 &&
+tar -xzf SAS94_Collector_v5.2.56.tar.gz &&
+cd SAS94_Collector_v5.2.56 &&
 sh collect_sas94.sh
 ```
 
@@ -90,9 +90,15 @@ de procedimentos e `batch.log` em `gerados/sas-metadata/` ou
 não é exportado. Uma execução com código zero ainda precisa de validação dos
 resultados na aplicação.
 
-Na recolha real v5.2.54, Runtime terminou com código 0 e resultados válidos.
-Metadata terminou com código 2: foram corrigidos dois erros de sintaxe no programa
-distribuído. A correção precisa de confirmação numa nova execução SAS real.
+Na recolha real v5.2.55, Runtime terminou com código 0 e resultados válidos.
+Metadata também terminou com código 0, mas não consultou objetos: a comparação
+do repositório tratava `'Foundation'` e `Foundation` como nomes diferentes.
+A v5.2.56 corrige a comparação, mantendo o valor original no contexto recolhido.
+É necessária nova execução real para confirmar o inventário Metadata.
+
+A v5.2.56 também preserva outputs de comandos serializados até 8192 caracteres.
+Na v5.2.55, o comando de consulta de 256 serviços tinha 6306 caracteres e os seus
+dois streams não foram exportados; essa omissão ficou registada nos eventos.
 
 ## Deployment Registry atualizado
 

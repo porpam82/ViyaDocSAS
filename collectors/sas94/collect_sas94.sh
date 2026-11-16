@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN S94_CAPTURE_CWD S94_CAPTURE_PROBE S94_CAPTURE_STATUS S94_CAPTURE_EXIT_CODE S94_CAPTURE_OUTPUT_FILE ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.55
+VERSION=5.2.56
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -817,7 +817,20 @@ export_original_file() {
   eo_exit_code=${S94_CAPTURE_EXIT_CODE:-} eo_output_file=${S94_CAPTURE_OUTPUT_FILE:-}
   unset S94_CAPTURE_CWD S94_CAPTURE_PROBE S94_CAPTURE_STATUS S94_CAPTURE_EXIT_CODE S94_CAPTURE_OUTPUT_FILE
   EXPORTED_ORIGINAL=
-  if ! readable_file "$eo_snapshot" || ! clean_text "$eo_relative" || ! clean_text "$eo_source"; then
+  if ! readable_file "$eo_snapshot" || ! clean_text "$eo_relative"; then
+    event original_content partial invalid_original_source "$eo_source"; return 1
+  fi
+  if [ "$eo_kind" = command ]; then
+    # Commands containing many service arguments can exceed a filesystem-path
+    # limit. Match the application's decoded-text limit without relaxing paths
+    # or any operator/credential validation elsewhere in the collector.
+    if [ "${#eo_source}" -gt 8192 ]; then
+      event original_content partial command_source_text_limit_8192 "$eo_relative"; return 1
+    fi
+    if [ -z "$eo_source" ] || printf '%s' "$eo_source" | grep '[[:cntrl:]]' >/dev/null 2>&1; then
+      event original_content partial invalid_original_source "$eo_relative"; return 1
+    fi
+  elif ! clean_text "$eo_source"; then
     event original_content partial invalid_original_source "$eo_source"; return 1
   fi
   case $eo_parser in cfg|properties|response|xml|registry_text|registry_history|registry_xml_history|sid|sas|pam|grid|httpd|postgresql|pg_hba|pg_ident|limits|nsswitch|shell_env|startup|service_control|java_wrapper|none|command:stdout|system:os|system:cpu|system:memory|system:interfaces|system:manufacturer|system:model|sas:runtime|sas:metadata) ;;
