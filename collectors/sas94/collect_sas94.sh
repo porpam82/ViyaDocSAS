@@ -8,12 +8,13 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.47
+VERSION=5.2.48
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
 SYSTEM_AWK=$SCRIPT_DIR/parse_sas94_system.awk
 FILES_AWK=$SCRIPT_DIR/parse_sas94_files.awk
+METAPARMS_AWK=$SCRIPT_DIR/parse_metaparms.awk
 RESULTS_AWK=$SCRIPT_DIR/parse_sas94_results.awk
 CATALOG=$SCRIPT_DIR/file_catalog.tsv
 COMPONENTS_AWK=$SCRIPT_DIR/classify_sas94_components.awk
@@ -34,6 +35,7 @@ DEPOT= PLAN= LOG_ROOTS= ADDITIONAL_ROOTS= GRID_ROOT= META_HOST= META_PORT=8561 M
 META_PORT_SET=no META_REPOSITORY_SET=no
 OFFLINE=no NONINTERACTIVE=no YES=no SKIP_SAS=no
 SKIP_METADATA=no
+METADATA_TIER=no METAPARMS_FILE= METAPARMS_PUBLIC= METAPARMS_STATUS=not_found
 SAS_HOMES= CONFIG_ROOTS= SELECTED_ROLES= INCLUDE_ADDITIONAL=yes INCLUDE_SET=no
 META_COLLECTED=no CANCELLED=no OUTPUT_ROOT_CREATED=no
 MAX_FILES=5000 MAX_DEPTH=8 MAX_FILE_BYTES=8388608 MAX_TOTAL_BYTES=67108864 MAX_LOG_BYTES=2097152 MAX_LOG_TOTAL=16777216 LOG_DAYS=7 SAS_TIMEOUT=900 COMMAND_TIMEOUT=6 SCAN_SECONDS=60
@@ -316,7 +318,8 @@ Opções: --client --environment --server-label --roles --output-root
 --sas-home e --config-root são repetíveis; --roles orienta, não limita a descoberta.
 Limites: --max-files --max-depth --max-file-bytes --max-total-bytes
          --max-log-bytes --max-log-total --log-days --sas-timeout --command-timeout --scan-seconds
-Não existe opção de password. A ligação Metadata usa entrada interativa oculta.
+Metadata: ligação automática a partir de metaparms.sas no tier Metadata.
+Se indisponível, usa entrada interativa oculta. Não existe opção de password.
 EOF
 }
 while [ "$#" -gt 0 ]; do
@@ -356,7 +359,7 @@ while [ "$#" -gt 0 ]; do
 done
 apply_single_machine_selection
 for dep in awk sed grep cat wc mkdir chmod rm rmdir cp mv date uname tr sort dirname dd ls sleep find env; do has "$dep" || fail "Comando básico necessário indisponível: $dep"; done
-for resource in "$JSON_AWK" "$SYSTEM_AWK" "$FILES_AWK" "$RESULTS_AWK" "$CATALOG" "$COMPONENTS_AWK" "$DISCOVERY_LIB" "$ENVIRONMENT_LIB" "$SCRIPT_DIR/Collect-SAS94-Runtime.sas" "$SCRIPT_DIR/Collect-SAS94-Metadata.sas"; do readable_file "$resource" || fail 'Pacote incompleto; manter os ficheiros distribuídos juntos.'; done
+for resource in "$JSON_AWK" "$SYSTEM_AWK" "$FILES_AWK" "$METAPARMS_AWK" "$RESULTS_AWK" "$CATALOG" "$COMPONENTS_AWK" "$DISCOVERY_LIB" "$ENVIRONMENT_LIB" "$SCRIPT_DIR/Collect-SAS94-Runtime.sas" "$SCRIPT_DIR/Collect-SAS94-Metadata.sas"; do readable_file "$resource" || fail 'Pacote incompleto; manter os ficheiros distribuídos juntos.'; done
 . "$ENVIRONMENT_LIB" || fail 'Menu de ambientes indisponível; pacote incompleto.'
 for bound in "$MAX_FILES" "$MAX_DEPTH" "$MAX_FILE_BYTES" "$MAX_TOTAL_BYTES" "$MAX_LOG_BYTES" "$MAX_LOG_TOTAL" "$LOG_DAYS" "$SAS_TIMEOUT" "$COMMAND_TIMEOUT" "$SCAN_SECONDS"; do
   case $bound in ''|*[!0-9]*) fail 'Os limites devem ser inteiros positivos.';; esac
@@ -476,6 +479,43 @@ validate_extra_roots() {
   done
 }
 validate_extra_roots || fail 'Diretorias adicionais indisponíveis, demasiado amplas ou contendo a saída.'
+metaparms_candidates() {
+  while IFS= read -r mp_root; do
+    [ -n "$mp_root" ] || continue
+    for mp_level in "$mp_root" "$mp_root"/Lev[0-9]*; do
+      for mp_file in "$mp_level"/*/MetadataServer/metaparms.sas; do
+        [ ! -e "$mp_file" ] && [ ! -L "$mp_file" ] || printf '%s\n' "$mp_file"
+      done
+    done
+  done <<EOF
+$CONFIG_ROOTS
+EOF
+}
+read_metaparms() {
+  readable_file "$1" || return 1
+  # Bound even a concurrently growing file. The parser rejects over 64 KiB.
+  dd if="$1" bs=1024 count=65 2>/dev/null | awk -v mode="$2" -f "$METAPARMS_AWK" 2>/dev/null
+}
+select_metaparms() {
+  # Never combine a file's credentials with operator-supplied connection fields.
+  [ -z "$META_HOST$META_USER" ] && [ "$META_PORT_SET" = no ] && [ "$META_REPOSITORY_SET" = no ] || return 0
+  mp_files=$(metaparms_candidates | sort -u)
+  [ -n "$mp_files" ] || return 0
+  case $mp_files in *"$NL"*) METAPARMS_STATUS=ambiguous; return 0;; esac
+  if ! METAPARMS_PUBLIC=$(read_metaparms "$mp_files" public); then
+    METAPARMS_PUBLIC=; METAPARMS_STATUS=invalid_or_unreadable; return 0
+  fi
+  METAPARMS_FILE=$mp_files METAPARMS_STATUS=selected
+  while IFS="$TAB" read -r mp_key mp_value; do
+    case $mp_key in
+      metaserver) META_HOST=$mp_value;; metaport) META_PORT=$mp_value;;
+      metarepository) META_REPOSITORY=$mp_value;; metauser) META_USER=$mp_value;;
+    esac
+  done <<EOF
+$METAPARMS_PUBLIC
+EOF
+  ACCOUNT_TYPE=configured
+}
 metadata_candidate_paths() {
   printf '%s\n' "$SAS_CONFIG" "${SAS_CONFIG:+${SAS_CONFIG%/*}/sasv9_usermods.cfg}"
   while IFS= read -r mc_root; do
@@ -542,12 +582,21 @@ metadata_suggestions() {
 $ms_values
 EOF
 }
-[ "$SKIP_METADATA" != yes ] || META_HOST=
+case ,$ROLES, in *,metadata,*) METADATA_TIER=yes;; esac
+if [ "$SKIP_METADATA" = yes ] || [ "$METADATA_TIER" = no ]; then META_HOST=; META_USER=; fi
 if [ "$NONINTERACTIVE" = yes ] && [ -n "$META_HOST" ]; then fail 'Credenciais Metadata exigem o diálogo interativo; não são aceites em ficheiros/argumentos.'; fi
 if [ "$NONINTERACTIVE" = no ] && [ -n "$SAS_EXE" ]; then
   if ! readable_executable "$SAS_EXE"; then executable_error "$SAS_EXE"; say 'A recolha local será conservada e as consultas SAS ficarão por executar.'; SAS_EXE=; fi
 fi
-if [ "$NONINTERACTIVE" = no ] && [ "$SKIP_SAS" = no ] && [ "$SKIP_METADATA" = no ] && [ -n "$SAS_EXE" ]; then
+if [ "$SKIP_SAS" = no ] && [ "$SKIP_METADATA" = no ] && [ "$METADATA_TIER" = yes ] && readable_executable "$SAS_EXE"; then
+  select_metaparms
+  if [ -n "$METAPARMS_FILE" ]; then
+    say "Ligação Metadata obtida de metaparms.sas: $META_HOST"
+  elif [ "$METAPARMS_STATUS" != not_found ]; then
+    say 'metaparms.sas indisponível, inválido ou ambíguo; indique a ligação Metadata.'
+  fi
+fi
+if [ "$NONINTERACTIVE" = no ] && [ "$SKIP_SAS" = no ] && [ "$SKIP_METADATA" = no ] && [ "$METADATA_TIER" = yes ] && [ -n "$SAS_EXE" ] && [ -z "$METAPARMS_FILE" ]; then
   metadata_suggestions
   if [ -n "$META_HOST" ]; then
     section "Consulta Metadata: $META_HOST"
@@ -617,6 +666,25 @@ if [ -n "${S94_PASSWORD:-}" ]; then
   SECRET_FILE=$S94_PRIVATE/connection.secret
   : > "$SECRET_FILE"; protect_file "$SECRET_FILE"
   printf '%s\n' "$S94_PASSWORD" > "$SECRET_FILE"; unset S94_PASSWORD
+fi
+if [ -n "$METAPARMS_FILE" ]; then
+  # Revalidate a single private snapshot before using its secret. No %include,
+  # argv/environment secret, raw-source export or execution of metaparms.sas.
+  mp_snapshot=$S94_PRIVATE/metaparms.snapshot
+  : > "$mp_snapshot"; protect_file "$mp_snapshot"
+  SECRET_FILE=$S94_PRIVATE/connection.secret
+  : > "$SECRET_FILE"; protect_file "$SECRET_FILE"
+  if readable_file "$METAPARMS_FILE" && dd if="$METAPARMS_FILE" of="$mp_snapshot" bs=1024 count=65 2>/dev/null &&
+     mp_public=$(read_metaparms "$mp_snapshot" public) && [ "$mp_public" = "$METAPARMS_PUBLIC" ] &&
+     read_metaparms "$mp_snapshot" secret > "$SECRET_FILE"; then
+    METAPARMS_STATUS=loaded
+  else
+    META_HOST= META_USER= SECRET_FILE= METAPARMS_STATUS=changed_or_unreadable
+    say 'Ligação Metadata alterada ou indisponível; recolha local conservada.'
+    rm -f "$S94_PRIVATE/connection.secret"
+  fi
+  rm -f "$mp_snapshot"
+  METAPARMS_PUBLIC= mp_public=
 fi
 S94_SECRET_FILE=$SECRET_FILE
 export S94_SECRET_FILE
@@ -1104,6 +1172,8 @@ collect_sas() {
   run_sas_phase runtime Collect-SAS94-Runtime.sas
   if [ "$META_COLLECTED" = no ]; then
     if [ -n "$META_HOST" ] && [ -n "$SECRET_FILE" ]; then run_sas_phase metadata Collect-SAS94-Metadata.sas
+    elif [ "$METADATA_TIER" = no ]; then event metadata not_applicable outside_selected_metadata_tier
+    elif [ "$SKIP_METADATA" = yes ]; then event metadata not_applicable explicitly_skipped
     else event metadata not_available connection_not_supplied; fi
   fi
   if [ "$(printf '%s\n' "$SAS_HOMES" | wc -l)" -gt 1 ]; then event sas_instances partial only_selected_executable_batch_queried_other_instances_have_file_inventory; fi
@@ -1256,6 +1326,13 @@ for declared_role in $(printf '%s' "$SELECTED_ROLES" | tr ',' ' '); do
   DECLARED_ROLES=${DECLARED_ROLES:+$DECLARED_ROLES,}$declared_role
 done
 discover_components || fail 'Descoberta interrompida; recolha não iniciada.'
+case $METAPARMS_STATUS in
+  loaded)
+    event metadata_connection completed literal_metaparms_loaded "$METAPARMS_FILE"
+    scalar_fact metadata collection.metadata_connection_source "$METAPARMS_FILE" "$METAPARMS_FILE" 'literal OPTIONS; credentials excluded' confirmed file_configuration;;
+  ambiguous|invalid_or_unreadable|changed_or_unreadable)
+    event metadata_connection partial "$METAPARMS_STATUS" "${METAPARMS_FILE:-metaparms.sas}";;
+esac
 if [ "$OFFLINE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$META_HOST" ] && [ -n "$SECRET_FILE" ] && readable_executable "$SAS_EXE"; then
   say 'A consultar Metadata para a descoberta (somente leitura)...'
   run_sas_phase metadata Collect-SAS94-Metadata.sas
@@ -1334,7 +1411,11 @@ if [ "$OFFLINE" = no ]; then
     done
   done
 fi
-[ -n "$META_HOST" ] && scalar_fact metadata collection.metadata_account_type "$ACCOUNT_TYPE" operator_prompt metadata_account_type confirmed manual_user
+if [ -n "$META_HOST" ]; then
+  if [ "$METAPARMS_STATUS" = loaded ]; then
+    scalar_fact metadata collection.metadata_account_type "$ACCOUNT_TYPE" "$METAPARMS_FILE" 'configured account; privilege level not inferred' confirmed file_configuration
+  else scalar_fact metadata collection.metadata_account_type "$ACCOUNT_TYPE" operator_prompt metadata_account_type confirmed manual_user; fi
+fi
 say 'A recolher Linux e hardware...'
 collect_linux
 say 'A inventariar configurações e logs...'

@@ -296,7 +296,7 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                 environment_answer='TEST', terminal='dumb', output_answer=None, cli_args=(),
                 expect_batch_prompt=False, config_answer=None, metadata_prompt=False,
                 metadata_user_answer='fixture_tech', plan_answer='',
-                metadata_port_answer=None, metadata_repository_answer=None):
+                metadata_port_answer=None, metadata_repository_answer=None, automatic_metadata=False):
     tools = tools or tools_path(tmp_path, optional=('sha256sum', 'gzip', 'stty', 'setsid', 'basename'))
     config = fixture_config(tmp_path)
     if config_setup:
@@ -332,7 +332,8 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
     sequence += [('SAS Software Depot ', ''), ('Deployment Plan (pasta ou plan.xml)', plan_answer)]
     if metadata_answer == '-':
         cli_args = (*cli_args, '--skip-metadata')
-    if fake and '--skip-metadata' not in cli_args:
+    metadata_tier = any(value.strip() in {'1', 'metadata', '7', 'all-in-one'} for value in roles.split(','))
+    if fake and '--skip-metadata' not in cli_args and metadata_tier and not automatic_metadata:
         if metadata_prompt:
             sequence.append(('Metadata Server (', metadata_answer if metadata_answer is not None else 'metadata.fixture.example'))
         elif metadata_answer:

@@ -1,25 +1,25 @@
-# SAS 9.4 technical collector — 5.2.47
+# SAS 9.4 technical collector — 5.2.48
 
-Copy **SAS94_Collector_v5.2.47.tar.gz** to the Linux SAS server. This one archive
+Copy **SAS94_Collector_v5.2.48.tar.gz** to the Linux SAS server. This one archive
 contains all required companion files. In the directory containing the archive,
 paste the following block; `&&` stops the sequence if extraction or directory
 selection fails:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.47.tar.gz &&
-cd SAS94_Collector_v5.2.47 &&
+tar -xzf SAS94_Collector_v5.2.48.tar.gz &&
+cd SAS94_Collector_v5.2.48 &&
 sh collect_sas94.sh
 ```
 
 The optional `.tar.gz.sha256` file is not required to start collection. If you
 copied it too and `sha256sum` is available, you can check the archive separately
-with `sha256sum -c SAS94_Collector_v5.2.47.tar.gz.sha256` in the archive's directory.
+with `sha256sum -c SAS94_Collector_v5.2.48.tar.gz.sha256` in the archive's directory.
 Do not run that optional command when the checksum file has not been copied.
 
-The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.47` and the
+The collector starts with `SAS 9.4 — recolha técnica | Collector v5.2.48` and the
 `Cliente:` prompt. Answer the dialogue in the same terminal. If it is already
 showing this prompt, collection setup has started; do not paste shell commands
-into that prompt. Results default to `SAS94_Collector_v5.2.47/SAS94-RESULTADOS`,
+into that prompt. Results default to `SAS94_Collector_v5.2.48/SAS94-RESULTADOS`,
 inside the extracted collector folder. Enter accepts this location; type another
 absolute path at the output prompt to change it. The collector creates the folder
 when needed. This default also applies when started from another directory or
@@ -41,7 +41,7 @@ the installation and, if applicable, execute SAS batch and read Metadata.
 
 O arranque mostra a versão em execução. Se ainda aparecer 5.2.38 no nome da
 pasta, copie e extraia o novo arquivo e execute o script dentro de
-`SAS94_Collector_v5.2.47`. Uma cópia antiga não se atualiza automaticamente.
+`SAS94_Collector_v5.2.48`. Uma cópia antiga não se atualiza automaticamente.
 
 Na escolha do ambiente, a lista aparece no próprio diálogo, sem mudar de ecrã
 nem apagar as perguntas anteriores. Marque **uma** opção:
@@ -140,13 +140,21 @@ use `--logs /pasta`, `--additional /pasta` ou repita `--sas-home`/`--config-root
 São fontes para configurações, localização de logs e inventário técnico; nem
 tudo é apresentado no documento.
 
-O endereço Metadata é procurado nos `sasv9.cfg`/`sasv9_usermods.cfg` das raízes e
-níveis indicados, incluindo os contextos SASMeta. Se os ficheiros identificarem
-um endereço único, não é pedido novamente. Valores contraditórios, inválidos
-ou uma leitura incompleta exigem indicação explícita. O tier Metadata por si
-só não determina o endereço de ligação. Enter no utilizador Metadata vazio
-continua sem essa consulta; `--skip-metadata` também a desativa. A conta/password
-continuam a ser fornecidas pelo operador, nunca lidas das configurações.
+No tier Metadata (ou All in One), o Collector procura `metaparms.sas` em
+`SASConfig/Lev*/<contexto>/MetadataServer/`, ou a partir do nível indicado.
+Se encontrar um único ficheiro válido, usa a ligação e as credenciais sem
+perguntas. Lê apenas opções literais; não executa o ficheiro nem o inclui no
+pacote. Se faltar, estiver inválido ou houver vários, pede a ligação e as
+credenciais, aproveitando os endereços encontrados nos `sasv9*.cfg`.
+Enter no utilizador vazio ou `--skip-metadata` salta essa consulta.
+Nos restantes tiers não faz perguntas nem consultas Metadata.
+
+O Collector invoca automaticamente o SAS com os programas distribuídos:
+`Collect-SAS94-Metadata.sas` no tier Metadata e `Collect-SAS94-Runtime.sas`
+localmente onde o executável estiver disponível. Recolhe os resultados em
+JSONL e cria o pacote. Não é necessário executar os `.sas` manualmente.
+As fontes das localizações de logs continuam a ser recolhidas nos caminhos
+indicados, sem perguntas adicionais. Fontes ausentes ficam assinaladas.
 
 Para substituir os valores automáticos, use `--sas-executable /caminho/sas` e
 `--sas-config /caminho/sasv9.cfg`. `--sas-config -` usa o padrão do SAS;
@@ -162,9 +170,9 @@ antes da confirmação final; a password continua oculta e não é pedida se omi
 The dialogue asks for customer/project, official customer website, environment,
 author, output directory, server tier and actual SAS paths. The server name is
 detected automatically.
-The SAS executable is selected automatically from the supplied SASHome when available. If available, supply
-Metadata credentials; the server is detected from configuration when unambiguous,
-and its password is entered without terminal echo.
+The SAS executable is selected automatically from the supplied SASHome when available.
+On the Metadata tier a valid, unique metaparms.sas supplies the connection;
+otherwise manual credentials are requested with password echo disabled.
 Review discovered local components and confirm collection. Local tiers guide
 discovery. Only an explicit All in One choice declares the complete environment
 to be on this machine; other tiers do not decide the number of machines.

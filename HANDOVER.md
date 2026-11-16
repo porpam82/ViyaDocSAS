@@ -1,3 +1,63 @@
+# Automatic metaparms connection and tier-scoped SAS execution — 5.2.48, 16 November 2026
+
+The user authorized automatic connection from the existing metaparms.sas and
+centralizing Metadata queries on the explicitly selected Metadata tier. The
+collector searches the supplied configuration root and Lev* directories for
+*/MetadataServer/metaparms.sas. A unique readable file supplies a coherent
+host/port/repository/user/password tuple, including SAS-encoded passwords.
+The new POSIX AWK parser accepts literal OPTIONS and comments only, bounds
+input to 64 KiB, rejects dynamic expressions and additional SAS statements,
+and emits the secret only into the private connection file. It never includes
+or executes the installation file. A bounded private snapshot is revalidated
+against the selected public fields before use; the snapshot is then removed.
+Source credentials never enter argv, environment, result JSONL or archives.
+The source itself is inventory-only. Connection provenance is recorded without
+inferring the configured account's privileges.
+
+Missing, unreadable, invalid or multiple candidate files retain the manual
+fallback with existing sasv9 connection suggestions. Explicit overrides never
+reuse another connection's credentials. --skip-metadata remains available.
+Noninteractive --yes collection can use a valid metaparms file. Query failures
+retain local collection with explicit partial status. Metadata queries and
+connection questions are restricted to the original Metadata tier selection,
+including mixed-tier and All in One choices; additional discovery does not
+silently enable a Metadata query. Runtime still executes on the selected local
+SAS executable in other tiers, independent of Metadata. Only the selected
+installation/session is queried; other SAS installations remain inventoried.
+
+The shell already invokes both bundled SAS programs with -sysin, private output
+and work directories, and installation autoexec disabled. It parses expected
+CSV/procedure outputs to JSONL and packages them for import. The scripts do not
+need manual execution. Log-location collection (Metadata properties, setenv,
+Utilities properties, logging XML and inventory) remains active within supplied
+roots without extra questions; absent/external sources remain explicit gaps.
+
+Archive: dist/SAS94_Collector_v5.2.48.tar.gz
+SHA-256: 396b54dfc6ce89b50cacfd5b02396bf77b3a3acd3375974c3d3d27304f1a4ec2
+All 14 archive files match source. Previous archives/checksums remain unchanged.
+Extracted-package checks cover automatic Foundation executable selection,
+metaparms connection, both SAS driver invocations, Compute-only runtime,
+invalid-file manual fallback, private cleanup, secret filtering and package
+integrity/import. Saved transcript was inspected. Evidence and release verifier:
+diagnostics/operations/sas94-metaparms-20261116/Validation.json and verify_release.py.
+
+188 distinct regression cases passed: 185 in the main run plus three corrected
+integration assertions rerun successfully. Those assertions now check imported
+endpoint facts and the intentional partial status caused by the fake engine's
+credential-leak fixture, rather than looking for raw SAS rows in normalized
+facts. No implementation change was needed for those three assertion fixes.
+Coverage includes literal parser rejection, Metadata/mixed/All in One tiers,
+non-Metadata runtime, manual/explicit fallback, skip, noninteractive collection,
+failed-query preservation, cancellation, credential filtering, existing shell
+invocation/import and log-location report mappings. Shell syntax and whitespace
+checks passed. The extracted package independently passed its acceptance checks.
+
+Validation uses the real POSIX shell with no Python in its PATH and a simulated
+SAS engine, including deliberate secret leakage in synthetic output. No actual
+customer SAS/Metadata authentication or service health was tested. Existing
+architecture/report risks in CHECKPOINT.md and previous backups are unchanged.
+No customer report was regenerated.
+
 # Quiet setup, plan directories and Metadata connection — 5.2.47, 16 November 2026
 
 Automatic SAS executable and batch configuration paths are no longer printed in

@@ -1,10 +1,10 @@
-# Copy and start instructions — collector 5.2.47
+# Copy and start instructions — collector 5.2.48
 
-Copy the single `SAS94_Collector_v5.2.47.tar.gz` archive. From its directory:
+Copy the single `SAS94_Collector_v5.2.48.tar.gz` archive. From its directory:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.47.tar.gz &&
-cd SAS94_Collector_v5.2.47 &&
+tar -xzf SAS94_Collector_v5.2.48.tar.gz &&
+cd SAS94_Collector_v5.2.48 &&
 sh collect_sas94.sh
 ```
 
@@ -13,7 +13,7 @@ collector failure. The command sequence stops if extraction fails. At the
 `Cliente:` prompt, answer the collector dialogue rather than pasting more shell
 commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
 
-Version 5.2.47 keeps the environment menu inline in the existing terminal
+Version 5.2.48 keeps the environment menu inline in the existing terminal
 dialogue, without switching screens or clearing previous questions. The default
 output is `SAS94-RESULTADOS` inside the collector directory, even when launched
 from elsewhere. Enter accepts that folder; type another absolute path to change
@@ -21,7 +21,7 @@ it. An explicit `--output-root /path/to/results` overrides the default suggestio
 The website prompt explains its use for the report logo; the author prompt
 explains that it fills the report author field.
 
-Version 5.2.47 keeps automatic SAS executable/batch selection silent in the
+Version 5.2.48 keeps automatic SAS executable/batch selection silent in the
 normal dialogue. Missing or ambiguous paths can still require a choice. The
 Deployment Plan input accepts a directory containing plan.xml or the file path;
 no recursive search or arbitrary XML-file selection is performed. A directory
@@ -34,21 +34,37 @@ remain available for sources outside them. These sources can supply report
 configuration/log locations and technical inventory; not every observation is
 printed in the Word document.
 
-Metadata connection hints are now read from bounded configuration files across
-the supplied roots and their Lev* directories, including SASMeta context files.
-A unique validated host is used without a Metadata Server question. Conflicting,
-invalid or limited input falls back to an explicit connection question; choosing
-a Metadata tier alone does not establish a connection alias or port. Credentials
-are still required. Enter at an empty Metadata user prompt skips that query;
---skip-metadata skips it explicitly while retaining local/SAS-runtime collection.
-Explicit --metadata-server values remain available and are not combined with
-another source's connection defaults. Passwords are never obtained from files.
+Metadata queries run only when the operator selects Metadata (including All in
+One). The collector searches the supplied SASConfig root/Lev* directories for
+*/MetadataServer/metaparms.sas. One readable file with literal OPTIONS supplies
+the host, port, repository and credentials without connection questions. No
+absolute installation path is hardcoded. The input is bounded to 64 KiB; extra
+SAS statements, dynamic expressions, missing fields or conflicting values are
+rejected. The installation file is parsed as data, never executed or included.
+Its source and password stay outside the result package. A private snapshot is
+revalidated before the secret is passed to the protected SAS driver.
+
+Missing, unreadable, invalid or multiple metaparms files retain manual connection
+fallback, using the existing bounded sasv9 configuration hints. Explicit
+connection overrides never borrow credentials from a different source. Enter
+at an empty Metadata user prompt or --skip-metadata skips the query. A valid
+metaparms file also supports --non-interactive --yes on the Metadata tier.
+Runtime collection still runs locally on each selected executable, independent
+of the Metadata query. Other tiers have no Metadata connection questions.
+
+Both bundled SAS programs are invoked automatically with -sysin and isolated
+output/work directories. Their CSV/procedure outputs are parsed into JSONL and
+included in the result archive. Missing outputs or failed queries are recorded;
+local file collection continues. Log-location sources (Metadata properties,
+setenv, Utilities properties, logging XML and directory inventory) are collected
+within the selected roots without additional log questions. Unavailable or
+external sources can still leave explicit gaps.
 
 Optional paths say Enter para saltar when empty; a suggested path says Enter
 aceita; - salta. --sas-executable and --sas-config retain explicit overrides;
 --sas-config - uses SAS defaults, while --skip-sas disables SAS/Metadata execution.
 
-After the output directory, version 5.2.47 asks which tiers are on this server.
+After the output directory, version 5.2.48 asks which tiers are on this server.
 Choose one or more numbers separated by commas: 1,2 selects Metadata and Compute
 on the same server. The options contain names only; option 9 has been removed
 and is rejected if entered. Option 7 remains Single Machine (All in One).
@@ -818,7 +834,7 @@ sh collect_sas94.sh --non-interactive --yes --offline \
 
 Mesmo com `--roles metadata`, este exemplo descobre outros componentes nas duas raízes e inclui-os por omissão. `--include-additional no` conserva a descoberta mas restringe a extração aos componentes autorizados. Os aliases numéricos antigos de `--roles` mantêm compatibilidade com a v4; para automação nova, usar nomes como `metadata,grid-control` ou `auto`. A numeração do menu interativo é a nova lista apresentada no ecrã.
 
-`--offline` lê cópias sem recolher hardware/processos locais ou executar SAS/LSF. `--skip-sas` conserva Linux/ficheiros, sem batch/Metadata. Credenciais Metadata exigem diálogo interativo; não existe parâmetro de password. A primeira SASHome/configuração/executável selecionados definem a sessão batch: outras instalações são inventariadas, mas não recebem automaticamente sessões batch adicionais.
+`--offline` lê cópias sem recolher hardware/processos locais ou executar SAS/LSF. `--skip-sas` conserva Linux/ficheiros, sem batch/Metadata. No tier Metadata, uma ligação literal válida de `metaparms.sas` é automática; sem ela, as credenciais exigem diálogo interativo. Não existe parâmetro de password. A primeira SASHome/configuração/executável selecionados definem a sessão batch: outras instalações são inventariadas, mas não recebem automaticamente sessões batch adicionais.
 
 ## Segurança e ferramentas
 

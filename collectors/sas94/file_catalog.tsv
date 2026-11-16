@@ -31,6 +31,7 @@ metadata_oma	metadata	config	SASMeta/MetadataServer/omaconfig.xml	xml	component	
 metadata_oma_variant	metadata	config	*/MetadataServer/omaconfig.xml	xml	topology	yes	Metadata context with a nonstandard context name
 metadata_cfg	metadata	config	SASMeta/MetadataServer/sasv9.cfg	cfg	component	yes	Metadata SAS startup configuration
 metadata_usermods	metadata	config	SASMeta/MetadataServer/sasv9_usermods.cfg	cfg	optional	yes	Metadata configured overrides
+metadata_connection_script	metadata	config	*/MetadataServer/metaparms.sas	inventory	optional	yes	Private connection input; source and credentials never exported
 metadata_start	metadata	config	*/MetadataServer/MetadataServer.sh	service_control	component	yes	Literal permitted technical assignments in known SAS control source; commands and dynamic expressions omitted; never execute; selected literal argument-dispatch labels for Operands
 metadata_start_usermods	metadata	config	*/MetadataServer/MetadataServer_usermods.sh	shell_env	optional	yes	Literal permitted Metadata launcher environment overrides; no script execution
 metadata_log_config	metadata	config	*/MetadataServer/logconfig*.xml	xml	component	yes	Configured appenders and log destinations
