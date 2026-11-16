@@ -1,10 +1,10 @@
-# Copy and start instructions — collector 5.2.50
+# Copy and start instructions — collector 5.2.51
 
-Copy the single `SAS94_Collector_v5.2.50.tar.gz` archive. From its directory:
+Copy the single `SAS94_Collector_v5.2.51.tar.gz` archive. From its directory:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.50.tar.gz &&
-cd SAS94_Collector_v5.2.50 &&
+tar -xzf SAS94_Collector_v5.2.51.tar.gz &&
+cd SAS94_Collector_v5.2.51 &&
 sh collect_sas94.sh
 ```
 
@@ -13,18 +13,40 @@ collector failure. The command sequence stops if extraction fails. At the
 `Cliente:` prompt, answer the collector dialogue rather than pasting more shell
 commands. [QUICKSTART.md](QUICKSTART.md) now matches the package version.
 
-Version 5.2.50 automatically creates a human-readable report in Portuguese:
-`reports/RELATORIO_RECOLHA.txt`. It states what ran, how many source entries have
-content, which queries failed, collection limits, and the original-file to
-readable-extract mapping. `reports/CONFIG_NNNNNN.txt` renders each sanitized
-configuration projection as text, including original path, values, state and
-source locator/line. Other readable views cover system, hardware, network,
-services, installation, Metadata, local SAS, logs, security and Grid when present.
-These views use the already-collected evidence; no source configuration is
-reopened and no credentials or business data are added. They are selected-field
-views, not full copies of the installation files. Each detailed text view is
-bounded at 8 MiB with an explicit truncation message. The source index is also
-bounded and points to the complete technical inventory if it reaches its limit.
+Version 5.2.51 focuses on implementation-report sources. It retains SAS
+configuration, products/hotfixes, SID summaries, plan/response selections, logging
+destinations, host/FQDN/IP, hardware, SAS services/accounts and authorized SAS
+query results. It excludes operational log contents, generic JAR/library inventory,
+Linux socket listings and certificate inspection. TLS/authentication configuration
+paths remain available; referenced certificate files are not reopened. The existing
+DeploymentRegistry.txt is read when found; no registry-generation utility is run.
+Legacy --logs roots remain accepted for configuration discovery, but do not enable
+operational log collection; the old log-size/time flags have no effect on this scope.
+
+Open `reports/RELATORIO_RECOLHA.txt` for the result, failures and source-file index.
+The `ficheiros/` tree mirrors each original absolute path, for example:
+
+```text
+ficheiros/opt/sas/SASConfig/Lev1/Web/WebAppServer/SASServer1_1/bin/setenv.sh.extrato.txt
+ficheiros/opt/sas/SASConfig/Lev1/SASMeta/MetadataServer/sasv9_usermods.cfg
+```
+
+`.extrato.txt` contains selected readable fields, source lines and limitations.
+The original filename is retained only for a complete safe source snapshot whose
+bytes and SHA-256 match the source evidence. Most files remain partial extracts;
+they must not be used to restore an installation. No-value extracts are labelled.
+`evidence/source-tree.jsonl` binds every view to its original path and verified
+projection. The report importer validates this index; JSONL remains the input to
+report generation. No original configurations are reopened to create the tree.
+Domain views are limited to 8 MiB each, the source tree to 64 MiB and readable
+views collectively to 128 MiB; omissions are explicit in the human report/index.
+
+Configuration facts roll over into facts-0002.jsonl and subsequent files at
+16 MiB per stream, preserving complete source chunks and append order. A 256 MiB
+structured-output budget and a 100,000-record ceiling remain; other limits still apply.
+Projection content stays within 64 MiB even if the input-read budget is raised.
+The readable tree uses at most 4,000 directories to keep the package importable.
+This prevents a full first stream from silently starving later configurations.
 
 A real 5.2.49 run exposed a final scope record appended beyond the 16 MiB facts
 limit. The scope record now has its own bounded JSONL payload, supported by the
@@ -34,16 +56,16 @@ Failed SAS runs now retain fixed diagnostic categories (for example invalid
 option, licence, access or missing library) when recognised, without raw logs.
 Unrecognised failures remain explicit; return code 17 alone is not a diagnosis.
 
-Version 5.2.50 shows one compact collection summary with separate lines for
+Version 5.2.51 shows one compact collection summary with separate lines for
 identity, tiers and paths, followed by the types of report evidence to collect.
 The console no longer prints the full discovery tree or internal candidate/
 unknown classifications. Detailed component records and reports/collected-files.txt
-remain in the result package; file selection and collection limits are unchanged.
+remain in the result package. File selection now follows the report scope above.
 At the end, a readable status replaces the raw JSON. Failed status markers are
 counted as records, not as unique failed operations. A partial result still needs
 review in validation/report.json and validation/events.jsonl before reporting.
 
-Version 5.2.50 keeps the environment menu inline in the existing terminal
+Version 5.2.51 keeps the environment menu inline in the existing terminal
 dialogue, without switching screens or clearing previous questions. The default
 output is `SAS94-RESULTADOS` inside the collector directory, even when launched
 from elsewhere. Enter accepts that folder; type another absolute path to change
@@ -51,7 +73,7 @@ it. An explicit `--output-root /path/to/results` overrides the default suggestio
 The website prompt explains its use for the report logo; the author prompt
 explains that it fills the report author field.
 
-Version 5.2.50 keeps automatic SAS executable/batch selection silent in the
+Version 5.2.51 keeps automatic SAS executable/batch selection silent in the
 normal dialogue. Missing or ambiguous paths can still require a choice. The
 Deployment Plan input accepts a directory containing plan.xml or the file path;
 no recursive search or arbitrary XML-file selection is performed. A directory
@@ -79,8 +101,7 @@ The additional logs, configurations/certificates and extra-root questions are
 removed from normal setup. Discovery within supplied SASHome/SASConfig paths
 continues; --logs, --additional and repeated --sas-home/--config-root options
 remain available for sources outside them. These sources can supply report
-configuration/log locations and technical inventory; not every observation is
-printed in the Word document.
+configuration and log locations. Operational log files remain excluded.
 
 Metadata queries run only when the operator selects Metadata (including All in
 One). The collector searches the supplied SASConfig root/Lev* directories for
@@ -112,7 +133,7 @@ Optional paths say Enter para saltar when empty; a suggested path says Enter
 aceita; - salta. --sas-executable and --sas-config retain explicit overrides;
 --sas-config - uses SAS defaults, while --skip-sas disables SAS/Metadata execution.
 
-After the output directory, version 5.2.50 asks which tiers are on this server.
+After the output directory, version 5.2.51 asks which tiers are on this server.
 Choose one or more numbers separated by commas: 1,2 selects Metadata and Compute
 on the same server. The options contain names only; option 9 has been removed
 and is rejected if entered. Option 7 remains Single Machine (All in One).
@@ -504,18 +525,17 @@ The report can list every inventoried application under its exact instance and
 join it to that instance's explicit setenv application-log directory. Recorded
 WAR names are retained; no commercial product labels or individual .log filenames
 are guessed. Missing/ambiguous directories remain incomplete. Additional log
-names and rotated files are inventoried; content limits remain unchanged.
+filenames and rotated files are excluded since 5.2.51; configured log paths remain.
 
 Run `sh collect_sas94.sh` as before. There is no new dependency or question.
 
 # Application log file inventory and logging XML — collector 5.2.19
 
-The collector inventories files under Web/Logs/<instance>, including custom
+The collector originally inventoried files under Web/Logs/<instance>, including custom
 names, rotated files and compressed archives. Inventory records retain source
-path, size, host, collection time and any omission reason. Log files that are
-too old or large remain inventoried; rotated/compressed content is not opened
-or decompressed. Raw log lines are never exported. Recent bounded .log files
-produce severity counts and source line numbers only.
+path, host, collection time and any omission reason. Since 5.2.51, operational
+log contents and rotated-log inventory are excluded. The report needs configured
+destinations, not severity counts or application messages.
 
 The XML parser now extracts Log4j 1 appender File/rolling-policy patterns and
 Log4j 2 File/RollingFile/RandomAccessFile/RollingRandomAccessFile fileName and
@@ -533,12 +553,9 @@ be included through the initial additional-path/log-path inputs. URLs are not
 fetched. The collector does not automatically associate every arbitrary log
 filename with a product; unresolved associations remain for report analysis.
 
-Outputs: evidence/files.jsonl (inventory), collection/logs/facts.jsonl (bounded
-observations), collection/sas_configuration/facts.jsonl and per-source evidence
-extracts (configured log paths/patterns). All existing file/depth/time/byte bounds
-apply. The default content window is 7 days, at most 2 MiB per log and 16 MiB of
-log content total; these do not turn omitted file content into a missing file.
-No Python, new prompt, software installation or SAS configuration change.
+Outputs: evidence/files.jsonl (inventory), collection/sas_configuration/facts*.jsonl
+and per-source extracts (configured log paths/patterns). File/depth/time/byte bounds
+apply. No Python, new prompt, installation or SAS configuration change is needed.
 
 # Web application log directories — collector 5.2.18
 
@@ -832,7 +849,7 @@ Cada execução cria uma pasta nova e um TAR; gzip é opcional. O coletor não t
 4. No tier Metadata/All in One, ligação automática a partir de um único metaparms.sas válido. Se necessário, pede os dados em falta; a password não aparece no ecrã.
 5. Descoberta limitada de ficheiros, processos e serviços. A consulta Metadata, quando aplicável, ocorre nesta fase e é reutilizada. Não são lançadas sessões Workspace remotas.
 6. Se forem encontrados componentes além da seleção, pergunta `Incluir também esses ficheiros? [S/n]:`. Recusar preserva o inventário e assinala a extração não autorizada como parcial.
-7. Um resumo curto mostra servidor, tiers, caminhos e informação prevista. `Iniciar a recolha? [s/N]:` inicia a extração local, sondas Linux, SAS batch, resumos de logs e consultas Grid aplicáveis.
+7. Um resumo curto mostra servidor, tiers, caminhos e informação prevista. `Iniciar a recolha? [s/N]:` inicia a extração local, sondas Linux, SAS batch, configurações de logs e consultas Grid aplicáveis.
 8. No final, mostra o estado legível, o número de registos com falha quando existem e os caminhos do pacote/pasta. Os detalhes permanecem em JSONL/JSON para análise e importação. Não há mais perguntas durante a recolha normal.
 
 Cancelar na revisão remove os resultados de prévia desta execução. Consultas de leitura já efetuadas não são apresentadas como se nunca tivessem ocorrido. Configurações SAS, serviços, Metadata e Grid não são alterados.
@@ -886,17 +903,17 @@ Mesmo com `--roles metadata`, este exemplo descobre outros componentes nas duas 
 
 ## Segurança e ferramentas
 
-São usados `/bin/sh`, AWK POSIX e comandos Linux básicos: sed, grep, cat, wc, mkdir, chmod, rm, rmdir, cp, mv, date, uname, tr, sort, dirname, dd, ls, sleep, find e env. Terminal/stty são necessários para entrada oculta. Ferramentas de rede, serviços, pacotes, certificados, SHA-256, gzip e LSF são opcionais e verificadas antes do uso. Sem TAR conserva-se a pasta estruturada; sem SHA-256 a falta de verificação criptográfica é declarada.
+São usados `/bin/sh`, AWK POSIX e comandos Linux básicos: sed, grep, cat, wc, mkdir, chmod, rm, rmdir, cp, mv, date, uname, tr, sort, dirname, dd, ls, sleep, find e env. Terminal/stty são necessários para entrada oculta. Ferramentas de rede, serviços, SHA-256, gzip e LSF são opcionais e verificadas antes do uso. Sem TAR conserva-se a pasta estruturada; sem SHA-256 a falta de verificação criptográfica é declarada.
 
 Aplica `umask 077` e verifica modos 0700/0600, incluindo ACLs herdadas, antes de escrever credenciais. Não muda as permissões da pasta de saída já existente do operador. O arquivo é construído numa área privada e só depois publicado. Passwords não passam em argv/ambiente SAS e não são incluídas nos resultados.
 
-Não executa autoexecs/scripts encontrados, não usa eval, não lê shadow, não copia chaves/keystores e não exporta configurações/logs brutos. Apenas campos permitidos são interpretados; os restantes ficheiros conservam inventário. Logs fornecem contagens/posições ERROR/WARNING/FATAL, sem mensagens. Fontes desconhecidas e XML não suportado permanecem parciais.
+Não executa autoexecs/scripts encontrados, não usa eval, não lê shadow, não copia chaves/keystores e não exporta logs operacionais. Exporta campos permitidos e, apenas quando verificado, texto integral seguro de configuração; ficheiros irrelevantes são excluídos. Fontes desconhecidas e XML não suportado permanecem parciais.
 
 Root/a própria conta, SIGKILL e falha de energia podem ultrapassar as garantias de privacidade/limpeza. Não se promete apagamento físico em snapshots/journaling. Sem setsid, a limpeza pode não alcançar descendentes reparentados. A sessão SAS usa WORK/SASUSER privados, tracing e autoexec desativados; LOGCONFIGLOC/PRINTTO e autenticação reais exigem aceitação no SAS de destino.
 
 ## Limites e significado de completude
 
-Por omissão: 64 raízes, 5000 entradas de filesystem, profundidade 8, 60 segundos de pesquisa ativa por raiz, 8 MiB por ficheiro e 64 MiB de leitura total. Processos: 512; unidades de serviços: 256; sondas: 6 segundos; batch SAS: 900 segundos. Logs: últimos 7 dias por mtime, 2 MiB/ficheiro, 16 MiB no total. Opções ajustáveis constam de `--help`.
+Por omissão: 64 raízes, 5000 diretórios/ficheiros candidatos ao relatório, profundidade 8, 60 segundos de pesquisa ativa por raiz, 8 MiB por ficheiro e 64 MiB de leitura total. Processos: 512; unidades de serviços: 256; sondas: 6 segundos; batch SAS: 900 segundos. Logs operacionais excluídos. Cada facts*.jsonl tem até 16 MiB. Opções ajustáveis constam de `--help`.
 
 Em instalações extensas, o limite de pesquisa pode produzir um pacote parcial mesmo quando os principais ficheiros já foram encontrados. Para permitir mais tempo por raiz, mantendo o diálogo interativo e os restantes limites:
 
@@ -928,10 +945,13 @@ sas94-<host>-<UTC>-<id>/
     sas_session/ grid/ logs/ security/    # facts.jsonl em cada área
   evidence/files.jsonl
   evidence/configuration/*.jsonl      # extratos técnicos por fonte
+  evidence/source-tree.jsonl          # ligação entre origem e vista legível
+  ficheiros/<caminho-original>        # cópia verificada ou .extrato.txt
   manifest/files.jsonl
   manifest/SHA256SUMS                    # se a ferramenta existir
   validation/report.json
   validation/events.jsonl
+  reports/RELATORIO_RECOLHA.txt
   reports/collection-report.txt
   reports/collected-files.txt          # índice de conteúdo entregue
 ```

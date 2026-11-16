@@ -96,7 +96,7 @@ JAVA_HOME=/srv/jdk
 '''.replace('__MARKER__', str(marker)).replace('BACKTICK', chr(96))
     rows, text = parse(source, 'shell_env')
     assert settings(rows) == {'JAVA_HOME': '/srv/jdk'}
-    assert not jvm_options(rows)
+    assert jvm_options(rows) == {'-Xmx': '8g'}
     assert not marker.exists()
     assert 'PRIVATE_' not in text
     assert str(marker) not in text

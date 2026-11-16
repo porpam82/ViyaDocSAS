@@ -129,8 +129,9 @@ def test_catalog_modes_protect_credentials_payloads_and_arbitrary_control_progra
         assert rows[rule]['mode'] == 'service_control'
     for rule in ['config_private_key', 'config_keystore', 'config_stash', 'metadata_repositories',
                  'metadata_rposmgr', 'metadata_admin_users', 'metadata_trusted_users',
-                 'activemq_credentials', 'activemq_users', 'activemq_groups', 'foundation_sas',
+                 'activemq_credentials', 'activemq_users', 'activemq_groups',
                  'foundation_auth_executable']:
-        assert rows[rule]['mode'] == 'inventory'
+        assert rule not in rows, 'Credential and dependency payloads are outside report scope'
+    assert rows['foundation_sas']['mode'] == 'inventory'
     assert rows['home_nested_install_properties']['mode'] == 'properties'
     assert rows['web_wrapper_config']['mode'] == 'java_wrapper'

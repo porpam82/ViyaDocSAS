@@ -2,6 +2,10 @@
 # are executed, and original configuration/credentials are never reopened.
 BEGIN {
   report_dir=ENVIRON["S94_REPORT_DIR"]
+  collection_dir=ENVIRON["S94_COLLECTION_DIR"]
+  if(collection_dir==""){collection_dir=report_dir;sub(/\/reports$/, "", collection_dir)}
+  tree_index=collection_dir "/evidence/source-tree.jsonl"
+  printf "%s", "" > tree_index;close(tree_index)
   domain_files["system"]="SISTEMA.txt";domain_files["hardware"]="HARDWARE.txt"
   domain_files["network"]="REDE.txt";domain_files["services"]="SERVICOS.txt"
   domain_files["sas_installation"]="PRODUTOS_E_CAMINHOS_SAS.txt"
@@ -27,14 +31,14 @@ function token(s,p,    start,c,e,n,hi,depth,q) {
       if(c=="\"")break
       if(c=="\\") {
         e=substr(s,p++,1)
-        if(e=="n")c="\n";else if(e=="t")c="\t";else if(e=="r")c=""
-        else if(e=="b" || e=="f")c=" "
+        if(e=="n")c="\n";else if(e=="t")c="\t";else if(e=="r")c="\r"
+        else if(e=="b")c="\b";else if(e=="f")c="\f"
         else if(e=="u") {
           n=hex(substr(s,p,4));p+=4
           if(n>=55296 && n<=56319 && substr(s,p,2)=="\\u") {
             hi=n;n=hex(substr(s,p+2,4));p+=6;n=65536+(hi-55296)*1024+n-56320
           }
-          c=n<32 || n==127 ? " " : utf8(n)
+          c=utf8(n)
         } else c=e
       }
       jt=jt c
@@ -49,7 +53,7 @@ function token(s,p,    start,c,e,n,hi,depth,q) {
       else if(c=="}" || c=="]")depth--
     }
   } else {
-    while(p<=length(s) && substr(s,p,1)!~/[,}\] \t\r\n]/)p++
+    while(p<=length(s) && index(",}] \t\r\n",substr(s,p,1))==0)p++
     jt=substr(s,start,p-start)
     if(jt=="null")jt=""
   }
@@ -116,13 +120,17 @@ function phase(label,p,    s) {
     if(query_validation[p]!="")print "  Validação dos resultados: " state(query_validation[p]) "."
   }
 }
-function out(line,dest) {
+function out(line,dest,    marker) {
   if(view_limited[dest])return
-  if(view_bytes[dest]+length(line)+1>8388096) {
-    print "[Vista em texto limitada a 8 MiB; consultar os registos técnicos para o restante conteúdo.]" >> dest
+  if(view_bytes[dest]+length(line)+1>8388096 || readable_bytes+length(line)+1>134216704 ||
+     (index(dest,collection_dir "/ficheiros/")==1 && tree_written+length(line)+1>67107840)) {
+    marker="[Limite do conteúdo legível atingido; consultar os registos técnicos para o restante conteúdo.]"
+    print marker >> dest;view_bytes[dest]+=length(marker)+1;readable_bytes+=length(marker)+1
+    if(index(dest,collection_dir "/ficheiros/")==1)tree_written+=length(marker)+1
     view_limited[dest]=1;clipped++;return
   }
-  print line >> dest;view_bytes[dest]+=length(line)+1
+  print line >> dest;view_bytes[dest]+=length(line)+1;readable_bytes+=length(line)+1
+  if(index(dest,collection_dir "/ficheiros/")==1)tree_written+=length(line)+1
 }
 function start_view(dest,line) {
   close(dest);printf "%s", "" > dest;view_bytes[dest]=0;view_limited[dest]=0
@@ -141,7 +149,7 @@ function pretty(raw,prefix,dest,depth,    p,k,v,t,idx) {
     token(raw,p);v=jr;p=jp
     pretty(v,prefix (prefix!=""?" / ":"") k,dest,depth+1)
     while(substr(raw,p,1)~/[ \t\r\n,]/ && p<=length(raw))p++
-    if(substr(raw,p,1)~/[}\]]/)break
+    if(index("}]",substr(raw,p,1))>0)break
   }
 }
 function fact_text(line,dest,    k,s,src,v) {
@@ -149,9 +157,112 @@ function fact_text(line,dest,    k,s,src,v) {
   out(k " [" state(s) "]",dest)
   out("Origem: " get(src,"file") " " get(src,"locator") " | linha: " get(src,"line"),dest)
   get(line,"value");v=jr
-  pretty(v,"Valor",dest,0)
+  if(k=="sas.configuration.source_text" && tolower(get(v,"value"))~/password|passwd|metapass|secret|token|credential|private.?key|authorization.?code|installation.?key|access.?key/)
+    out("Texto integral excluído: conteúdo sensível.",dest)
+  else pretty(v,"Valor",dest,0)
   out("",dest)
 }
+# Only collector-owned projections are read. Shell commands receive quoted
+# paths, never configuration text, and never follow links in the output tree.
+function shellquote(s) {gsub(/'/,"'\\''",s);return "'" s "'"}
+function jsonquote(s,    i,c,r) {
+  r="\""
+  for(i=1;i<=length(s);i++) {
+    c=substr(s,i,1)
+    if(c=="\\" || c=="\"")r=r "\\" c
+    else if(c=="\n")r=r "\\n";else if(c=="\r")r=r "\\r"
+    else if(c=="\t")r=r "\\t";else r=r c
+  }
+  return r "\""
+}
+function safe_source(path,    count,parts,i) {
+  if(path!~/^\// || path~/[[:cntrl:]\\]/ || path~/\/\// || path~/\/$/ || length(path)>3072)return 0
+  count=split(path,parts,"/")
+  for(i=2;i<=count;i++)if(parts[i]=="." || parts[i]==".." || length(parts[i])>240)return 0
+  return count>1
+}
+function prepare_tree(path,    parts,count,i,dir,q) {
+  count=split(path,parts,"/");dir=collection_dir
+  # The private package root is provided by the collector. Each descendant is
+  # tested before use, so a pre-existing link cannot redirect this exporter.
+  if(system("test -d " shellquote(dir) " && test ! -L " shellquote(dir))!=0)return 0
+  for(i=1;i<count;i++) {
+    dir=dir "/" parts[i];q=shellquote(dir)
+    if(!(dir in tree_directories)) {
+      if(tree_directory_count>=4000)return 0
+      if(system("test ! -L " q " && { test -d " q " || mkdir -m 700 " q "; } && chmod 700 " q)!=0)return 0
+      tree_directories[dir]=1;tree_directory_count++
+    }
+  }
+  if(tree_claimed[path])return 0
+  q=shellquote(collection_dir "/" path)
+  if(system("test ! -L " q " && { test ! -e " q " || test -f " q "; }")!=0)return 0
+  tree_claimed[path]=1;return 1
+}
+function useful(line,    key,value) {
+  key=get(line,"key");value=get(line,"value")
+  return key!~/^collection[.]/ && key!="sas.configuration.unresolved" &&
+         key!~/[.](assessment|parse_status)$/ && value!="" && value!="{}" && value!="[]"
+}
+function tree_start(filename,    relative) {
+  tree_finish()
+  relative=filename;sub(/^.*\/evidence\/configuration\//,"evidence/configuration/",relative)
+  tree_projection=relative;tree_original=projection_source[relative]
+  tree_useful=0;snapshot_count=0;snapshot_text="";tree_dest="";tree_path=""
+  if(!safe_source(tree_original) || tree_written>=67107840 || readable_bytes>=134216704)return
+  tree_path="ficheiros" tree_original ".extrato.txt"
+  if(!prepare_tree(tree_path)){tree_path="";return}
+  tree_dest=collection_dir "/" tree_path
+  start_view(tree_dest,"EXTRATO TÉCNICO LEGÍVEL")
+  out("Ficheiro de origem: " tree_original,tree_dest)
+  out("Campos selecionados e filtrados pelo Collector; não é uma cópia integral.",tree_dest)
+  out("Estado da leitura: " state(states[source_n[tree_original]]) "\n",tree_dest)
+}
+function snapshot_verified(dest,    command,digest,a,rc) {
+  if(!hash_command_checked) {
+    hash_command_checked=1
+    if(system("command -v sha256sum >/dev/null 2>&1")==0)hash_command="sha256sum"
+    else if(system("command -v shasum >/dev/null 2>&1")==0)hash_command="shasum -a 256"
+    else if(system("command -v openssl >/dev/null 2>&1")==0)hash_command="openssl dgst -sha256"
+  }
+  if(hash_command=="")return 0
+  command=hash_command " < " shellquote(dest) " 2>/dev/null"
+  rc=(command | getline digest);close(command)
+  if(rc!=1)return 0
+  split(digest,a," ")
+  if(hash_command~/^openssl/)digest=a[2];else digest=a[1]
+  return tolower(digest)==tolower(snapshot_hash)
+}
+function tree_finish(    kind,label,original_dest,original_path,idx,verified) {
+  if(tree_projection=="")return
+  idx=source_n[tree_original];kind="not_exported";label="extrato não exportado; caminho indisponível ou limite de tamanho/pastas atingido"
+  if(tree_dest!="") {
+    kind=tree_useful?"partial_extract":"no_useful_content"
+    label=tree_useful?"extrato parcial; campos selecionados":"sem valores úteis; apenas diagnóstico da leitura"
+    if(!tree_useful)out("SEM VALORES ÚTEIS EXTRAÍDOS: os registos acima apenas explicam limitações da leitura.",tree_dest)
+    close(tree_dest)
+    original_path="ficheiros" tree_original
+    if(!view_limited[tree_dest] && snapshot_count==1 && snapshot_complete=="true" && snapshot_encoding=="utf-8" &&
+       snapshot_size~/^[0-9]+$/ && length(snapshot_text)==snapshot_size+0 &&
+       source_size[tree_original]==snapshot_size && length(snapshot_hash)==64 &&
+       snapshot_hash==source_hash[tree_original] &&
+       tolower(snapshot_text)!~/password|passwd|metapass|secret|token|credential|private.?key|authorization.?code|installation.?key|access.?key/ &&
+       tolower(tree_original)!~/\/metaparms[.]sas$/ && prepare_tree(original_path)) {
+      original_dest=collection_dir "/" original_path
+      printf "%s",snapshot_text > original_dest;close(original_dest)
+      if(snapshot_verified(original_dest)) {
+        system("rm -f " shellquote(tree_dest))
+        tree_path=original_path;kind="complete_copy";label="cópia integral; bytes e SHA-256 verificados";verified=1;copied++
+      } else system("rm -f " shellquote(original_dest))
+    }
+    if(!verified) {extracted++;if(!tree_useful)empty_extracts++}
+    tree_total+=verified?length(snapshot_text):view_bytes[tree_dest]
+  }
+  human[idx]=tree_path;human_kind[idx]=label
+  print "{\"source\":" jsonquote(tree_original) ",\"projection\":" jsonquote(tree_projection) ",\"path\":" (tree_path!=""?jsonquote(tree_path):"null") ",\"kind\":" jsonquote(kind) ",\"useful_records\":" tree_useful+0 "}" >> tree_index
+  close(tree_index);tree_projection="";tree_dest=""
+}
+
 FILENAME~/\/collection[.]json$/ {identity=$0;next}
 FILENAME~/\/validation\/report[.]json$/ {overall=get($0,"status");next}
 FILENAME~/\/validation\/events[.]jsonl$/ {
@@ -176,17 +287,16 @@ FILENAME~/\/validation\/events[.]jsonl$/ {
 FILENAME~/\/evidence\/files[.]jsonl$/ {
   path=get($0,"path");s=get($0,"status");d=get($0,"reason")
   if(substr(path,1,1)!="/") {missing_patterns++;next}
-  n++;paths[n]=path;states[n]=s;reasons[n]=d
+  n++;paths[n]=path;states[n]=s;reasons[n]=d;source_n[path]=n;source_hash[path]=get($0,"sha256");source_size[path]=get($0,"bytes")
   content=get($0,"collected_content");projection=get(content,"path")
   if(projection!="") {
-    extracted++;sub(/^.*\//,"",projection);sub(/-.*/,"",projection)
-    human[n]="CONFIG_" projection ".txt"
+    projection_source[projection]=path
   } else inventoried++
   if(s=="partial" || s=="not_available" || s=="failed")file_gaps++
   next
 }
-FILENAME~/\/collection\/[^/]+\/facts[.]jsonl$/ {
-  domain=FILENAME;sub(/\/facts[.]jsonl$/,"",domain);sub(/^.*\//,"",domain)
+FILENAME~/\/collection\/[^\/]+\/facts(-[0-9]+)?[.]jsonl$/ {
+  domain=FILENAME;sub(/\/facts(-[0-9]+)?[.]jsonl$/,"",domain);sub(/^.*\//,"",domain)
   if(!(domain in domain_files))next
   if(FNR==1 && dest!="")close(dest)
   dest=report_dir "/" domain_files[domain]
@@ -198,20 +308,21 @@ FILENAME~/\/collection\/[^/]+\/facts[.]jsonl$/ {
   next
 }
 FILENAME~/\/evidence\/configuration\/[0-9]+-.*[.]jsonl$/ {
-  if(FNR==1) {
-    if(dest!="")close(dest)
-    base=FILENAME;sub(/^.*\//,"",base);sub(/-.*/,"",base)
-    dest=report_dir "/CONFIG_" base ".txt"
-    original=get(get($0,"source"),"file")
-    start_view(dest,"EXTRATO TÉCNICO LEGÍVEL")
-    out("Ficheiro de origem: " original,dest)
-    out("Campos selecionados pelo Collector; não é uma cópia integral do ficheiro.",dest)
-    out("Não comprova que os serviços estejam em funcionamento.\n",dest)
+  if(FNR==1) tree_start(FILENAME)
+  if(useful($0))tree_useful++
+  if(tree_dest!="") {
+    if(get($0,"key")=="sas.configuration.source_text") {
+      snapshot_count++;snapshot=get($0,"value")
+      snapshot_text=get(snapshot,"value");snapshot_complete=get(snapshot,"complete")
+      snapshot_size=get(snapshot,"bytes");snapshot_encoding=get(snapshot,"encoding")
+      snapshot_hash=get(get($0,"source"),"sha256")
+    }
+    fact_text($0,tree_dest)
   }
-  fact_text($0,dest)
   next
 }
 END {
+  tree_finish()
   print "RELATÓRIO DA RECOLHA SAS 9.4"
   print "Cliente: " get(identity,"client")
   print "Ambiente: " get(identity,"environment")
@@ -230,13 +341,16 @@ END {
   title("2. FICHEIROS DE ORIGEM")
   print "Entradas com caminho de origem: " n
   print "Com extrato técnico legível: " extracted
-  print "Sem extrato de conteúdo: " inventoried
+  print "Com cópia integral verificada: " copied
+  print "Sem valores úteis extraídos: " empty_extracts
+  print "Sem extrato de conteúdo: " n-extracted-copied
   print "Entradas parciais, indisponíveis ou com falha: " file_gaps
   print "Padrões de pesquisa sem ficheiro encontrado: " missing_patterns
   print "Estes números referem-se ao inventário; não são a contagem dos marcadores internos."
   print ""
-  print "Na pasta deste relatório, os ficheiros CONFIG_*.txt mostram os valores técnicos"
-  print "extraídos e a sua origem. A secção 5 indica qual corresponde a cada ficheiro SAS."
+  print "A pasta ficheiros/ reproduz as pastas dos ficheiros de origem."
+  print "*.extrato.txt contém campos selecionados; o nome original só é mantido para"
+  print "uma cópia integral verificada. A secção 5 indica a correspondência e as lacunas."
   print "Um ficheiro inventariado pode ter apenas nome/tamanho, sem conteúdo extraído."
   print ""
   print "Outras observações legíveis (ficheiros nesta mesma pasta):"
@@ -247,9 +361,9 @@ END {
   for(i=1;i<=failures;i++)print "- " failure[i]
   if(failures)print "O código de saída, isoladamente, não identifica a causa do erro."
   for(i=1;i<=limits;i++){k=limit_order[i];print "- " limit_label[k] " Ocorrências: " limit_count[k] "."}
-  if(clipped)print "- " clipped " vistas em texto atingiram 8 MiB; estão assinaladas nos respetivos ficheiros."
+  if(clipped)print "- " clipped " vistas em texto atingiram o limite de conteúdo legível; estão assinaladas nos respetivos ficheiros."
   title("4. COMO USAR ESTES RESULTADOS")
-  print "- Configurações SAS/Web: consultar os extratos CONFIG_*.txt identificados abaixo."
+  print "- Configurações SAS/Web: consultar ficheiros/ e o índice abaixo."
   print "- Localizações de logs: provêm de configurações e do inventário; não são logs completos."
   print "- Metadata/Runtime: usar apenas os resultados efetivamente produzidos e validados."
   print "- Linux/hardware e restantes observações: consultar os ficheiros legíveis acima."
@@ -261,9 +375,13 @@ END {
     index_bytes+=length(paths[i])+length(reasons[i])+512
     if(index_bytes>7340032){print "Índice limitado; consulte reports/collected-files.txt para as restantes entradas.";break}
     print ""
-    print i ". " paths[i]
-    print "   Estado: " state(states[i])
+    directory=paths[i];sub(/\/[^\/]*$/,"",directory)
+    filename=paths[i];sub(/^.*\//,"",filename)
+    print i ". Pasta original: " (directory!=""?directory:"/")
+    print "   Ficheiro original: " filename
+    print "   Estado da leitura: " state(states[i])
     print "   " reason(reasons[i])
-    print "   Conteúdo legível: " (human[i]!=""?human[i]:"não foi exportado um extrato")
+    print "   Conteúdo: " (human_kind[i]!=""?human_kind[i]:"apenas inventário; sem conteúdo exportado")
+    print "   Resultado (a partir da pasta da recolha): " (human[i]!=""?human[i]:"não exportado")
   }
 }

@@ -63,7 +63,7 @@ def test_human_report_preserves_source_paths_values_and_missing_sas_results(tmp_
     assert 'HARDWARE.txt: 1 observações' in run.stdout
     assert 'hardware.cpu.count' in (reports / 'HARDWARE.txt').read_text()
     for number, path in enumerate(paths, 1):
-        text = (reports / f'CONFIG_{number:06d}.txt').read_text()
+        text = (tmp_path / ('ficheiros' + path + '.extrato.txt')).read_text()
         assert path in text and f'Valor / memory: {number}G' in text
         assert 'João' in text and '🙂' in text and 'Text "x" and \\ paths' in text
         assert 'linha: 4' in text and '[parcial; requer revisão]' in text

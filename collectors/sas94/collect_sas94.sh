@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.50
+VERSION=5.2.51
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -41,6 +41,7 @@ METADATA_TIER=no METAPARMS_FILE= METAPARMS_PUBLIC= METAPARMS_STATUS=not_found
 SAS_HOMES= CONFIG_ROOTS= SELECTED_ROLES= INCLUDE_ADDITIONAL=yes INCLUDE_SET=no
 META_COLLECTED=no CANCELLED=no OUTPUT_ROOT_CREATED=no
 MAX_FILES=5000 MAX_DEPTH=8 MAX_FILE_BYTES=8388608 MAX_TOTAL_BYTES=67108864 MAX_LOG_BYTES=2097152 MAX_LOG_TOTAL=16777216 LOG_DAYS=7 SAS_TIMEOUT=900 COMMAND_TIMEOUT=6 SCAN_SECONDS=60
+STRUCTURED_BYTES=0 STRUCTURED_RECORDS=0
 S94_PRIVATE= OUT= CURRENT_PID= SECRET_FILE= TTY_STATE= GROUPED=no
 S94_MENU_ACTIVE=no
 TAB=$(printf '\t')
@@ -383,7 +384,9 @@ Opções: --client --environment --server-label --roles --output-root
         --include-additional yes|no
 --sas-home e --config-root são repetíveis; --roles orienta, não limita a descoberta.
 Limites: --max-files --max-depth --max-file-bytes --max-total-bytes
-         --max-log-bytes --max-log-total --log-days --sas-timeout --command-timeout --scan-seconds
+         --sas-timeout --command-timeout --scan-seconds
+Legado: --logs procura configurações; logs operacionais ficam excluídos.
+        --max-log-bytes --max-log-total --log-days aceites, sem efeito neste âmbito.
 Metadata: ligação automática a partir de metaparms.sas no tier Metadata.
 Se indisponível, usa entrada interativa oculta. Não existe opção de password.
 EOF
@@ -759,7 +762,8 @@ scalar_fact() {
   sf_kind=file
   case $4 in /*|operator_prompt) ;; *) sf_kind=command;; esac
   S94_KEY=$2 S94_VALUE=$3 S94_SOURCE=$4 S94_SOURCE_KIND=$sf_kind S94_LOCATOR=$5 S94_STATUS=${6:-confirmed} S94_CLASS=${7:-live_system} S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
-    awk -v mode=scalar -f "$JSON_AWK" -f "$SYSTEM_AWK" </dev/null >> "$OUT/collection/$sf_domain/facts.jsonl"
+    awk -v mode=scalar -f "$JSON_AWK" -f "$SYSTEM_AWK" </dev/null > "$S94_PRIVATE/scalar.jsonl"
+  append_facts "$OUT/collection/$sf_domain/facts.jsonl" "$S94_PRIVATE/scalar.jsonl"
 }
 bytes() { wc -c < "$1" 2>/dev/null | tr -d ' '; }
 hash_file() {
@@ -795,7 +799,7 @@ export_file_content() {
   # Contents are the parsed, sanitized technical records, never raw source
   # lines (one XML/Shell line may contain both configuration and credentials).
   ef_bytes=$(bytes "$S94_PRIVATE/file-facts.jsonl")
-  if [ "$PROJECTION_COUNT" -ge 2000 ] || [ "$ef_bytes" -gt 16777216 ] || [ $((PROJECTION_BYTES+ef_bytes)) -gt "$MAX_TOTAL_BYTES" ]; then
+  if [ "$PROJECTION_COUNT" -ge 2000 ] || [ "$ef_bytes" -gt 16777216 ] || [ $((PROJECTION_BYTES+ef_bytes)) -gt "$MAX_TOTAL_BYTES" ] || [ $((PROJECTION_BYTES+ef_bytes)) -gt 67108864 ]; then
     event collected_content partial projection_count_or_byte_limit "$1"; return 1
   fi
   # A parser-status record alone is not evidence that source content was read
@@ -813,10 +817,33 @@ export_file_content() {
 }
 append_facts() {
   af_target=$1 af_input=$2
-  af_current=0; [ ! -f "$af_target" ] || af_current=$(bytes "$af_target")
   af_new=$(bytes "$af_input")
+  af_records=$(awk 'NF {n++} END {print n+0}' "$af_input")
+  if [ $((${STRUCTURED_RECORDS:-0}+af_records)) -gt 100000 ]; then event output partial structured_output_record_limit "${af_target#"$OUT/"}"; return 1; fi
+  if [ $((${STRUCTURED_BYTES:-0}+af_new)) -gt 268435456 ]; then event output partial structured_output_total_limit "${af_target#"$OUT/"}"; return 1; fi
+  # Keep every source chunk together. Large installations can need several
+  # importer-compatible streams; a full first stream must not discard later
+  # configuration sources. Cursor files preserve append order across calls.
+  af_cursor=
+  case $af_target in "$OUT"/collection/*/facts.jsonl)
+    af_dir=${af_target%/*}; af_domain=${af_dir##*/}
+    af_cursor=$S94_PRIVATE/facts-part-$af_domain
+    af_part=1; [ ! -f "$af_cursor" ] || af_part=$(cat "$af_cursor")
+    if [ "$af_part" -gt 1 ]; then af_target=$af_dir/facts-$(printf '%04d' "$af_part").jsonl; fi
+    if [ "$af_new" -gt 16777216 ]; then event output partial structured_output_file_limit "${af_target#"$OUT/"}"; return 1; fi
+  ;; esac
+  af_current=0; [ ! -f "$af_target" ] || af_current=$(bytes "$af_target")
+  if [ -n "$af_cursor" ] && [ $((af_current+af_new)) -gt 16777216 ]; then
+    af_part=$((af_part+1))
+    if [ "$af_part" -gt 16 ]; then event output partial structured_output_part_limit "${af_target#"$OUT/"}"; return 1; fi
+    af_target=$af_dir/facts-$(printf '%04d' "$af_part").jsonl
+    af_current=0
+    printf '%s\n' "$af_part" > "$af_cursor"
+  fi
   if [ $((af_current+af_new)) -gt 16777216 ]; then event output partial structured_output_file_limit "${af_target#"$OUT/"}"; return 1; fi
-  cat "$af_input" >> "$af_target"
+  if ! cat "$af_input" >> "$af_target"; then event output partial structured_output_write_failed "${af_target#"$OUT/"}"; return 1; fi
+  STRUCTURED_BYTES=$((${STRUCTURED_BYTES:-0}+af_new))
+  STRUCTURED_RECORDS=$((${STRUCTURED_RECORDS:-0}+af_records))
 }
 run_bounded() {
   rb_name=$1 rb_seconds=$2; shift 2
@@ -895,8 +922,6 @@ collect_linux() {
   S94_LINKS_FILE=$S94_PRIVATE/ip-links; export S94_LINKS_FILE
   if [ "$addr_state" = completed ]; then system_parse ip network "$S94_PRIVATE/ip-addresses" 'ip -o address show; ip -o link show for MAC/state'; else system_file interfaces network /proc/net/dev; fi
   unset S94_LINKS_FILE
-  run_bounded listeners "$COMMAND_TIMEOUT" ss -H -lntup
-  [ "$CMD_STATE" != completed ] || system_parse ss network "$CMD_OUT" 'ss -H -lntup'
   run_bounded processes "$COMMAND_TIMEOUT" ps -eo pid=,ppid=,user=,comm=
   printf '%s\n' "$OS_ACCOUNTS" | tr ',' '\n' > "$S94_PRIVATE/accounts"
   if [ "$CMD_STATE" = completed ]; then
@@ -960,10 +985,6 @@ collect_linux() {
     run_bounded service "$COMMAND_TIMEOUT" systemctl show "$cs" --no-pager --property=Id,ActiveState,SubState,UnitFileState,User,Group,FragmentPath,Requires,Wants,After,ExecStart
     [ "$CMD_STATE" != completed ] || system_parse service services "$CMD_OUT" "systemctl show $cs selected_properties"
   done < "$S94_PRIVATE/service-selection"
-  if has rpm; then run_bounded dependencies "$COMMAND_TIMEOUT" rpm -q --qf '%{NAME}\t%{VERSION}-%{RELEASE}\t%{ARCH}\n' glibc libstdc++ libaio openssl krb5-libs pam
-  elif has dpkg-query; then run_bounded dependencies "$COMMAND_TIMEOUT" dpkg-query -W '-f=${Package}\t${Version}\t${Architecture}\n' libc6 libstdc++6 libaio1 openssl libkrb5-3 libpam0g
-  else event dependencies not_available package_query_missing; : > "$CMD_OUT"; fi
-  [ ! -s "$CMD_OUT" ] || system_parse dependencies security "$CMD_OUT" 'selected rpm/dpkg-query packages'
 }
 
 file_size() {
@@ -971,36 +992,9 @@ file_size() {
   FSIZE=$(LC_ALL=C ls -ldn "$1" 2>/dev/null | awk 'NR==1 && $5~/^[0-9]+$/ {print $5}')
   case $FSIZE in ''|*[!0-9]*) return 1;; esac
 }
-public_certificates() {
-  pc_source=$1
-  if ! has openssl; then CERT_STATE=not_available; event certificates not_available openssl_missing "$pc_source"; return; fi
-  mkdir -p "$S94_PRIVATE/certificates"
-  rm -f "$S94_PRIVATE/certificates"/cert-*.pem
-  S94_CERT_DIR=$S94_PRIVATE/certificates awk '
-    /-----BEGIN CERTIFICATE-----/ {blocks++; active=blocks<=20; filename=ENVIRON["S94_CERT_DIR"] "/cert-" blocks ".pem"}
-    active {print > filename}
-    /-----END CERTIFICATE-----/ {if(active) close(filename); active=0}
-    END {print blocks+0}
-  ' "$S94_PRIVATE/input" > "$S94_PRIVATE/certificate-count"
-  pc_count=$(cat "$S94_PRIVATE/certificate-count"); CERT_STATE=completed
-  if [ "$pc_count" -gt 20 ]; then CERT_STATE=partial; event certificates partial public_chain_limit_20 "$pc_source"; fi
-  if [ "$pc_count" -eq 0 ]; then
-    run_bounded certificate "$COMMAND_TIMEOUT" openssl x509 -inform DER -in "$S94_PRIVATE/input" -noout -subject -issuer -serial -dates -fingerprint -sha256
-    if [ "$CMD_STATE" = completed ]; then system_parse certificate security "$CMD_OUT" "$pc_source"
-    else CERT_STATE=not_available; event certificates not_available no_recognized_public_certificate "$pc_source"; fi
-  else
-    for pc_file in "$S94_PRIVATE/certificates"/cert-*.pem; do
-      [ -f "$pc_file" ] || continue
-      S94_CERT_INDEX=${pc_file##*/}; export S94_CERT_INDEX
-      run_bounded certificate "$COMMAND_TIMEOUT" openssl x509 -inform PEM -in "$pc_file" -noout -subject -issuer -serial -dates -fingerprint -sha256
-      if [ "$CMD_STATE" = completed ]; then system_parse certificate security "$CMD_OUT" "$pc_source"
-      else CERT_STATE=partial; event certificates partial invalid_public_certificate_block "$pc_source"; fi
-    done
-    unset S94_CERT_INDEX
-  fi
-}
 process_file() {
   pf_path=$1 pf_mode=$2 pf_rule=$3 pf_roles=$4
+  report_file_allowed "$pf_path" "$pf_mode" || return
   absolute_safe "$pf_path" || { inventory "$pf_path" '' '' "$pf_rule" "$pf_roles" not_available unsafe_path_or_link; return; }
   grep -F -x "$pf_path" "$S94_PRIVATE/seen" >/dev/null 2>&1 && return
   printf '%s\n' "$pf_path" >> "$S94_PRIVATE/seen"
@@ -1018,18 +1012,14 @@ process_file() {
     inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" completed metadata_only_not_read_or_executed
     case $pf_path in /etc/init.d/*)
       S94_INIT_PATH=$pf_path S94_SOURCE=$pf_path S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
-        awk -f "$JSON_AWK" -f - >> "$OUT/collection/services/facts.jsonl" <<'AWK'
+        awk -f "$JSON_AWK" -f - > "$S94_PRIVATE/init-script.jsonl" <<'AWK'
 BEGIN {p=ENVIRON["S94_INIT_PATH"]; n=split(p,a,"/");emit("sas.services","{\"init_script\":" s94_string(p) ",\"name\":" s94_string(a[n]) ",\"state\":\"not_queried\"}","confirmed","live_system","filesystem entry only; script never executed",0)}
 AWK
+      append_facts "$OUT/collection/services/facts.jsonl" "$S94_PRIVATE/init-script.jsonl"
     ;; esac
     return
   fi
   pf_max=$MAX_FILE_BYTES
-  if [ "$pf_mode" = log ]; then
-    pf_max=$MAX_LOG_BYTES
-    if ! has find || [ -z "$(find "$pf_path" -mtime -"$LOG_DAYS" -print 2>/dev/null)" ]; then inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" not_available outside_log_mtime_window_or_find_unavailable; return; fi
-    if [ $((LOG_BYTES+FSIZE)) -gt "$MAX_LOG_TOTAL" ]; then inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" partial total_log_byte_limit; return; fi
-  fi
   if [ "$FSIZE" -gt "$pf_max" ] || [ $((TOTAL_BYTES+FSIZE)) -gt "$MAX_TOTAL_BYTES" ]; then inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" partial byte_limit_inventory_only; return; fi
   # dd reads at most the permitted bound + one block, even if the source grows.
   pf_blocks=$((pf_max/1024+1))
@@ -1037,15 +1027,9 @@ AWK
   pf_read=$(bytes "$S94_PRIVATE/input")
   if [ "$pf_read" -ne "$FSIZE" ] || [ "$pf_read" -gt "$pf_max" ]; then inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" partial changed_during_read_or_limit; return; fi
   TOTAL_BYTES=$((TOTAL_BYTES+pf_read))
-  [ "$pf_mode" != log ] || LOG_BYTES=$((LOG_BYTES+pf_read))
   hash_file "$S94_PRIVATE/input" || event source_hash partial hash_failed "$pf_path"
   pf_hash=$HASH
-  case $pf_mode in log) pf_domain=logs;; sid|registry_text) pf_domain=sas_installation;; certificate) pf_domain=security;; grid) pf_domain=grid;; startup|service_control) pf_domain=services;; *) pf_domain=sas_configuration;; esac
-  if [ "$pf_mode" = certificate ]; then
-    public_certificates "$pf_path"
-    inventory "$pf_path" "$FSIZE" "$pf_hash" "$pf_rule" "$pf_roles" "$CERT_STATE" public_certificate_metadata_only_no_private_material
-    return
-  fi
+  case $pf_mode in sid|registry_text) pf_domain=sas_installation;; grid) pf_domain=grid;; startup|service_control) pf_domain=services;; *) pf_domain=sas_configuration;; esac
   if (ulimit -f 16384 2>/dev/null || :; S94_SOURCE=$pf_path S94_SOURCE_SHA=$pf_hash S94_SOURCE_BYTES=$pf_read S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
     awk -v mode="$pf_mode" -f "$JSON_AWK" -f "$FILES_AWK" "$S94_PRIVATE/input") > "$S94_PRIVATE/file-facts.jsonl" 2> "$S94_PRIVATE/parse.err"; then
     pf_state=completed pf_reason=interpreted_allowlist_review_parse_status
@@ -1054,9 +1038,7 @@ AWK
     fi
     EXPORTED_CONTENT=
     if append_facts "$OUT/collection/$pf_domain/facts.jsonl" "$S94_PRIVATE/file-facts.jsonl"; then
-      case $pf_mode in log|sid) ;; *)
-        if ! export_file_content "$pf_path"; then pf_state=partial; pf_reason=collected_content_export_limit_or_failure; fi;;
-      esac
+      if ! export_file_content "$pf_path"; then pf_state=partial; pf_reason=collected_content_export_limit_or_failure; fi
     else pf_state=partial; pf_reason=structured_output_limit; fi
     inventory "$pf_path" "$FSIZE" "$pf_hash" "$pf_rule" "$pf_roles" "$pf_state" "$pf_reason" "$EXPORTED_CONTENT"
   else
@@ -1098,10 +1080,6 @@ collect_files() {
       inventory "$rroot:$rpattern" '' '' "$rid" "$rroles" not_available "not_found_within_selected_roots_and_bounds;$rrequire"
     fi
   done < "$CATALOG"
-  while IFS= read -r ref_certificate; do
-    [ -n "$ref_certificate" ] || continue
-    process_file "$ref_certificate" certificate referenced_public_certificate all
-  done < "$S94_CERT_REFERENCES"
   if [ -n "$DEPOT" ]; then
     # -h is optional on POSIX du. Keep the exact KiB probe below as the
     # portable fallback and as the existing numeric observation. Neither
@@ -1272,6 +1250,9 @@ Identity: collection.json (client, environment, observed host, collection ID/tim
 Index: evidence/files.jsonl (original absolute path, host, source SHA-256 when
 available, read/parse status, rule, omissions and collected_content.path).
 Contents: evidence/configuration/NNNNNN-basename.jsonl (sanitized records).
+Readable tree: ficheiros/<original absolute path without leading slash>.
+Partial content adds .extrato.txt; complete copies require verified source bytes.
+Tree index: evidence/source-tree.jsonl. Facts may span facts-0002.jsonl, etc.
 Values retain source.file, source.line/locator, source.sha256 and collection time.
 The numeric prefix prevents same-basename collisions; it is NOT a stable ID.
 Identify a source by collection ID + host + original absolute path + source hash.
@@ -1322,15 +1303,19 @@ EOF
       print "{\"status\":\"" (bad?"partial":"completed") "\",\"status_markers\":{\"completed\":" (counts["completed"]+0) ",\"partial\":" (counts["partial"]+0) ",\"failed\":" (counts["failed"]+0) ",\"not_available\":" (counts["not_available"]+0) ",\"not_applicable\":" (counts["not_applicable"]+0) "},\"scope\":\"Status markers include file, event and fact limitations; review individual records. No operational acceptance was performed.\"}" }
   ' "$OUT/validation/events.jsonl" "$OUT/evidence/files.jsonl" "$OUT"/collection/*/*.jsonl > "$OUT/validation/report.json"
   set -- "$OUT/collection.json" "$OUT/validation/report.json" "$OUT/validation/events.jsonl" "$OUT/evidence/files.jsonl" "$OUT"/collection/*/facts.jsonl
+  for human_shard in "$OUT"/collection/*/facts-[0-9]*.jsonl; do
+    [ ! -f "$human_shard" ] || set -- "$@" "$human_shard"
+  done
   for human_projection in "$OUT"/evidence/configuration/*.jsonl; do
     [ ! -f "$human_projection" ] || set -- "$@" "$human_projection"
   done
-  if ! S94_REPORT_DIR="$OUT/reports" awk -f "$HUMAN_AWK" "$@" > "$OUT/reports/RELATORIO_RECOLHA.txt"; then
+  mkdir -p -m 700 "$OUT/ficheiros" || fail 'Não foi possível criar a pasta dos ficheiros recolhidos.'
+  if ! S94_REPORT_DIR="$OUT/reports" S94_COLLECTION_DIR="$OUT" awk -f "$HUMAN_AWK" "$@" > "$OUT/reports/RELATORIO_RECOLHA.txt"; then
     fail 'Não foi possível criar o relatório legível; resultados conservados na pasta.'
   fi
-  printf '%s\n' 'Abra RELATORIO_RECOLHA.txt nesta pasta. Inclui o resultado, as falhas e o índice dos extratos CONFIG_*.txt.' > "$OUT/reports/collection-report.txt"
-  # All names under OUT are fixed collector-owned paths, never input filenames.
-  (cd "$OUT" && { printf 'collection.json\n'; find collection evidence validation reports -type f -print; }) | sort > "$S94_PRIVATE/payloads"
+  printf '%s\n' 'Abra RELATORIO_RECOLHA.txt nesta pasta. Inclui o resultado, as falhas e o índice da pasta ficheiros/.' > "$OUT/reports/collection-report.txt"
+  # Source-shaped paths are validated by the renderer before creation.
+  (cd "$OUT" && { printf 'collection.json\n'; find collection evidence validation reports ficheiros -type f -print; }) | sort > "$S94_PRIVATE/payloads"
   : > "$OUT/manifest/files.jsonl"
   : > "$S94_PRIVATE/checksums"
   while IFS= read -r fn; do
@@ -1352,7 +1337,7 @@ AWK
 }
 
 . "$DISCOVERY_LIB" || fail 'Biblioteca de descoberta inválida; recolha não iniciada.'
-for operation in discovery_add_root discovery_path_in_roots discovery_signal discovery_unlocated discovery_runtime discovery_lookup_file discovery_lifecycle discovery_scan_directory discovery_scan_roots discovery_classify discover_components selected_role_applies confirm_discovered_components collect_discovered_files export_discovered_components; do
+for operation in report_file_allowed discovery_add_root discovery_path_in_roots discovery_signal discovery_unlocated discovery_runtime discovery_lookup_file discovery_lifecycle discovery_scan_directory discovery_scan_roots discovery_classify discover_components selected_role_applies confirm_discovered_components collect_discovered_files export_discovered_components; do
   command -v "$operation" >/dev/null 2>&1 || fail 'Biblioteca de descoberta incompleta; recolha não iniciada.'
 done
 SELECTED_ROLES=$ROLES

@@ -36,7 +36,7 @@ discovery_unlocated() {
   # Keep observable SAS-related processes/units even when no trustworthy local
   # configuration path is available. No synthetic filesystem path is invented.
   S94_DISC_KIND=$1 S94_DISC_NAME=$2 S94_DISC_ID=$3 S94_DISC_STATE=$4 S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
-    awk -f "$JSON_AWK" -f - >> "$OUT/collection/services/components.jsonl" <<'AWK'
+    awk -f "$JSON_AWK" -f - > "$S94_PRIVATE/discovery-unlocated.jsonl" <<'AWK'
 BEGIN {
   kind=ENVIRON["S94_DISC_KIND"]; name=ENVIRON["S94_DISC_NAME"]; ident=ENVIRON["S94_DISC_ID"]
   source=kind=="process" ? "ps -eo pid,ppid,user,comm" : "systemctl show selected_properties"
@@ -46,6 +46,7 @@ BEGIN {
   emit("sas.components",value,"inferred","component_discovery","SAS-related runtime observation without configuration path",0)
 }
 AWK
+  append_facts "$OUT/collection/services/components.jsonl" "$S94_PRIVATE/discovery-unlocated.jsonl"
 }
 
 discovery_runtime() {
@@ -164,6 +165,43 @@ discovery_lookup_file() {
   done < "$CATALOG"
 }
 
+report_file_allowed() {
+  # Shared by discovery and process_file: operational log contents, dependency
+  # payloads and credential stores do not supply report configuration. Trusted
+  # SAS query outputs have their own reader and do not pass through this guard.
+  case ${2:-} in log|certificate) return 1;; esac
+  rf_lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  rf_base=${rf_lower##*/}
+  case $rf_base in
+    *.log|*.log.*|*.out|*.out.*|*_log|*_log.*|*.jar|*.class|*.so|*.so.*|*.dll|*.a|*.o|\
+    *.crt|*.cer|*.pem|*.der|*.key|*.jks|*.p12|*.pfx|*.kdb|*.stash|\
+    credentials*.properties|gfsecurity.properties|tomcat-users.xml|metaparms.sas|\
+    adminusers.txt|trustedusers.txt) return 1;;
+  esac
+  case $rf_lower in
+    */activemq/conf/users.properties|*/activemq/conf/groups.properties) return 1;;
+  esac
+  return 0
+}
+
+discovery_report_candidate() {
+  # Test names before scanning the catalog or charging the file-entry budget.
+  # Keep configuration under lib directories: only dependency files are excluded.
+  report_file_allowed "$1" || return 1
+  case $rf_base in
+    *.cfg|*.conf|*.xml|*.properties|*.response|*.responsefile|*.sid|sas94_*.txt|\
+    deploymentregistry.txt|sas.servers|sas.servers.pre|sas.servers.mid|\
+    *autoexec*.sas|*.sh|sasenv|sasenv_local|sasenv_usermods|\
+    lsf.shared|lsf.cluster.*|lsb.queues|lsb.hosts|lsb.params|metadatajournal.dat) return 0;;
+  esac
+  # Retain application/archive boundaries, not their binary contents.
+  case $rf_lower in
+    */sasfoundation/9.4/sas|*/sas_webapps/*.war|*/webserver/conf/sas/*.txt|\
+    */web/common/webserver/*.txt|*/activemq/bin/activemq|*/webserver/bin/httpdctl) return 0;;
+  esac
+  return 1
+}
+
 discovery_lifecycle() {
   # Recognized distribution assets are not proof of configured services. This
   # policy never sources a path and never treats a Word/example as installation data.
@@ -215,8 +253,9 @@ discovery_scan_directory() {
         return
       fi
       dscan_chunk=$((dscan_chunk+1))
-      SCAN_ENTRIES=$((SCAN_ENTRIES+1))
-      if [ "$SCAN_ENTRIES" -gt "$MAX_FILES" ]; then SCAN_EXHAUSTED=yes; event component_discovery partial entry_limit "$dscan_root"; return; fi
+      # Every enumerated entry still contributes to the time limit and fair
+      # directory cursor. Only report candidates consume the file-entry budget.
+      # Otherwise thousands of JARs can prevent sasenv/usermods from being read.
       dscan_now=$(date +%s 2>/dev/null)
       case $dscan_start:$dscan_now in *[!0-9:]*|:) ;; *)
         if [ $((dscan_spent+dscan_now-dscan_start)) -ge "$SCAN_SECONDS" ]; then
@@ -224,6 +263,7 @@ discovery_scan_directory() {
           event component_discovery partial active_scan_time_limit "$dscan_root"; return
         fi;;
       esac
+      if [ ! -d "$dscan_path" ] && ! discovery_report_candidate "$dscan_path"; then continue; fi
       if ! absolute_safe "$dscan_path"; then
         event component_discovery not_available unsafe_path_or_symlink "$dscan_path"
         if [ -L "$dscan_path" ] && clean_text "$dscan_path"; then
@@ -231,6 +271,30 @@ discovery_scan_directory() {
         fi
         continue
       fi
+      if [ -f "$dscan_path" ]; then
+        discovery_lookup_file "$dscan_kind" "${dscan_path#"$dscan_root/"}"
+        report_file_allowed "$dscan_path" "$DL_MODE" || continue
+        # Generic technical configuration belongs to configured/custom roots;
+        # SASHome/depot payload XML needs a catalog rule or distinctive name.
+        if [ -z "$DL_MODE" ]; then
+          case $dscan_kind:$rf_base in
+            config:*.cfg|config:*.conf|config:*.xml|config:*.properties|\
+            additional:*.cfg|additional:*.conf|additional:*.xml|additional:*.properties|\
+            grid:*.cfg|grid:*.conf|grid:*.xml|grid:*.properties) ;;
+            *:sasv9*.cfg|*:sasenv*|*:logconfig*.xml|*:log4j*.xml|*:install.properties|\
+            *:deploymentregistry.txt|*:registry.xml|*:plan.xml|*:*.response|*:*.responsefile|*:sas94_*.txt|\
+            *:sas.servers|*:sas.servers.pre|*:sas.servers.mid|*:level_env*.sh|*:setenv.sh|*:catalina.sh|\
+            *:metadataserver*.sh|*:workspaceserver*.sh|*:pooledworkspaceserver*.sh|*:storedprocessserver*.sh|\
+            *:batchserver*.sh|*:sasbatch*.sh|*:objectspawner*.sh|*:connectspawner*.sh|*:connectserver*.sh|\
+            *:olapserver*.sh|*:gridserver*.sh|*:schedulingserver*.sh|*:deploymenttesterserver.sh|\
+            *:remoteservices.sh|*:irstudio.sh|*:webinfdsvrc.sh|*:tcruntime-ctl.sh|*:hq-agent.sh|*:hq-server.sh|\
+            *:geode-locator.sh|*:*autoexec*.sas|*:lsf.shared|*:lsf.cluster.*|*:lsb.queues|*:lsb.hosts|*:lsb.params) ;;
+            *) continue;;
+          esac
+        fi
+      fi
+      SCAN_ENTRIES=$((SCAN_ENTRIES+1))
+      if [ "$SCAN_ENTRIES" -gt "$MAX_FILES" ]; then SCAN_EXHAUSTED=yes; event component_discovery partial entry_limit "$dscan_root"; return; fi
       discovery_lifecycle "$dscan_path"
       if [ -d "$dscan_path" ]; then
         dscan_state=completed
@@ -242,7 +306,6 @@ discovery_scan_directory() {
         else dscan_state=partial; event component_discovery partial depth_limit "$dscan_path"; fi
         printf 'entry\t%s\t%s\tdirectory\t%s\t%s\t\t\t\t\t\t%s\n' "$dscan_kind" "$dscan_root" "$dscan_path" "$dscan_state" "$DISCOVERY_LIFECYCLE" >> "$S94_PRIVATE/discovery-observations"
       elif [ -f "$dscan_path" ]; then
-        discovery_lookup_file "$dscan_kind" "${dscan_path#"$dscan_root/"}"
         dscan_state=completed; dscan_bytes=
         [ -r "$dscan_path" ] || dscan_state=not_available
         if file_size "$dscan_path"; then dscan_bytes=$FSIZE; else dscan_state=not_available; fi

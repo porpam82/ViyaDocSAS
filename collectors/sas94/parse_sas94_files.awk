@@ -389,6 +389,10 @@ function f_object_parameters(v,    a,n,i,p,k,t) {
 }
 
 function f_shell_kind(k) {
+    if (tolower(source) ~ /\/objectspawner_usermods[.]sh$/) {
+        if (k == "USERMODS") return "spawner_options"
+        if (k ~ /^(CERT_HOME|CERT_LOC|CERT_KEY|CALIST_LOC)$/) return "path"
+    }
     if (k ~ /^(JAVA_OPTS|JAVA_OPTIONS|JVM_OPTS|JVM_OPTIONS|CATALINA_OPTS|SAS_JAVA_OPTIONS|JAVA_TOOL_OPTIONS|_JAVA_OPTIONS)$/) return "jvm"
     if (k ~ /^(SASROOT|SASHOME|SAS_HOME|SASCONFIG|SAS_CONFIG|SAS_CONFIG_ROOT|SASV9_CONFIG|SASUSER|SAS_WORK|WORK|UTILLOC|SAS_UTIL|SAS_LOG_CONFIG|JAVA_HOME|JRE_HOME|CATALINA_HOME|CATALINA_BASE|CATALINA_TMPDIR|TMPDIR|TKPATH|PATH|LD_LIBRARY_PATH|LIBPATH|SHLIB_PATH|OPENSSL_PATH|TKESSL_OPENSSL_LIB|TKERSA2_OPENSSL_LIB|TKECERT_CRYPTO_LIB|ODBCHOME|ODBCINI|ORACLE_HOME)$/) return "path"
     if (k ~ /^(LANG|LC_ALL|SAS_ENCODING|SAS_LOCALE)$/) return "name"
@@ -444,22 +448,48 @@ function f_shell_rhs(s,    i,c,q,nextc,done,started) {
     return q == ""
 }
 
-function f_shell_jvm(k, value, line,    n,i,t,opt,v,p,ok,obj) {
-    # A self-reference in the usual append form is not expanded. Only the
-    # independent literal flags are exported, with the unresolved part explicit.
-    if (f_shell_dynamic) {
-        gsub("\\$\\{" k "\\}", " ", value)
-        n = split(value, f_shell_tokens, /[[:space:]]+/); value = ""
-        for (i = 1; i <= n; i++) {
-            if (f_shell_tokens[i] == "$" k) continue
-            value = value " " f_shell_tokens[i]
+# Split static option text without expanding Shell syntax. Parameter expansions
+# and embedded quotes remain opaque tokens, so a fallback such as ${X:- -Xmx9g}
+# or a quoted unknown property cannot manufacture independent literal flags.
+function f_shell_option_tokens(value, tokens,    i,c,nextc,q,depth,esc,t,n) {
+    f_clear(tokens); q = ""; depth = esc = n = 0; t = ""
+    if (value ~ /`|\$\(/) return -1
+    for (i = 1; i <= length(value); i++) {
+        c = substr(value, i, 1); nextc = substr(value, i + 1, 1)
+        if (esc) { t = t c; esc = 0; continue }
+        if (c == "\\") { t = t c; esc = 1; continue }
+        if (c == "$" && nextc == "{") { t = t "${"; depth++; i++; continue }
+        if (depth) {
+            # Quoting inside a parameter expansion needs full Shell grammar.
+            # Leave the assignment unresolved rather than misread a quoted }.
+            if (c == "'" || c == "\"") return -1
+            t = t c
+            if (c == "{") depth++
+            else if (c == "}") depth--
+            continue
         }
-        f_shell_omit(k, "variable_reference_not_expanded", line)
-        if (value ~ /[$`]/) return
+        if (q != "") { t = t c; if (c == q) q = ""; continue }
+        if (c == "'" || c == "\"") { t = t c; q = c; continue }
+        if (c ~ /[[:space:]]/) {
+            if (t != "") tokens[++n] = t
+            t = ""; continue
+        }
+        t = t c
     }
-    n = split(f_trim(value), f_shell_tokens, /[[:space:]]+/)
+    if (q != "" || depth || esc) return -1
+    if (t != "") tokens[++n] = t
+    return n
+}
+
+function f_shell_jvm(k, value, line,    n,i,t,opt,v,p,ok,obj) {
+    # Never resolve variables. An unrelated variable must not hide independent
+    # heap/log flags, while variable-bearing tokens cannot become literal facts.
+    n = f_shell_option_tokens(value, f_shell_tokens)
+    if (n < 0) { f_shell_omit(k, "unsupported_option_expression_not_interpreted", line); return }
+    if (value ~ /\$/) f_shell_omit(k, "variable_reference_not_expanded", line)
     for (i = 1; i <= n; i++) {
         t = f_shell_tokens[i]; if (t == "") continue
+        if (t ~ /\$/) continue
         opt = v = ""; ok = 0
         if (t ~ /^-X(ms|mx|ss)[0-9]+[kKmMgGtT]?$/) { opt = substr(t, 1, 4); v = substr(t, 5); ok = 1 }
         else if (t ~ /^-XX:(PermSize|MaxPermSize|MetaspaceSize|MaxMetaspaceSize|ReservedCodeCacheSize|MaxDirectMemorySize)=[0-9]+[kKmMgGtT]?$/ ||
@@ -484,6 +514,29 @@ function f_shell_jvm(k, value, line,    n,i,t,opt,v,p,ok,obj) {
         f_emit("sas.jvm.options", obj, "literal_source_not_executed", "Shell assignment:" k ";selected JVM option:" opt, line)
         if (opt == "-Dconfig.lev.web.appserver.logs.dir" || opt == "-Dcom.sas.log.config.url")
             f_emit("sas.configuration", "{" f_pair("key", substr(opt, 3)) "," f_pair("value", v) "}", "literal_source_not_executed", "Shell assignment:" k ";selected JVM option:" opt, line)
+    }
+}
+
+function f_shell_spawner(k, value, line,    n,i,t,opt,v,ok,obj,expression) {
+    n = f_shell_option_tokens(value, f_shell_tokens)
+    if (n < 0) { f_shell_omit(k, "unsupported_option_expression_not_interpreted", line); return }
+    if (value ~ /\$/) f_shell_omit(k, "variable_reference_not_expanded", line)
+    for (i = 1; i <= n; i++) {
+        t = f_shell_tokens[i]
+        if (t ~ /^\$/) continue
+        opt = tolower(t)
+        if (opt !~ /^-(sslcertloc|sslcalistloc|sslpvtkeyloc|netencryptalgorithm)$/ || i == n) {
+            f_shell_omit(k, "unsupported_or_sensitive_spawner_option_omitted", line); continue
+        }
+        v = f_unquote(f_shell_tokens[++i]); expression = v ~ /\$/; ok = 0
+        if (opt == "-netencryptalgorithm") ok = v ~ /^(SSL|TLS|AES|AES256|SAS|RC2|RC4|DES|TRIPLEDES)$/
+        else if (expression) ok = v ~ /^\$/ && f_path_expression(v)
+        else ok = v ~ /^\// && v !~ /[;"'&|<>`$@]/ && v !~ /(^|\/)\.\.(\/|$)/
+        if (!ok || !safe(v)) { f_shell_omit(k, "unsupported_or_sensitive_spawner_option_omitted", line); continue }
+        obj = "{\"key\":" jquote(substr(opt, 2)) ",\"value\":" jquote(v) ",\"scope\":\"literal_source_not_executed\",\"effective_state_verified\":false"
+        if (expression) obj = obj ",\"expression\":true"
+        f_emit(expression ? "sas.configuration.expressions" : "sas.configuration", obj "}",
+               "literal_source_not_executed", "Shell assignment:" k ";selected spawner option:" opt, line)
     }
 }
 
@@ -516,6 +569,7 @@ function f_shell_environment(    n,i,s,k,rhs,kind,start,continued,suffix,value,o
         if (!f_shell_rhs(rhs)) { f_shell_omit(k, "unsupported_expression_or_statement_not_executed", start); continue }
         value = f_shell_value
         if (kind == "jvm") { f_shell_jvm(k, value, start); continue }
+        if (kind == "spawner_options") { f_shell_spawner(k, value, start); continue }
         if (kind == "path" && f_shell_dynamic && f_path_expression(value)) {
             # Preserve an allowlisted expression literally; never expand it or
             # publish it as a resolved path. Repeated assignments keep line order.
@@ -815,7 +869,8 @@ function f_path_expression(v,    rest,name) {
     while (match(rest,/\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)) {
         if (substr(rest,RSTART,2)=="${" && substr(rest,RSTART+RLENGTH-1,1)!="}") return 0
         name=substr(rest,RSTART,RLENGTH); sub(/^\$\{?/,"",name); sub(/\}$/, "",name)
-        if (name !~ /^(OPENSSL_PATH|ODBCHOME|ORACLE_HOME|PATH|LD_LIBRARY_PATH)$/) return 0
+        if (name !~ /^(OPENSSL_PATH|ODBCHOME|ORACLE_HOME|PATH|LD_LIBRARY_PATH)$/ &&
+            !(tolower(source) ~ /\/objectspawner_usermods[.]sh$/ && name ~ /^(CERT_HOME|CERT_LOC|CERT_KEY|CALIST_LOC)$/)) return 0
         rest=substr(rest,1,RSTART-1) "REF" substr(rest,RSTART+RLENGTH)
     }
     return rest ~ /^[A-Za-z0-9_.\/:+-]+$/

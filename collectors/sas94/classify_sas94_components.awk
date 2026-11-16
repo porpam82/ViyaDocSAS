@@ -278,6 +278,9 @@ function c_sensitive_inventory(path,    b) {
 function c_fallback(i, id,    b,typ) {
     if (c_lifecycle[i] != "runtime") return "inventory"
     b = tolower(c_base(c_epath[i]))
+    # Legacy observations must not re-enable operational-log parsing. These
+    # paths are excluded by current discovery and the main collection guard.
+    if (b ~ /[.](log|out)($|[.])/ || b ~ /_log($|[.])/ || c_parser[i] == "log" || c_parser[i] == "certificate") return "inventory"
     # A generic additional/properties root cannot override the broker credential
     # store policy. These files are inventoried without opening their contents.
     if (c_sensitive_inventory(c_epath[i])) return "inventory"
@@ -302,12 +305,13 @@ function c_fallback(i, id,    b,typ) {
     if (typ == "metadata_server" && b == "lbconfignocluster.xml") return "xml"
     if (typ == "deployment_tester" && tolower(c_epath[i]) ~ /\/config\/default[^\/]*[.]xml$/) return "xml"
     if (b == "deploymentregistry.txt") return "registry_text"
+    if (b ~ /[.]response(file)?$/) return "response"
+    if (b ~ /^sas94_.*[.]txt$/ || b ~ /[.]sid$/) return "sid"
     if (b ~ /^lsf\.(conf|shared|cluster\..+)$/ || b ~ /^lsb\.(queues|hosts|params)$/) return "grid"
     if (b ~ /^(autoexec[^\/]*|appserver_autoexec(_usermods)?)\.sas$/) return "sas"
     if (b ~ /^postgresql([.]auto|[.]usermods)?[.]conf$/) return "postgresql"
     if (b == "pg_hba.conf") return "pg_hba"
     if (b == "pg_ident.conf") return "pg_ident"
-    if (typ != "unknown" && b ~ /\.log$/) return "log"
     if (typ == "web_app_server" && b == "catalina.properties") return "properties"
     # Custom components retain bounded, allowlisted configuration extraction.
     # Unknown syntax is reported by the parser; files are never executed/copied raw.

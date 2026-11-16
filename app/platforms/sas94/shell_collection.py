@@ -114,11 +114,14 @@ def _projection_name(name):
 def _payload_name(name):
     _relative_name(name)
     if name in {'collection.json', MANIFEST, CHECKSUMS, 'evidence/files.jsonl',
-                'validation/events.jsonl', 'validation/report.json', 'README.txt'}:
+                'validation/events.jsonl', 'validation/report.json', 'README.txt',
+                'evidence/source-tree.jsonl'}:
         return True
     if _projection_name(name):
         return True
     parts = PurePosixPath(name).parts
+    if len(parts) >= 2 and parts[0] == 'ficheiros':
+        return len(name) <= 3100 and all(len(part.encode('utf-8')) <= 255 for part in parts)
     if len(parts) == 3 and parts[0] == 'collection' and parts[1] in DOMAINS:
         return bool(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*\.jsonl', parts[2]))
     if len(parts) == 2 and parts[0] == 'reports':
@@ -453,6 +456,87 @@ def _verify_projections(payloads, inventory, envelope, source_hashes, known_fact
         raise ValueError('Unreferenced shell collected projection')
 
 
+
+def _useful_projection_row(row):
+    key, value = row.get('key', ''), row.get('value')
+    return (not key.startswith('collection.') and key != 'sas.configuration.unresolved'
+            and not key.endswith(('.assessment', '.parse_status'))
+            and value is not None and value != '' and value != {} and value != [])
+
+
+def _verify_source_tree(payloads, inventory):
+    """Bind readable paths to projections; complete copies must equal source bytes.
+
+    Older packages have no tree. New partial extracts are deliberately named as
+    text views, never as original SAS/XML/shell configuration files.
+    """
+    tree_files = {name for name in payloads if name.startswith('ficheiros/')}
+    index = payloads.get('evidence/source-tree.jsonl')
+    if index is None:
+        if tree_files:
+            raise ValueError('Shell source tree is missing its index')
+        return
+    references = {entry['collected_content']['path']: entry for _, entry in inventory
+                  if entry.get('collected_content')}
+    linked, projected = set(), set()
+    for _, row in _records(index):
+        source, projection = row.get('source'), row.get('projection')
+        if projection not in references or projection in projected:
+            raise ValueError('Unknown or duplicate source-tree projection')
+        projected.add(projection)
+        entry = references[projection]
+        if source != entry['path']:
+            raise ValueError('Source-tree path differs from projection source')
+        records = [record for _, record in _records(payloads[projection])]
+        useful_count = sum(_useful_projection_row(record) for record in records)
+        if type(row.get('useful_records')) is not int or row['useful_records'] != useful_count:
+            raise ValueError('Source-tree useful content count differs from projection')
+        name, kind = row.get('path'), row.get('kind')
+        if kind == 'not_exported':
+            if name is not None:
+                raise ValueError('Unexported source-tree view has a payload')
+            continue
+        if kind not in {'complete_copy', 'partial_extract', 'no_useful_content'}:
+            raise ValueError('Invalid source-tree content kind')
+        if (not isinstance(source, str) or not source.startswith('/')
+                or source.startswith('//') or len(source.encode('utf-8')) > 3072):
+            raise ValueError('Unsafe source-tree original path')
+        _relative_name(source[1:])
+        expected = 'ficheiros' + source + ('' if kind == 'complete_copy' else '.extrato.txt')
+        if (name != expected or not _payload_name(name) or name not in tree_files
+                or name in linked):
+            raise ValueError('Missing, duplicated or misnamed source-tree payload')
+        linked.add(name)
+        if kind == 'complete_copy':
+            snapshots = [record for record in records if record['key'] == 'sas.configuration.source_text']
+            if len(snapshots) != 1:
+                raise ValueError('Complete copy requires one source snapshot')
+            snapshot = snapshots[0]
+            value = snapshot.get('value')
+            if (not isinstance(value, dict) or value.get('complete') is not True
+                    or value.get('encoding') != 'utf-8' or not isinstance(value.get('value'), str)
+                    or type(value.get('bytes')) is not int):
+                raise ValueError('Complete copy requires a complete UTF-8 source snapshot')
+            raw = value['value'].encode('utf-8')
+            digest = _digest_value(entry.get('sha256'))
+            if (not digest or _digest_value(snapshot['source'].get('sha256')) != digest
+                    or raw != payloads[name] or len(raw) != value['bytes']
+                    or len(raw) != entry.get('bytes') or _hash(raw) != digest):
+                raise ValueError('Complete copy differs from verified source snapshot')
+            if (PurePosixPath(source).name.lower() == 'metaparms.sas'
+                    or re.search(r'password|passwd|metapass|secret|token|credential|private.?key|'
+                                 r'authorization.?code|installation.?key|access.?key', value['value'], re.I)):
+                raise ValueError('Sensitive source snapshot cannot become an original copy')
+        else:
+            if (kind == 'no_useful_content') != (useful_count == 0):
+                raise ValueError('Source-tree content kind contradicts useful settings')
+            header = ('EXTRATO TÉCNICO LEGÍVEL\nFicheiro de origem: ' + source + '\n').encode('utf-8')
+            if not payloads[name].startswith(header):
+                raise ValueError('Partial source-tree view lacks its explicit extract header')
+    if projected != references.keys() or linked != tree_files:
+        raise ValueError('Source-tree index does not cover exactly its projections and payloads')
+
+
 def read_shell_collection(path):
     """Return old collector-shaped facts plus honest shell package provenance."""
     path = Path(path).absolute()
@@ -496,6 +580,7 @@ def read_shell_collection(path):
                 if len(facts) > MAX_RECORDS:
                     raise ValueError('Shell fact count limit')
     _verify_projections(payloads, inventory, envelope, source_hashes, seen_facts)
+    _verify_source_tree(payloads, inventory)
     for line, row in inventory:
         reported_state = row.get('status')
         if not isinstance(reported_state, str):

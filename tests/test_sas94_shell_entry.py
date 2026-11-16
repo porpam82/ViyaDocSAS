@@ -186,9 +186,8 @@ def test_unreadable_large_old_and_linked_sources_are_recorded_without_raw_conten
     rows = [json.loads(line) for line in (directory / 'evidence/files.jsonl').read_text().splitlines()]
     indexed = {row['path']: row for row in rows}
     assert indexed[str(unreadable)]['status'] == 'not_available'
-    assert indexed[str(large)]['status'] == 'partial'
-    assert indexed[str(old)]['status'] == 'not_available'
-    assert any(e.get('detail') == 'unsafe_path_or_symlink' for e in events(directory))
+    assert str(large) not in indexed and str(old) not in indexed
+    assert str(workspace / 'Logs/linked.log') not in indexed
     assert_no_secret(directory)
 
 
@@ -671,7 +670,7 @@ def test_enter_without_metadata_suggestion_skips_query_and_keeps_local_evidence(
     assert any(f['key'] == 'system.hostname' for f in bundle['facts'])
 
 
-def test_referenced_public_pem_chain_and_der_outside_config_omit_private_material(tmp_path):
+def test_referenced_certificates_keep_configuration_paths_without_reading_material(tmp_path):
     openssl = shutil.which('openssl')
     if not openssl:
         pytest.skip('OpenSSL is optional, required for this certificate integration test')
@@ -701,19 +700,12 @@ def test_referenced_public_pem_chain_and_der_outside_config_omit_private_materia
     directory, _, bundle = package(destination)
     rows = [json.loads(line) for line in (directory / 'collection/security/facts.jsonl').read_text().splitlines()]
     observed = [row for row in rows if row['key'] == 'security.certificates']
-    pem_rows = [row for row in observed if row['source']['file'] == str(chain)]
-    der_rows = [row for row in observed if row['source']['file'] == str(der)]
-    assert len(pem_rows) == 2 and len(der_rows) == 1
-    assert len({row['source']['locator'] for row in pem_rows}) == 2
-    assert {row['value']['subject'] for row in pem_rows} == {
-        'CN = collector-fixture-1.example', 'CN = collector-fixture-2.example'}
-    assert der_rows[0]['value']['subject'] == 'CN = collector-fixture-2.example'
-    fingerprints = [value for row in pem_rows for key, value in row['value'].items()
-                    if key.lower() == 'sha256 fingerprint']
-    assert len(set(fingerprints)) == 2
-    assert all(row['status'] == 'confirmed' for row in observed)
+    assert observed == []
     source_paths = {source['path'] for source in bundle['sources']}
-    assert str(chain) in source_paths and str(der) in source_paths
+    assert str(chain) not in source_paths and str(der) not in source_paths
+    cfg = [json.loads(line) for line in (directory / 'collection/sas_configuration/facts.jsonl').read_text().splitlines()]
+    evidence = json.dumps(cfg)
+    assert str(chain) in evidence and str(der) in evidence
     exported = '\n'.join(path.read_text() for path in directory.rglob('*') if path.is_file())
     for private_key in keys:
         assert 'PRIVATE KEY-----' not in exported
