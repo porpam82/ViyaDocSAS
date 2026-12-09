@@ -26,18 +26,20 @@ RESULT_NAMES = {
 }
 PARSER_MODES = frozenset('sas:' + phase for phase in RESULT_NAMES)
 PARSER_ROOT = Path(__file__).resolve().parents[3] / 'collectors' / 'sas94'
-PARSER_TIMEOUT = 30
-PACKAGE_PARSE_TIMEOUT = 120
+PARSER_TIMEOUT = 120
+PACKAGE_PARSE_TIMEOUT = 600
 MAX_GROUPS = 128
 MAX_FILE_BYTES = 16 * 1024 * 1024
-MAX_OUTPUT_BYTES = 16 * 1024 * 1024
-MAX_TOTAL_OUTPUT_BYTES = 64 * 1024 * 1024
-MAX_RECORD_BYTES = 65536
-MAX_FACTS = 100000
+MAX_OUTPUT_BYTES = 128 * 1024 * 1024
+MAX_TOTAL_OUTPUT_BYTES = 256 * 1024 * 1024
+# A component carries its relationships and their source coordinates. Match
+# the collection reader's record capacity after provenance has been expanded.
+MAX_RECORD_BYTES = 1024 * 1024
+MAX_FACTS = 500000
 GROUP_NAME = re.compile(r'gerados/sas-(runtime|metadata)/resultado-[0-9]{4}/([^/]+)\Z')
 # Shift only fixed wrapper arguments. Discovered bytes and paths are never
 # interpolated into shell code; exec ensures timeout kills the parser process.
-PARSER_COMMAND = ('ulimit -c 0 && ulimit -f 32768 && '
+PARSER_COMMAND = ('ulimit -c 0 && ulimit -f "$1" && shift && '
                   'parser=$1; mode=$2; primitives=$3; grammar=$4; shift 4; '
                   'exec "$parser" -v "mode=$mode" -v salvage=1 '
                   '-f "$primitives" -f "$grammar" "$@"')
@@ -62,7 +64,8 @@ def _run(awk, mode, files, environment, private, remaining):
     try:
         with tempfile.TemporaryFile(dir=private) as output:
             result = subprocess.run(
-                ['/bin/sh', '-c', PARSER_COMMAND, 'sas94-query-parser', awk, mode,
+                ['/bin/sh', '-c', PARSER_COMMAND, 'sas94-query-parser',
+                 str(MAX_OUTPUT_BYTES // 512 + 1), awk, mode,
                  str(PARSER_ROOT / 'sas94_json.awk'),
                  str(PARSER_ROOT / 'parse_sas94_results.awk'), *files],
                 stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL,
@@ -71,7 +74,7 @@ def _run(awk, mode, files, environment, private, remaining):
             )
             output.seek(0)
             raw = output.read(MAX_OUTPUT_BYTES + 1)
-            if len(raw) > MAX_OUTPUT_BYTES:
+            if len(raw) > MAX_OUTPUT_BYTES or result.returncode == -25:
                 return result.returncode, b'', 'parser_output_byte_limit'
             return result.returncode, raw, None
     except subprocess.TimeoutExpired:
@@ -151,7 +154,27 @@ def _local_fqdn(payloads, entries, host):
     return '', []
 
 
-def parse_sas_results(payloads, entries, *, timeout=PACKAGE_PARSE_TIMEOUT, identity_entries=None):
+def _batch_has_errors(payloads, entries, phase, query_entry):
+    """Use only the verified log belonging to the same invocation as this query."""
+    name = 'gerados/sas-' + phase + '/batch.log'
+    log = entries.get(name, {})
+    source = log.get('source', {})
+    query_source = query_entry['source']
+    raw = payloads.get(name, b'')
+    if (not isinstance(raw, bytes) or len(raw) > MAX_FILE_BYTES
+            or log.get('host') != query_entry.get('host')
+            or any(source.get(key) != query_source.get(key)
+                   for key in ('command', 'cwd', 'collected_utc'))
+            or not source.get('cwd')
+            or source.get('output_file') != source['cwd'].rstrip('/') + '/batch.log'
+            or (log.get('sha256') is not None
+                and log['sha256'] != hashlib.sha256(raw).hexdigest())):
+        return False
+    return bool(re.search(rb'(?m)^[ \t]*ERROR(?:[ \t]+\d+-\d+)?:', raw))
+
+
+def parse_sas_results(payloads, entries, *, timeout=PACKAGE_PARSE_TIMEOUT,
+                      identity_entries=None, diagnostic_entries=None):
     """Return ``(facts, events)`` for verified index entries keyed by member path.
 
     Missing, malformed or failed query results remain partial. Recoverable
@@ -203,14 +226,18 @@ def parse_sas_results(payloads, entries, *, timeout=PACKAGE_PARSE_TIMEOUT, ident
                     path.write_bytes(payloads[name])
                     path.chmod(0o600)
                     files.append(str(path)); mapping[str(path)] = entry
+                batch_error = _batch_has_errors(payloads, diagnostic_entries or entries, phase, first)
+                environment['S94_BATCH_ERROR'] = 'yes' if batch_error else 'no'
                 code, _, error = _run(awk, phase + '_check', files, environment,
                                       private, deadline - time.monotonic())
                 process_ok = first['status'] == 'completed' and first['exit_code'] == 0
-                valid = code == 0 and not error and process_ok
+                valid = code == 0 and not error and process_ok and not batch_error
                 detail = ('expected_query_results_present' if valid else
                           error or 'query_errors_missing_status_or_unrecognized_logs')
                 if code == 0 and not process_ok:
                     detail = 'batch_failed_with_some_query_results'
+                if batch_error:
+                    detail = 'sas_batch_log_contains_errors'
                 events.append(_event(phase, 'completed' if valid else 'partial', detail,
                                      group, first, validation=True))
                 modes = [phase] if phase == 'runtime' else [phase, 'endpoints', 'components']

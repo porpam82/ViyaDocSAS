@@ -64,6 +64,7 @@ httpd_main	middle-tier,web	config	Web/WebServer/conf/httpd.conf	httpd	topology	y
 httpd_extra	middle-tier,web	config	Web/WebServer/conf/extra/*.conf	httpd	optional	yes	Recognized included HTTP configuration directives
 httpd_sas	middle-tier,web	config	Web/WebServer/conf/sas.conf	httpd	optional	yes	Recognized SAS Web Server configuration
 httpd_start	middle-tier,web	config	Web/WebServer/bin/*.sh	shell_env	optional	yes	Literal permitted technical assignments in known SAS control source; commands and dynamic expressions omitted; never execute
+pm_conf	grid	grid	js.conf	grid	component	yes	Process Manager server port paths and administrators
 grid_conf	grid	grid	lsf.conf	grid	component	yes	LSF paths ports and selected cluster parameters
 grid_shared	grid	grid	lsf.shared	grid	component	yes	Selected LSF shared resource model type tables
 grid_cluster	grid	grid	lsf.cluster.*	grid	component	yes	Selected configured cluster host group tables

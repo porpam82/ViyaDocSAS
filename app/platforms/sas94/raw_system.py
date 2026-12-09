@@ -162,6 +162,8 @@ def parse_system_sources(payloads, entries, *, timeout=120):
             mode = 'depot' if args[0] == '-sk' else 'depot_human'
         elif probe in {'lsid', 'bhosts', 'bqueues'} and program == probe and args == ([] if probe == 'lsid' else ['-w']):
             mode = probe
+        elif program == 'jadmin' and (probe, args) in [('pm_version', ['-V']), ('pm_status', ['showstatus'])]:
+            mode = probe
         if mode:
             facts.extend(parse(name, entry, mode))
 

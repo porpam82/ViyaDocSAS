@@ -1,3 +1,47 @@
+# Atualização do checkpoint — Collector 5.2.58, 7 de dezembro de 2026
+
+Entrega completa em `dist/SAS94_Collector_v5.2.58.tar.gz`, com 20 ficheiros e
+checksum adjacente. Entrada: `sh collect_sas94.sh` na pasta extraída.
+SHA-256: `0ae3b4c5693f5c82d21311bb6e94bbda1e3aafa5e6192ba3d57500d20a02122e`.
+
+Tiers precedem as perguntas dependentes; identidade/Depot/Plan apenas em
+Metadata/Single Machine; Foundation condicionado ao âmbito; pastas e pacotes
+identificados pelos tiers. Estados SUCCESS/NOT_APPLICABLE/SKIPPED/WARNING/FAILED,
+contagem de operações no nível superior e preservação de erros reais. Importador
+e consolidação atualizados para identidade ausente nos restantes tiers.
+As correções da v5.2.57 permanecem preservadas.
+
+Validação final: 640 casos distintos passaram (218 + 422), sem falhas nem skips;
+25 testes repetidos e 15 verificações dirigidas passaram no arquivo extraído.
+Sintaxe: 12 verificações shell e 17 ficheiros Python. Arquivo recebido e versões
+anteriores inalterados. SAS M9, LSF e PM reais ainda exigem validação no cliente.
+Documentação: CHANGELOG, CAUSAS, MATRIZ_PERGUNTAS e VALIDACAO dentro do pacote.
+Evidência: `diagnostics/operations/sas94-release-5.2.58-20261207/`.
+
+# Atualização do checkpoint — Collector 5.2.57, 7 de dezembro de 2026
+
+Corrigidos os bugs da recolha Pre-Production: PRX incompatível com SAS M9,
+GETOPTION booleano, erros SAS com retorno zero, corte Metadata por tipo,
+limites de importação e de componentes, descoberta de processos/serviços e
+cobertura Process Manager. Os limites de pesquisa e exportação foram alinhados.
+Mantém-se `sh collect_sas94.sh` após extrair o pacote e entrar na pasta.
+
+As três recolhas recebidas passaram importação, normalização e validação.
+Metadata: 40 603 registos recuperados, 128 componentes Metadata (antes 126),
+108 endpoints preservados; 53 550 registos de entrada e 58 975 normalizados.
+Grid: 21 607 / 33 027. Midtier: 29 517 / 43 319. O arquivo recebido mantém o hash.
+Erros e truncagens da recolha antiga continuam parciais; os 2295 candidatos
+Property omitidos exigem nova recolha.
+
+Validação local: 422 casos distintos passaram, incluindo repetição das duas
+fixtures antigas corrigidas após reproduzir as falhas na v5.2.56; 14 verificações
+do pacote extraído. Shell, sincronização das regras geradas e diff verificados.
+SAS M9 e Process Manager reais ainda requerem validação no cliente.
+
+Pacote: `dist/SAS94_Collector_v5.2.57.tar.gz`.
+SHA-256: `b6cb3cf4b75d36da8ac3dcf404eb7b77aa5f6bba701ea2c2e5bc92a663ee904e`.
+Evidência: `diagnostics/operations/sas94-release-5.2.57-20261207/`.
+
 # Atualização do checkpoint — Collector 5.2.56, 16 de novembro de 2026
 
 A recolha real v5.2.55 de 14:01:37Z passou a verificação de integridade e a

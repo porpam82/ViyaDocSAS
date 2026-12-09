@@ -109,3 +109,13 @@ function emit(key, json, status, evidence, locator, line,    h,m) {
           ",\"status\":" jquote(status) ",\"method\":" jquote(m) ",\"evidence_class\":" jquote(evidence) \
           ",\"source\":" s94_source_json(locator, line) "}"
 }
+
+# Semantic operation outcome; never let a skip reason hide a real failure.
+# Legacy status is retained for existing importers and raw command provenance.
+function s94_outcome(status, reason) {
+    if (status == "failed" || status == "error") return "FAILED"
+    if (reason ~ /^(explicitly_skipped|optional_not_supplied|operator_excluded_additional_component)$/) return "SKIPPED"
+    if (status == "not_applicable") return "NOT_APPLICABLE"
+    if (status == "completed" || status == "confirmed") return "SUCCESS"
+    return "WARNING"
+}

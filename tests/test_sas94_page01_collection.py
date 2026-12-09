@@ -40,7 +40,7 @@ def test_omitted_option_records_gap_without_inventing_deployment(tmp_path):
     directory, _, bundle = package(destination)
     assert not any(f['key'] == 'deployment.type' for f in bundle['facts'])
     events = [json.loads(line) for line in (directory / 'validation/events.jsonl').read_text().splitlines()]
-    assert any(e['probe'] == 'deployment.type' and e['status'] == 'not_available' for e in events)
+    assert any(e['probe'] == 'deployment.type' and e['outcome'] == 'NOT_APPLICABLE' for e in events)
 
 
 def test_invalid_deployment_option_is_rejected_before_collection(tmp_path):
@@ -51,7 +51,7 @@ def test_invalid_deployment_option_is_rejected_before_collection(tmp_path):
 
 
 def test_interactive_environment_deployment_survives_import(tmp_path):
-    result, transcript, destination, _ = interactive(tmp_path)
+    result, transcript, destination, _ = interactive(tmp_path, cli_args=('--deployment-type', 'multi'))
     assert result == 0, transcript
     _, _, bundle = package(destination)
     record = CoverData(Resolver(bundle, {})).resolve('deployment.topology', 11)

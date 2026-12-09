@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN S94_CAPTURE_CWD S94_CAPTURE_PROBE S94_CAPTURE_STATUS S94_CAPTURE_EXIT_CODE S94_CAPTURE_OUTPUT_FILE ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.56
+VERSION=5.2.58
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -24,7 +24,9 @@ ENVIRONMENT_LIB=$SCRIPT_DIR/select_environment.sh
 TIERS_LIB=$SCRIPT_DIR/select_tiers.sh
 CLIENT= ENVIRONMENT= SERVER_LABEL= ROLES= OUTPUT_ROOT= SAS_HOME= CONFIG_ROOT= SAS_EXE= SAS_CONFIG=
 SAS_CONFIG_SET=no SAS_CONFIG_SELECTION=operator-selected
-OUTPUT_ROOT=$SCRIPT_DIR/SAS94-RESULTADOS
+OUTPUT_ROOT_SET=no
+REPORT_IDENTITY_APPLICABLE=no SAS_REQUIRED=no TIER_ID=
+SAS_EXECUTABLE_SKIPPED=no METADATA_CONNECTION_SKIPPED=no
 DEPLOYMENT_TYPE=
 ALL_IN_ONE_SELECTED=no
 DEPLOYMENT_LOCATOR='deployment_type; scope=complete_environment'
@@ -33,7 +35,7 @@ DOCUMENT_AUTHOR=
 REPORT_CUSTOM_CHANGES= REPORT_GROUP_PURPOSES= SUPPORT_ENTITLEMENT=
 OS_ACCOUNTS=sas,sasdemo,sassrv
 ENGAGEMENT_DATES= CUSTOMER_CONTACTS= SAS_CONTACTS= ENGAGEMENT_PREPARATION= ENGAGEMENT_COLLABORATION= ENGAGEMENT_SCOPE=
-DEPOT= PLAN= LOG_ROOTS= ADDITIONAL_ROOTS= GRID_ROOT= META_HOST= META_PORT=8561 META_REPOSITORY=Foundation META_USER= ACCOUNT_TYPE=technical TLS_CA=
+DEPOT= PLAN= LOG_ROOTS= ADDITIONAL_ROOTS= GRID_ROOT= PM_ROOT= PM_BIN= PM_OBSERVED=no META_HOST= META_PORT=8561 META_REPOSITORY=Foundation META_USER= ACCOUNT_TYPE=technical TLS_CA=
 META_PORT_SET=no META_REPOSITORY_SET=no
 OFFLINE=no NONINTERACTIVE=no YES=no SKIP_SAS=no
 FILE_CONTENT=original
@@ -41,7 +43,7 @@ SKIP_METADATA=no
 METADATA_TIER=no METAPARMS_FILE= METAPARMS_PUBLIC= METAPARMS_STATUS=not_found
 SAS_HOMES= CONFIG_ROOTS= SELECTED_ROLES= INCLUDE_ADDITIONAL=yes INCLUDE_SET=no
 META_COLLECTED=no CANCELLED=no OUTPUT_ROOT_CREATED=no
-MAX_FILES=5000 MAX_DEPTH=8 MAX_FILE_BYTES=8388608 MAX_TOTAL_BYTES=67108864 MAX_LOG_BYTES=2097152 MAX_LOG_TOTAL=16777216 LOG_DAYS=7 SAS_TIMEOUT=900 COMMAND_TIMEOUT=6 SCAN_SECONDS=60
+MAX_FILES=20000 MAX_DEPTH=12 MAX_FILE_BYTES=16777216 MAX_TOTAL_BYTES=268435456 MAX_LOG_BYTES=2097152 MAX_LOG_TOTAL=16777216 LOG_DAYS=7 SAS_TIMEOUT=900 COMMAND_TIMEOUT=30 SCAN_SECONDS=180
 REGISTRY_TIMEOUT=60
 COMMAND_CWD= COMMAND_OUTPUT_DIR=
 STRUCTURED_BYTES=0 STRUCTURED_RECORDS=0
@@ -294,6 +296,44 @@ apply_single_machine_selection() {
   DEPLOYMENT_TYPE='Single Machine Deployment'
   DEPLOYMENT_LOCATOR='role_selection:all-in-one; scope=complete_environment'
 }
+# Policy is based on the operator selection, before discovery adds roles.
+# Canonical ordering makes names stable across different menu/CLI input orders.
+selection_policy() {
+  REPORT_IDENTITY_APPLICABLE=no SAS_REQUIRED=no TIER_ID=
+  case ,$ROLES, in *,metadata,*) REPORT_IDENTITY_APPLICABLE=yes;; esac
+  case ,$ROLES, in
+    *,metadata,*|*,compute,*|*,workspace,*|*,object-spawner,*|*,stored-process,*|*,grid-execution,*|*,visual-analytics,*|*,vaar,*|*,lasr,*|*,auto,*|*,all,*) SAS_REQUIRED=yes;;
+    *,grid,*) case ,$ROLES, in *,grid-control,*) ;; *) SAS_REQUIRED=yes;; esac;;
+  esac
+  if [ "$ALL_IN_ONE_SELECTED" = yes ]; then
+    TIER_ID=SingleMachine REPORT_IDENTITY_APPLICABLE=yes SAS_REQUIRED=yes
+  else
+    for policy_id in Metadata Compute MiddleTier GridControl GridNode VAAR Grid Auto All Custom; do
+      policy_match=no
+      case $policy_id in
+        Metadata) case ,$ROLES, in *,metadata,*) policy_match=yes;; esac;;
+        Compute) case ,$ROLES, in *,compute,*|*,workspace,*|*,object-spawner,*|*,stored-process,*) policy_match=yes;; esac;;
+        MiddleTier) case ,$ROLES, in *,middle-tier,*|*,web,*) policy_match=yes;; esac;;
+        GridControl) case ,$ROLES, in *,grid-control,*) policy_match=yes;; esac;;
+        GridNode) case ,$ROLES, in *,grid-execution,*) policy_match=yes;; esac;;
+        VAAR) case ,$ROLES, in *,visual-analytics,*|*,vaar,*|*,lasr,*) policy_match=yes;; esac;;
+        Grid) case ,$ROLES, in *,grid-control,*|*,grid-execution,*) ;; *,grid,*) policy_match=yes;; esac;;
+        Auto) case ,$ROLES, in *,auto,*) policy_match=yes;; esac;;
+        All) case ,$ROLES, in *,all,*) policy_match=yes;; esac;;
+        Custom) case ,$ROLES, in *,custom,*) policy_match=yes;; esac;;
+      esac
+      [ "$policy_match" != yes ] || TIER_ID=${TIER_ID:+$TIER_ID\_}$policy_id
+    done
+  fi
+  if [ "$OUTPUT_ROOT_SET" = no ]; then OUTPUT_ROOT=$SCRIPT_DIR/SAS94-RESULTADOS_$TIER_ID; fi
+}
+grid_prompt_applicable() {
+  case ,$ROLES, in *,grid,*|*,grid-control,*|*,grid-execution,*) return 0;; esac
+  for grid_hint in "${LSF_ENVDIR:-}" "${LSF_CONFDIR:-}" "${LSF_TOP:-}" "${JS_ENVDIR:-}" "${JS_TOP:-}"; do
+    [ -z "$grid_hint" ] || { readable_dir "$grid_hint" && return 0; }
+  done
+  has lsid || has bhosts || has jadmin
+}
 role_applies() {
   case ,$ROLES, in *,auto,*|*,all,*) return 0;; esac
   case ,$1, in *,all,*) return 0;; esac
@@ -364,7 +404,9 @@ usage() {
   cat <<'EOF'
 SAS 9.4 — coletor POSIX Shell
   sh collect_sas94.sh
-Saída por defeito: SAS94-RESULTADOS dentro da pasta do collector.
+Saída por defeito: SAS94-RESULTADOS_<tiers> dentro da pasta do collector.
+Cliente, website, autor, Depot e Plan: perguntas apenas em Metadata/Single Machine.
+Nos restantes tiers, --client é opcional no modo não interativo.
 Para mudar a pasta: --output-root /caminho/absoluto/resultados
 Opções: --client --environment --server-label --roles --output-root
         --deployment-type auto|single|multi (complete environment, not local roles)
@@ -380,7 +422,7 @@ Opções: --client --environment --server-label --roles --output-root
         Report date reuses Document History; section 3.3 uses standard text.
         --sas-home --config-root --sas-executable --sas-config --depot --plan
         --sas-config - (usar o padrão do SAS, sem seleção automática)
-        --logs (repetível) --additional (repetível) --grid-config --tls-ca
+        --logs (repetível) --additional (repetível) --grid-config --pm-config --tls-ca
         --metadata-server --metadata-port --metadata-repository --metadata-user
         --account-type --skip-sas --offline --non-interactive --yes
         --skip-metadata (recolher ficheiros e SAS local sem consulta Metadata)
@@ -418,9 +460,9 @@ while [ "$#" -gt 0 ]; do
     --engagement-preparation) clean_text "$2" || fail 'Invalid preparation summary.'; ENGAGEMENT_PREPARATION=$2;;
     --engagement-collaboration) clean_text "$2" || fail 'Invalid collaboration summary.'; ENGAGEMENT_COLLABORATION=$2;;
     --engagement-scope) clean_text "$2" || fail 'Invalid engagement scope.'; ENGAGEMENT_SCOPE=$2;;
-    --output-root) OUTPUT_ROOT=$2;; --sas-home) [ -n "$SAS_HOME" ] || SAS_HOME=$2; SAS_HOMES=${SAS_HOMES:+$SAS_HOMES$NL}$2;; --config-root) [ -n "$CONFIG_ROOT" ] || CONFIG_ROOT=$2; CONFIG_ROOTS=${CONFIG_ROOTS:+$CONFIG_ROOTS$NL}$2;; --sas-executable) SAS_EXE=$2;; --sas-config) SAS_CONFIG=$2; SAS_CONFIG_SET=yes; [ "$SAS_CONFIG" != - ] || SAS_CONFIG=;;
+    --output-root) OUTPUT_ROOT=$2; OUTPUT_ROOT_SET=yes;; --sas-home) [ -n "$SAS_HOME" ] || SAS_HOME=$2; SAS_HOMES=${SAS_HOMES:+$SAS_HOMES$NL}$2;; --config-root) [ -n "$CONFIG_ROOT" ] || CONFIG_ROOT=$2; CONFIG_ROOTS=${CONFIG_ROOTS:+$CONFIG_ROOTS$NL}$2;; --sas-executable) SAS_EXE=$2;; --sas-config) SAS_CONFIG=$2; SAS_CONFIG_SET=yes; [ "$SAS_CONFIG" != - ] || SAS_CONFIG=;;
     --depot) DEPOT=$2;; --plan) PLAN=$2;; --logs) LOG_ROOTS=${LOG_ROOTS:+$LOG_ROOTS$NL}$2;; --additional) ADDITIONAL_ROOTS=${ADDITIONAL_ROOTS:+$ADDITIONAL_ROOTS$NL}$2;;
-    --grid-config) GRID_ROOT=$2;; --tls-ca) TLS_CA=$2;; --metadata-server) META_HOST=$2;; --metadata-port) META_PORT=$2; META_PORT_SET=yes;; --metadata-repository) META_REPOSITORY=$2; META_REPOSITORY_SET=yes;;
+    --grid-config) GRID_ROOT=$2;; --pm-config) PM_ROOT=$2;; --tls-ca) TLS_CA=$2;; --metadata-server) META_HOST=$2;; --metadata-port) META_PORT=$2; META_PORT_SET=yes;; --metadata-repository) META_REPOSITORY=$2; META_REPOSITORY_SET=yes;;
     --include-additional) case $2 in yes|no) INCLUDE_ADDITIONAL=$2; INCLUDE_SET=yes;; *) fail "Usar --include-additional yes ou no.";; esac;;
     --file-content) case $2 in original|extracts) FILE_CONTENT=$2;; *) fail 'Use --file-content original ou extracts.';; esac;;
     --metadata-user) META_USER=$2;; --account-type) ACCOUNT_TYPE=$2;;
@@ -447,49 +489,50 @@ STARTED=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 SERVER_LABEL=${SERVER_LABEL:-$OBSERVED_HOST}
 if [ "$NONINTERACTIVE" = no ]; then
   say "SAS 9.4 — recolha técnica | Collector v$VERSION"
-  section 'Identificação do cliente e do relatório'
-  [ -n "$CLIENT" ] || { prompt 'Cliente: '; CLIENT=$ANSWER; }
-  if [ -z "$CUSTOMER_WEBSITE" ]; then
-    while :; do
-      prompt 'Website oficial do cliente (para obter o logótipo; HTTPS; Enter para saltar): '
-      [ -n "$ANSWER" ] || break
-      if website_url "$ANSWER"; then CUSTOMER_WEBSITE=$ANSWER; break; fi
-      printf '\n%s\n' 'Endereço inválido. Exemplo: https://www.exemplo.pt/'
-      say 'Use HTTPS, sem utilizador/password, parâmetros (?) ou fragmento (#).'
-    done
-  fi
-  [ -n "$ENVIRONMENT" ] || select_environment
-  if [ -z "$DOCUMENT_AUTHOR" ]; then
-    while :; do
-      prompt 'Autor do documento (preenche o campo de autor no relatório; Enter para saltar): '
-      [ -n "$ANSWER" ] || break
-      if clean_text "$ANSWER"; then DOCUMENT_AUTHOR=$ANSWER; break; fi
-      say 'Indique um nome sem caracteres de controlo.'
-    done
-  fi
   section 'Servidor a analisar'
   say "Servidor detetado automaticamente: $OBSERVED_HOST"
+  if [ -z "$ROLES" ]; then select_tiers; apply_single_machine_selection; fi
+  selection_policy
+  [ -n "$ENVIRONMENT" ] || select_environment
+  if [ "$REPORT_IDENTITY_APPLICABLE" = yes ]; then
+    section 'Identificação do cliente e do relatório'
+    [ -n "$CLIENT" ] || { prompt 'Cliente: '; CLIENT=$ANSWER; }
+    if [ -z "$CUSTOMER_WEBSITE" ]; then
+      while :; do
+        prompt 'Website oficial do cliente (para obter o logótipo; HTTPS; Enter para saltar): '
+        [ -n "$ANSWER" ] || break
+        if website_url "$ANSWER"; then CUSTOMER_WEBSITE=$ANSWER; break; fi
+        printf '\n%s\n' 'Endereço inválido. Exemplo: https://www.exemplo.pt/'
+        say 'Use HTTPS, sem utilizador/password, parâmetros (?) ou fragmento (#).'
+      done
+    fi
+    if [ -z "$DOCUMENT_AUTHOR" ]; then
+      while :; do
+        prompt 'Autor do documento (preenche o campo de autor no relatório; Enter para saltar): '
+        [ -n "$ANSWER" ] || break
+        if clean_text "$ANSWER"; then DOCUMENT_AUTHOR=$ANSWER; break; fi
+        say 'Indique um nome sem caracteres de controlo.'
+      done
+    fi
+  fi
   section 'Onde guardar os resultados'
   say 'Enter guarda na pasta indicada abaixo. Para mudar, escreva outro caminho.'
   say 'A pasta será criada automaticamente se ainda não existir.'
-  prompt "Diretoria de resultados [$OUTPUT_ROOT]: "; OUTPUT_ROOT=${ANSWER:-$OUTPUT_ROOT}
-  if [ -z "$ROLES" ]; then
-    select_tiers
-    apply_single_machine_selection
-  fi
+  prompt "Diretoria de resultados [$OUTPUT_ROOT]: "; OUTPUT_ROOT=${ANSWER:-$OUTPUT_ROOT}; OUTPUT_ROOT_SET=yes
   section 'Caminhos SAS'
   if [ -z "$SAS_HOME" ]; then suggest "$SAS_HOME_HINT" "${SASHOME:-}" /opt/sas/SASHome /opt/sas/sashome /opt/sas/sasbin /app/sas/SASHome /app/sas/sashome /opt/SASHome; sas_home_directory "$SUGGESTION" || SUGGESTION=; path_prompt 'SASHome' "$SUGGESTION" sas_home; SAS_HOME=$P_RESULT; fi
   if [ -z "$CONFIG_ROOT" ]; then suggest "${SAS_CONFIG_ROOT:-}" /opt/sas/config /opt/sas/sascfg /app/sas/config; sas_config_directory "$SUGGESTION" || SUGGESTION=; path_prompt 'SASConfig/SASCFG (ou Lev1/Lev2)' "$SUGGESTION" sas_config_root; CONFIG_ROOT=$P_RESULT; fi
-  if [ -z "$SAS_EXE" ] && [ "$SKIP_SAS" = no ]; then
+  if [ "$SAS_REQUIRED" = yes ] && [ -z "$SAS_EXE" ] && [ "$SKIP_SAS" = no ]; then
     suggest_executable "${SAS_HOME:+$SAS_HOME/SASFoundation/9.4/sas}"
     if [ -n "$SUGGESTION" ]; then SAS_EXE=$SUGGESTION
     else
       say 'Executável SAS não encontrado automaticamente.'
       path_prompt 'Executável SAS' '' executable
       SAS_EXE=$P_RESULT
+      [ -n "$SAS_EXE" ] || SAS_EXECUTABLE_SKIPPED=yes
     fi
   fi
-  if [ "$SKIP_SAS" = no ] && [ -n "$SAS_EXE" ]; then
+  if [ "$SAS_REQUIRED" = yes ] && [ "$SKIP_SAS" = no ] && [ -n "$SAS_EXE" ]; then
     if [ "$SAS_CONFIG_SET" = no ]; then
       suggest_batch_config
       if [ -n "$SUGGESTION" ]; then
@@ -506,14 +549,20 @@ if [ "$NONINTERACTIVE" = no ]; then
       fi
     fi
   fi
-  section 'Caminhos opcionais'
-  if [ -z "$DEPOT" ]; then suggest "${SAS_DEPOT:-}" /opt/sas/depot /app/sas/depot; path_prompt 'SAS Software Depot' "$SUGGESTION" dir; DEPOT=$P_RESULT; fi
-  if [ -z "$PLAN" ]; then suggest "${DEPOT:+$DEPOT/plan.xml}" "${CONFIG_ROOT:+$CONFIG_ROOT/Utilities/plan.xml}"; path_prompt 'Deployment Plan (pasta ou plan.xml)' "$SUGGESTION" plan; PLAN=$P_RESULT; fi
-  if [ -z "$GRID_ROOT" ]; then suggest "${LSF_ENVDIR:-}" "${LSF_CONFDIR:-}"; path_prompt 'Configuração Grid/LSF' "$SUGGESTION" dir; GRID_ROOT=$P_RESULT; fi
+  if [ "$REPORT_IDENTITY_APPLICABLE" = yes ] && { [ -z "$DEPOT" ] || [ -z "$PLAN" ]; }; then
+    section 'Caminhos opcionais'
+    if [ -z "$DEPOT" ]; then suggest "${SAS_DEPOT:-}" /opt/sas/depot /app/sas/depot; path_prompt 'SAS Software Depot' "$SUGGESTION" dir; DEPOT=$P_RESULT; fi
+    if [ -z "$PLAN" ]; then suggest "${DEPOT:+$DEPOT/plan.xml}" "${CONFIG_ROOT:+$CONFIG_ROOT/Utilities/plan.xml}"; path_prompt 'Deployment Plan (pasta ou plan.xml)' "$SUGGESTION" plan; PLAN=$P_RESULT; fi
+  fi
+  if [ -z "$GRID_ROOT" ] && grid_prompt_applicable; then
+    section 'Configuração Grid/LSF'
+    suggest "${LSF_ENVDIR:-}" "${LSF_CONFDIR:-}"
+    path_prompt 'Configuração Grid/LSF' "$SUGGESTION" dir; GRID_ROOT=$P_RESULT
+  fi
 fi
-if [ "$NONINTERACTIVE" = yes ] && [ "$SKIP_SAS" = no ] && [ -z "$SAS_EXE" ] && [ -n "$SAS_HOME" ]; then
-  # Only the selected installation in unattended mode: do not silently fall
-  # back to a different SAS installation on PATH if this SASHome has no SAS.
+selection_policy
+if [ "$NONINTERACTIVE" = yes ] && [ "$SAS_REQUIRED" = yes ] && [ "$SKIP_SAS" = no ] && [ -z "$SAS_EXE" ] && [ -n "$SAS_HOME" ]; then
+  # Only the selected installation in unattended mode; never another SAS on PATH.
   suggest_executable "$SAS_HOME/SASFoundation/9.4/sas"
   SAS_EXE=$SUGGESTION
 fi
@@ -523,11 +572,12 @@ if [ -n "$PLAN" ] && readable_dir "$PLAN"; then
   PLAN=${PLAN%/}/plan.xml
   readable_file "$PLAN" || fail 'Não foi encontrado um plan.xml legível na pasta indicada.'
 fi
-clean_text "$CLIENT" && clean_text "$ENVIRONMENT" && clean_text "$SERVER_LABEL" && [ -n "$ROLES" ] || fail 'Indique cliente, ambiente, servidor e funções válidos.'
+clean_text "$ENVIRONMENT" && clean_text "$SERVER_LABEL" && [ -n "$ROLES" ] || fail 'Indique ambiente, servidor e funções válidos.'
+if [ "$REPORT_IDENTITY_APPLICABLE" = yes ] || [ -n "$CLIENT" ]; then clean_text "$CLIENT" || fail 'Indique um cliente válido.'; fi
 [ -n "$OUTPUT_ROOT" ] || fail 'Indique a diretoria de resultados.'
 OUTPUT_ROOT=${OUTPUT_ROOT%/}; [ -n "$OUTPUT_ROOT" ] || OUTPUT_ROOT=/
 absolute_safe "$OUTPUT_ROOT" || fail 'A saída deve ser um caminho absoluto sem links simbólicos ou segmentos relativos.'
-for vp in "$SAS_HOME" "$CONFIG_ROOT" "$DEPOT" "$GRID_ROOT"; do
+for vp in "$SAS_HOME" "$CONFIG_ROOT" "$DEPOT" "$GRID_ROOT" "$PM_ROOT"; do
   [ -z "$vp" ] || absolute_safe "$vp" || fail 'Indique diretorias absolutas reais, sem links ou segmentos relativos.'
   [ -z "$vp" ] || case "$OUTPUT_ROOT/" in "$vp/"*) fail 'A saída tem de ficar fora das diretorias de origem.';; esac
 done
@@ -692,10 +742,11 @@ if [ "$NONINTERACTIVE" = no ] && [ "$SKIP_SAS" = no ] && [ "$SKIP_METADATA" = no
       printf '\n' >&2
       clean_text "$S94_PASSWORD" || fail 'Password vazia, excessiva ou com caracteres de controlo.'
     else
-      META_HOST=
+      META_HOST= METADATA_CONNECTION_SKIPPED=yes
       say 'Sem consulta Metadata.'
     fi
   else
+    METADATA_CONNECTION_SKIPPED=yes
     say 'Sem consulta Metadata.'
   fi
 fi
@@ -739,7 +790,7 @@ export S94_SECRET_FILE
 S94_CERT_REFERENCES=$S94_PRIVATE/certificate-references
 export S94_CERT_REFERENCES
 : > "$S94_CERT_REFERENCES"
-COLLECTION_ID=sas94-$(printf '%s' "$OBSERVED_HOST" | tr -c 'A-Za-z0-9_.-' '_')-$(date -u '+%Y%m%dT%H%M%SZ')-$$-$seq
+COLLECTION_ID=sas94-$(printf '%s' "$OBSERVED_HOST" | tr -c 'A-Za-z0-9_.-' '_')-$TIER_ID-$(date -u '+%Y%m%dT%H%M%SZ')-$$-$seq
 OUT=$OUTPUT_ROOT/$COLLECTION_ID
 mkdir -m 700 "$OUT" || fail 'A pasta de resultados já existe ou não pode ser criada.'
 protect_dir "$OUT"
@@ -764,7 +815,7 @@ PROJECTION_COUNT=0 PROJECTION_BYTES=0
 event() {
   S94_PROBE=$1 S94_EVENT_STATUS=$2 S94_DETAIL=$3 S94_EVENT_SOURCE=${4:-} S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
   awk -f "$JSON_AWK" -f - >> "$OUT/validation/events.jsonl" <<'AWK'
-BEGIN { print "{\"probe\":" s94_string(ENVIRON["S94_PROBE"]) ",\"status\":" jquote(ENVIRON["S94_EVENT_STATUS"]) ",\"detail\":" s94_string(ENVIRON["S94_DETAIL"]) ",\"source\":" s94_string(ENVIRON["S94_EVENT_SOURCE"]) ",\"host\":" (host!=""?s94_string(host):"null") ",\"collected_utc\":" jquote(collected_at) "}" }
+BEGIN { print "{\"probe\":" s94_string(ENVIRON["S94_PROBE"]) ",\"status\":" jquote(ENVIRON["S94_EVENT_STATUS"]) ",\"outcome\":" jquote(s94_outcome(ENVIRON["S94_EVENT_STATUS"],ENVIRON["S94_DETAIL"])) ",\"detail\":" s94_string(ENVIRON["S94_DETAIL"]) ",\"source\":" s94_string(ENVIRON["S94_EVENT_SOURCE"]) ",\"host\":" (host!=""?s94_string(host):"null") ",\"collected_utc\":" jquote(collected_at) "}" }
 AWK
 }
 scalar_fact() {
@@ -804,7 +855,7 @@ BEGIN {
    cs="original"; content="null"
    original="{\"path\":" s94_string(p) ",\"format\":\"original\",\"original_copy\":true,\"status\":\"completed\",\"parser\":" jquote(ENVIRON["S94_CONTENT_PARSER"]) "}"
  }
- print "{\"path\":" s94_string(ENVIRON["S94_FILE"]) ",\"bytes\":" (n~/^[0-9]+$/?n:"null") ",\"sha256\":" (length(h)==64?jquote(h):"null") ",\"rule\":" s94_string(ENVIRON["S94_RULE"]) ",\"roles\":" s94_string(ENVIRON["S94_ROLES"]) ",\"status\":" jquote(ENVIRON["S94_FILE_STATUS"]) ",\"reason\":" s94_string(ENVIRON["S94_REASON"]) lifecycle ",\"content_status\":" jquote(cs) ",\"collected_content\":" content ",\"original_content\":" original ",\"host\":" (host!=""?jquote(host):"null") ",\"collected_utc\":" jquote(collected_at) "}"
+ print "{\"path\":" s94_string(ENVIRON["S94_FILE"]) ",\"bytes\":" (n~/^[0-9]+$/?n:"null") ",\"sha256\":" (length(h)==64?jquote(h):"null") ",\"rule\":" s94_string(ENVIRON["S94_RULE"]) ",\"roles\":" s94_string(ENVIRON["S94_ROLES"]) ",\"status\":" jquote(ENVIRON["S94_FILE_STATUS"]) ",\"outcome\":" jquote(s94_outcome(ENVIRON["S94_FILE_STATUS"],ENVIRON["S94_REASON"])) ",\"reason\":" s94_string(ENVIRON["S94_REASON"]) lifecycle ",\"content_status\":" jquote(cs) ",\"collected_content\":" content ",\"original_content\":" original ",\"host\":" (host!=""?jquote(host):"null") ",\"collected_utc\":" jquote(collected_at) "}"
  print (safe(ENVIRON["S94_FILE"])?ENVIRON["S94_FILE"]:"[omitted]") "\t" ENVIRON["S94_FILE_STATUS"] "\t" cs "\t" p "\t" (safe(ENVIRON["S94_REASON"])?ENVIRON["S94_REASON"]:"[omitted]") >> ENVIRON["S94_FILES_REPORT"]
 }
 AWK
@@ -879,11 +930,11 @@ export_original_file() {
   }'; then event original_content partial unsafe_original_output_path "$eo_source"; return 1; fi
   eo_size=$(bytes "$eo_snapshot")
   case $eo_size in ''|*[!0-9]*) event original_content partial original_size_unavailable "$eo_source"; return 1;; esac
-  if [ "${ORIGINAL_COUNT:-0}" -ge 4000 ] || [ "$eo_size" -gt "$MAX_FILE_BYTES" ] || [ "$eo_size" -gt 16777216 ] ||
-     [ $((${ORIGINAL_BYTES:-0}+eo_size)) -gt "$MAX_TOTAL_BYTES" ] || [ $((${ORIGINAL_BYTES:-0}+eo_size)) -gt 67108864 ]; then
+  if [ "${ORIGINAL_COUNT:-0}" -ge 20000 ] || [ "$eo_size" -gt "$MAX_FILE_BYTES" ] || [ "$eo_size" -gt 16777216 ] ||
+     [ $((${ORIGINAL_BYTES:-0}+eo_size)) -gt "$MAX_TOTAL_BYTES" ] || [ $((${ORIGINAL_BYTES:-0}+eo_size)) -gt 268435456 ]; then
     event original_content partial original_count_or_byte_limit "$eo_source"; return 1
   fi
-  if ! hash_file "$eo_snapshot"; then event original_content partial original_hash_failed "$eo_source"; return 1; fi
+  if ! hash_file "$eo_snapshot"; then event original_content failed original_hash_failed "$eo_source"; return 1; fi
   eo_hash=$HASH
   # Validate and prepare the metadata record before writing a public payload.
   if ! S94_ORIGINAL_PATH=$eo_relative S94_ORIGINAL_PARSER=$eo_parser S94_ORIGINAL_SOURCE=$eo_source S94_ORIGINAL_KIND=$eo_kind \
@@ -915,8 +966,8 @@ AWK
     eo_dir=$eo_dir/$eo_part
     if ! absolute_safe "$eo_dir"; then event original_content partial unsafe_original_output_directory "$eo_source"; return 1; fi
     if ! grep -F -x "$eo_dir" "$S94_PRIVATE/original-directories" >/dev/null 2>&1; then
-      if [ "${ORIGINAL_DIR_COUNT:-0}" -ge 4000 ]; then event original_content partial original_directory_limit "$eo_source"; return 1; fi
-      if [ ! -d "$eo_dir" ] && ! mkdir -m 700 "$eo_dir"; then event original_content partial original_directory_failed "$eo_source"; return 1; fi
+      if [ "${ORIGINAL_DIR_COUNT:-0}" -ge 20000 ]; then event original_content partial original_directory_limit "$eo_source"; return 1; fi
+      if [ ! -d "$eo_dir" ] && ! mkdir -m 700 "$eo_dir"; then event original_content failed original_directory_failed "$eo_source"; return 1; fi
       protect_dir "$eo_dir"
       printf '%s\n' "$eo_dir" >> "$S94_PRIVATE/original-directories"
       ORIGINAL_DIR_COUNT=$((${ORIGINAL_DIR_COUNT:-0}+1))
@@ -926,14 +977,14 @@ AWK
   if ! absolute_safe "$eo_destination" || [ -e "$eo_destination" ]; then event original_content partial original_destination_exists_or_unsafe "$eo_source"; return 1; fi
   : > "$eo_destination"; protect_file "$eo_destination"
   if ! cp "$eo_snapshot" "$eo_destination" || [ "$(bytes "$eo_destination")" -ne "$eo_size" ]; then
-    rm -f "$eo_destination"; event original_content partial original_copy_failed "$eo_source"; return 1
+    rm -f "$eo_destination"; event original_content failed original_copy_failed "$eo_source"; return 1
   fi
   if [ -n "$eo_hash" ]; then
     if ! hash_file "$eo_destination" || [ "$HASH" != "$eo_hash" ]; then
-      rm -f "$eo_destination"; event original_content partial original_copy_hash_mismatch "$eo_source"; return 1
+      rm -f "$eo_destination"; event original_content failed original_copy_hash_mismatch "$eo_source"; return 1
     fi
   elif has cmp && ! cmp -s "$eo_snapshot" "$eo_destination"; then
-    rm -f "$eo_destination"; event original_content partial original_copy_mismatch "$eo_source"; return 1
+    rm -f "$eo_destination"; event original_content failed original_copy_mismatch "$eo_source"; return 1
   fi
   cat "$S94_PRIVATE/original-entry.jsonl" >> "$OUT/evidence/original-files.jsonl" || fail 'Não foi possível registar os ficheiros originais; pacote não criado.'
   ORIGINAL_COUNT=$((${ORIGINAL_COUNT:-0}+1)); ORIGINAL_BYTES=$((${ORIGINAL_BYTES:-0}+eo_size))
@@ -955,7 +1006,7 @@ export_file_content() {
   ef_name=$(printf '%s' "${1##*/}" | tr -c 'A-Za-z0-9_.-' '_' | awk '{print substr($0,1,80)}')
   ef_relative=evidence/configuration/$(printf '%06d' "$PROJECTION_COUNT")-$ef_name.jsonl
   if ! cp "$S94_PRIVATE/file-facts.jsonl" "$OUT/$ef_relative"; then
-    rm -f "$OUT/$ef_relative"; event collected_content partial projection_write_failed "$1"; return 1
+    rm -f "$OUT/$ef_relative"; event collected_content failed projection_write_failed "$1"; return 1
   fi
   protect_file "$OUT/$ef_relative"
   PROJECTION_BYTES=$((PROJECTION_BYTES+ef_bytes))
@@ -965,7 +1016,7 @@ append_facts() {
   af_target=$1 af_input=$2
   af_new=$(bytes "$af_input")
   af_records=$(awk 'NF {n++} END {print n+0}' "$af_input")
-  if [ $((${STRUCTURED_RECORDS:-0}+af_records)) -gt 100000 ]; then event output partial structured_output_record_limit "${af_target#"$OUT/"}"; return 1; fi
+  if [ $((${STRUCTURED_RECORDS:-0}+af_records)) -gt 500000 ]; then event output partial structured_output_record_limit "${af_target#"$OUT/"}"; return 1; fi
   if [ $((${STRUCTURED_BYTES:-0}+af_new)) -gt 268435456 ]; then event output partial structured_output_total_limit "${af_target#"$OUT/"}"; return 1; fi
   # Keep every source chunk together. Large installations can need several
   # importer-compatible streams; a full first stream must not discard later
@@ -987,7 +1038,7 @@ append_facts() {
     printf '%s\n' "$af_part" > "$af_cursor"
   fi
   if [ $((af_current+af_new)) -gt 16777216 ]; then event output partial structured_output_file_limit "${af_target#"$OUT/"}"; return 1; fi
-  if ! cat "$af_input" >> "$af_target"; then event output partial structured_output_write_failed "${af_target#"$OUT/"}"; return 1; fi
+  if ! cat "$af_input" >> "$af_target"; then event output failed structured_output_write_failed "${af_target#"$OUT/"}"; return 1; fi
   STRUCTURED_BYTES=$((${STRUCTURED_BYTES:-0}+af_new))
   STRUCTURED_RECORDS=$((${STRUCTURED_RECORDS:-0}+af_records))
 }
@@ -1072,7 +1123,7 @@ system_parse() {
   if S94_SOURCE=$sp_source S94_SOURCE_KIND=$sp_kind S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
     awk -v mode="$sp_mode" -f "$JSON_AWK" -f "$SYSTEM_AWK" "$sp_file" > "$S94_PRIVATE/parsed.jsonl" 2> "$S94_PRIVATE/parse.err"; then
     append_facts "$OUT/collection/$sp_domain/facts.jsonl" "$S94_PRIVATE/parsed.jsonl"
-  else event "$sp_mode" partial parser_failed "$sp_source"; fi
+  else event "$sp_mode" failed parser_failed "$sp_source"; fi
 }
 system_file() {
   if [ "${FILE_CONTENT:-extracts}" = original ]; then
@@ -1088,7 +1139,7 @@ system_file() {
       inventory "$sy_path" "$sy_size" '' "system_$sy_mode" all partial byte_limit_inventory_only; return
     fi
     TOTAL_BYTES=$((TOTAL_BYTES+sy_size))
-    hash_file "$S94_PRIVATE/system-input" || { event "$sy_mode" partial system_file_hash_failed "$sy_path"; return; }
+    hash_file "$S94_PRIVATE/system-input" || { event "$sy_mode" failed system_file_hash_failed "$sy_path"; return; }
     sy_hash=$HASH
     S94_CAPTURE_PROBE=system_$sy_mode S94_CAPTURE_STATUS=completed
     if export_original_file "$S94_PRIVATE/system-input" "ficheiros$sy_path" "system:$sy_mode" "$sy_path" file; then
@@ -1143,8 +1194,9 @@ collect_linux() {
     cp "$CMD_OUT" "$S94_PRIVATE/process-list"
     : > "$S94_PRIVATE/process-links"
     if has readlink; then
-      awk '$1~/^[0-9]+$/ && tolower($4)~/(sas|java|httpd|postgres|lim$|res$|mbatchd|sbatchd)/ {if(n++<512) print $1}' "$CMD_OUT" > "$S94_PRIVATE/process-ids"
+      awk '$1~/^[0-9]+$/ && tolower($4)~/(sas|java|httpd|postgres|lim$|res$|mbatchd|mbschd|sbatchd|jfd)/ {if(n++<4096) print $1}' "$CMD_OUT" > "$S94_PRIVATE/process-ids"
       while IFS= read -r cp_pid; do
+        [ -r "/proc/$cp_pid/exe" ] || continue
         if [ "$FILE_CONTENT" = original ]; then
           run_bounded process_executable "$COMMAND_TIMEOUT" readlink "/proc/$cp_pid/exe"
           [ "$CMD_STATE" = completed ] || continue
@@ -1156,7 +1208,7 @@ collect_linux() {
     S94_PROCESS_LINKS=$S94_PRIVATE/process-links; export S94_PROCESS_LINKS
     system_parse processes services "$S94_PRIVATE/process-list" 'ps -eo pid,ppid,user,comm'
     unset S94_PROCESS_LINKS
-    awk 'tolower($4)~/(sas|java|httpd|postgres|lim$|res$|mbatchd|sbatchd)/ && $3~/^[A-Za-z_][A-Za-z0-9_.@-]*[$]?$/ {a[$3]=1} END {n=0; for(u in a) if(n++<32) print u}' "$S94_PRIVATE/process-list" >> "$S94_PRIVATE/accounts"
+    awk 'tolower($4)~/(sas|java|httpd|postgres|lim$|res$|mbatchd|mbschd|sbatchd|jfd)/ && $3~/^[A-Za-z_][A-Za-z0-9_.@-]*[$]?$/ {a[$3]=1} END {n=0; for(u in a) if(n++<32) print u}' "$S94_PRIVATE/process-list" >> "$S94_PRIVATE/accounts"
   fi
   awk '!seen[$0]++ && n++<32' "$S94_PRIVATE/accounts" > "$S94_PRIVATE/accounts.unique"
   scalar_fact services report.os_accounts "$OS_ACCOUNTS" operator_prompt 'OS account selection for report section 6.2; defaults are query targets, not account-existence claims' confirmed manual_user
@@ -1410,7 +1462,7 @@ AWK
   pf_read=$(bytes "$S94_PRIVATE/input")
   if [ "$pf_read" -ne "$FSIZE" ] || [ "$pf_read" -gt "$pf_max" ]; then inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" partial changed_during_read_or_limit; return; fi
   TOTAL_BYTES=$((TOTAL_BYTES+pf_read))
-  hash_file "$S94_PRIVATE/input" || event source_hash partial hash_failed "$pf_path"
+  hash_file "$S94_PRIVATE/input" || event source_hash failed hash_failed "$pf_path"
   pf_hash=$HASH
   if [ "$FILE_CONTENT" = original ]; then
     pf_parser=$pf_mode
@@ -1468,6 +1520,14 @@ collect_files() {
         esac
       fi
     fi
+    case $rroot in
+      depot) if [ -z "$DEPOT" ]; then continue; fi;;
+      plan) if [ -z "$PLAN" ]; then continue; fi;;
+      grid) if [ -z "$GRID_ROOT" ] && [ -z "$PM_ROOT" ]; then
+        if ! awk -F '\t' '$1=="grid" {found=1} END {exit !found}' "$S94_PRIVATE/discovery-roots"; then continue; fi
+      fi;;
+      system) [ "$OFFLINE" = no ] || continue;;
+    esac
     if ! grep -F -x "$rid" "$S94_PRIVATE/matched" >/dev/null 2>&1; then
       inventory "$rroot:$rpattern" '' '' "$rid" "$rroles" not_available "not_found_within_selected_roots_and_bounds;$rrequire"
     fi
@@ -1486,6 +1546,27 @@ collect_files() {
     if [ "$CMD_STATE" = completed ]; then system_parse depot sas_installation "$CMD_OUT" "du -sk $DEPOT; allocated size, no symbolic-link traversal"
     else event depot_size partial size_not_determined_within_command_limit "$DEPOT"; fi
   fi
+}
+
+append_sas_facts() {
+  aq_target=$1 aq_input=$2
+  if [ "$(bytes "$aq_input")" -le 16777216 ]; then append_facts "$aq_target" "$aq_input"; return; fi
+  # A Metadata query may expand beyond a single importer-compatible stream.
+  # Split only at JSONL record boundaries; append_facts enforces global bounds.
+  aq_dir=$S94_PRIVATE/query-fact-parts
+  mkdir -p "$aq_dir"
+  rm -f "$aq_dir"/*.jsonl
+  if ! S94_PART_DIR=$aq_dir awk '
+    BEGIN {part=1;size=0}
+    {n=length($0)+1;if(n>1048576)exit 2
+     if(size+n>16777216){close(path);part++;size=0}
+     if(part>16)exit 2
+     path=ENVIRON["S94_PART_DIR"] "/" sprintf("%04d",part) ".jsonl"
+     print $0 > path;size+=n}
+  ' "$aq_input"; then event sas_query_parser partial query_record_or_output_limit; return 1; fi
+  for aq_part in "$aq_dir"/*.jsonl; do
+    append_facts "$aq_target" "$aq_part" || return 1
+  done
 }
 
 sas_literal() { printf "'"; printf '%s' "$1" | sed "s/'/''/g"; printf "'"; }
@@ -1525,7 +1606,12 @@ run_sas_phase() {
   COMMAND_CWD=$rs_dir
   run_bounded sas_$rs_phase "$SAS_TIMEOUT" "$@"
   COMMAND_CWD=
-  rs_state=$CMD_STATE rs_rc=$CMD_RC rs_found=no rs_valid=no rs_result_index=0
+  rs_state=$CMD_STATE rs_rc=$CMD_RC rs_found=no rs_valid=no rs_result_index=0 rs_log_error=no
+  if [ -f "$rs_dir/batch.log" ] &&
+     LC_ALL=C grep -E '^[[:space:]]*ERROR([[:space:]]+[0-9]+-[0-9]+)?:' "$rs_dir/batch.log" >/dev/null 2>&1; then
+    rs_log_error=yes
+    event sas_${rs_phase}_validation failed sas_batch_log_contains_errors "gerados/sas-$rs_phase/batch.log"
+  fi
   if [ "$rs_state" != completed ] && [ "$FILE_CONTENT" != original ]; then
     # Export fixed diagnostic categories only, never arbitrary log text: SAS
     # startup text is kept only in the restricted original-file payload below,
@@ -1586,21 +1672,21 @@ run_sas_phase() {
       continue
     fi
     if [ "$#" -eq 0 ]; then event sas_$rs_phase partial no_accepted_query_files; continue; fi
-    if S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED awk -v mode="${rs_phase}_check" -f "$JSON_AWK" -f "$RESULTS_AWK" "$@" > "$S94_PRIVATE/check.out" 2> "$S94_PRIVATE/check.err"; then
-      if [ "$rs_state" = completed ] && [ "$rs_rc" -eq 0 ]; then event sas_${rs_phase}_validation completed expected_query_results_present; rs_valid=yes
+    if S94_BATCH_ERROR=$rs_log_error S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED awk -v mode="${rs_phase}_check" -f "$JSON_AWK" -f "$RESULTS_AWK" "$@" > "$S94_PRIVATE/check.out" 2> "$S94_PRIVATE/check.err"; then
+      if [ "$rs_state" = completed ] && [ "$rs_rc" -eq 0 ] && [ "$rs_log_error" = no ]; then event sas_${rs_phase}_validation completed expected_query_results_present; rs_valid=yes
       else event sas_${rs_phase}_validation partial batch_failed_with_some_query_results; fi
     else event sas_${rs_phase}_validation partial query_errors_missing_status_or_unrecognized_logs; fi
     rs_domain=sas_session; [ "$rs_phase" != metadata ] || rs_domain=metadata
-    if (ulimit -f 32768 2>/dev/null || :; S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+    if (ulimit -f 262144 2>/dev/null || :; S94_BATCH_ERROR=$rs_log_error S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
       awk -v mode="$rs_phase" -v salvage=1 -f "$JSON_AWK" -f "$RESULTS_AWK" "$@") > "$S94_PRIVATE/results.jsonl" 2> "$S94_PRIVATE/results.err"; then
-      append_facts "$OUT/collection/$rs_domain/facts.jsonl" "$S94_PRIVATE/results.jsonl"
+      append_sas_facts "$OUT/collection/$rs_domain/facts.jsonl" "$S94_PRIVATE/results.jsonl"
     else event sas_${rs_phase}_parser partial invalid_or_excessive_output; fi
     if [ "$rs_phase" = metadata ]; then
-      if (ulimit -f 32768 2>/dev/null || :; S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+      if (ulimit -f 262144 2>/dev/null || :; S94_BATCH_ERROR=$rs_log_error S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
         awk -v mode=endpoints -v salvage=1 -f "$JSON_AWK" -f "$RESULTS_AWK" "$@") > "$S94_PRIVATE/endpoints.jsonl" 2> "$S94_PRIVATE/endpoints.err"; then
         append_facts "$OUT/collection/metadata/endpoints.jsonl" "$S94_PRIVATE/endpoints.jsonl"
       else event metadata_endpoints partial invalid_or_excessive_output; fi
-      if (ulimit -f 32768 2>/dev/null || :; S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED S94_LOCAL_HOST=$OBSERVED_HOST S94_LOCAL_FQDN=$OBSERVED_FQDN \
+      if (ulimit -f 262144 2>/dev/null || :; S94_BATCH_ERROR=$rs_log_error S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED S94_LOCAL_HOST=$OBSERVED_HOST S94_LOCAL_FQDN=$OBSERVED_FQDN \
         awk -v mode=components -v salvage=1 -f "$JSON_AWK" -f "$RESULTS_AWK" "$@") > "$S94_PRIVATE/metadata-components.jsonl" 2> "$S94_PRIVATE/metadata-components.err"; then
         append_facts "$OUT/collection/metadata/components.jsonl" "$S94_PRIVATE/metadata-components.jsonl"
       else event metadata_components partial invalid_or_excessive_output; fi
@@ -1629,13 +1715,15 @@ run_sas_phase() {
   fi
 }
 collect_sas() {
-  if [ "$SKIP_SAS" = yes ] || [ "$OFFLINE" = yes ]; then event sas_session not_applicable explicitly_skipped_or_offline; return; fi
+  if [ "$SAS_REQUIRED" = no ]; then event sas_session not_applicable outside_selected_runtime_tiers; return; fi
+  if [ "$OFFLINE" = yes ]; then event sas_session not_applicable offline_files_only; return; fi
+  if [ "$SKIP_SAS" = yes ] || [ "$SAS_EXECUTABLE_SKIPPED" = yes ]; then event sas_session not_applicable explicitly_skipped; return; fi
   if ! readable_executable "$SAS_EXE"; then event sas_session not_available executable_missing_or_inaccessible; return; fi
   run_sas_phase runtime Collect-SAS94-Runtime.sas
   if [ "$META_COLLECTED" = no ]; then
     if [ -n "$META_HOST" ] && [ -n "$SECRET_FILE" ]; then run_sas_phase metadata Collect-SAS94-Metadata.sas
     elif [ "$METADATA_TIER" = no ]; then event metadata not_applicable outside_selected_metadata_tier
-    elif [ "$SKIP_METADATA" = yes ]; then event metadata not_applicable explicitly_skipped
+    elif [ "$SKIP_METADATA" = yes ] || [ "$METADATA_CONNECTION_SKIPPED" = yes ]; then event metadata not_applicable explicitly_skipped
     else event metadata not_available connection_not_supplied; fi
   fi
   if [ "$(printf '%s\n' "$SAS_HOMES" | wc -l)" -gt 1 ]; then event sas_instances partial only_selected_executable_batch_queried_other_instances_have_file_inventory; fi
@@ -1649,15 +1737,42 @@ collect_grid() {
     case $gcmd in lsid) run_bounded "$gcmd" "$COMMAND_TIMEOUT" "$gexe";; *) run_bounded "$gcmd" "$COMMAND_TIMEOUT" "$gexe" -w;; esac
     [ "$CMD_STATE" != completed ] || system_parse "$gcmd" grid "$CMD_OUT" "$gcmd read-only LSF query"
   done
+  collect_process_manager
+}
+collect_process_manager() {
+  pm_admin=
+  for pm_program in "${PM_BIN:+$PM_BIN/jadmin}" "${JS_BINDIR:+$JS_BINDIR/jadmin}"; do
+    if [ -n "$pm_program" ] && readable_executable "$pm_program"; then pm_admin=$pm_program; break; fi
+  done
+  if [ -z "$pm_admin" ] && has jadmin; then pm_admin=$(command -v jadmin); fi
+  if [ -z "$pm_admin" ]; then
+    event process_manager not_available jadmin_not_located
+    return
+  fi
+  # Set only the selected configuration directory, never source js.conf or
+  # installation scripts. These probes do not alter flows or daemon state.
+  if [ -n "$PM_ROOT" ]; then JS_ENVDIR=$PM_ROOT; export JS_ENVDIR; fi
+  run_bounded pm_version "$COMMAND_TIMEOUT" "$pm_admin" -V
+  [ "$CMD_STATE" != completed ] || system_parse pm_version grid "$CMD_OUT" 'jadmin -V; Process Manager version'
+  run_bounded pm_help "$COMMAND_TIMEOUT" "$pm_admin" -h
+  # PM releases differ. Query status only when the installed command lists the
+  # read-only showstatus subcommand; do not guess an administrative operation.
+  if LC_ALL=C grep -E '(^|[^[:alnum:]_])showstatus([^[:alnum:]_]|$)' "$CMD_OUT" "$S94_PRIVATE/command.err" >/dev/null 2>&1; then
+    run_bounded pm_status "$COMMAND_TIMEOUT" "$pm_admin" showstatus
+    [ "$CMD_STATE" != completed ] || system_parse pm_status grid "$CMD_OUT" 'jadmin showstatus; Process Manager status'
+  else event process_manager partial status_command_not_advertised_by_jadmin; fi
 }
 write_identity() {
   S94_CLIENT=$CLIENT S94_ENVIRONMENT=$ENVIRONMENT S94_SERVER_LABEL=$SERVER_LABEL S94_ROLES=$ROLES S94_HOST=$OBSERVED_HOST S94_COLLECTED_AT=$STARTED \
+  S94_SELECTED_ROLES=$SELECTED_ROLES S94_REPORT_IDENTITY=$REPORT_IDENTITY_APPLICABLE S94_TIER_ID=$TIER_ID \
   S94_ID=$COLLECTION_ID S94_VERSION=$VERSION S94_HASH_TOOL=$HASH_TOOL S94_OFFLINE=$OFFLINE S94_ARCHIVE_KIND=$ARCHIVE_KIND S94_FILE_CONTENT=$FILE_CONTENT \
   awk -f "$JSON_AWK" -f - > "$OUT/collection.json" <<'AWK'
 BEGIN {
   n=split(ENVIRON["S94_ROLES"],roles,","); r=""; for(i=1;i<=n;i++) r=r (r!=""?",":"") jquote(roles[i])
+  n=split(ENVIRON["S94_SELECTED_ROLES"],roles,","); selected=""; for(i=1;i<=n;i++) selected=selected (selected!=""?",":"") jquote(roles[i])
+  identity_scope=",\"selected_roles\":[" selected "],\"tier_identifier\":" jquote(ENVIRON["S94_TIER_ID"]) ",\"report_identity_applicable\":" (ENVIRON["S94_REPORT_IDENTITY"]=="yes"?"true":"false")
   hashed=ENVIRON["S94_HASH_TOOL"]!=""
-  print "{\"schema\":\"sas94-shell-collection-v1\",\"file_content\":" jquote(ENVIRON["S94_FILE_CONTENT"]) ",\"collector_version\":" jquote(ENVIRON["S94_VERSION"]) ",\"collection_id\":" jquote(ENVIRON["S94_ID"]) ",\"client\":" s94_string(ENVIRON["S94_CLIENT"]) ",\"environment\":" s94_string(ENVIRON["S94_ENVIRONMENT"]) ",\"hostname\":" s94_string(host) ",\"server_label\":" s94_string(ENVIRON["S94_SERVER_LABEL"]) ",\"roles\":[" r "],\"collected_utc\":" jquote(collected_at) ",\"mode\":" jquote(ENVIRON["S94_OFFLINE"]=="yes"?"offline_files_only":"live_linux_host") ",\"hash_algorithm\":" (hashed?"\"sha256\"":"null") ",\"hash_status\":" jquote(hashed?"completed":"not_available") ",\"archive_format\":" jquote(ENVIRON["S94_ARCHIVE_KIND"]) "}"
+  print "{\"schema\":\"sas94-shell-collection-v1\",\"file_content\":" jquote(ENVIRON["S94_FILE_CONTENT"]) ",\"collector_version\":" jquote(ENVIRON["S94_VERSION"]) ",\"collection_id\":" jquote(ENVIRON["S94_ID"]) ",\"client\":" (ENVIRON["S94_CLIENT"]!=""?s94_string(ENVIRON["S94_CLIENT"]):"null") identity_scope ",\"environment\":" s94_string(ENVIRON["S94_ENVIRONMENT"]) ",\"hostname\":" s94_string(host) ",\"server_label\":" s94_string(ENVIRON["S94_SERVER_LABEL"]) ",\"roles\":[" r "],\"collected_utc\":" jquote(collected_at) ",\"mode\":" jquote(ENVIRON["S94_OFFLINE"]=="yes"?"offline_files_only":"live_linux_host") ",\"hash_algorithm\":" (hashed?"\"sha256\"":"null") ",\"hash_status\":" jquote(hashed?"completed":"not_available") ",\"archive_format\":" jquote(ENVIRON["S94_ARCHIVE_KIND"]) "}"
 }
 AWK
 }
@@ -1698,11 +1813,9 @@ require review. A function definition is not a call; a companion file alone does
 not prove invocation. File presence and ownership do not prove service health,
 Run As identity, resolved dependencies or execution success.
 EOF
-  awk '
-    {line=$0; while(match(line,/"status":"[a-z_]+"/)) {s=substr(line,RSTART+10,RLENGTH-11); counts[s]++; line=substr(line,RSTART+RLENGTH)}}
-    END {bad=counts["failed"]+counts["partial"]+counts["not_available"]+counts["not_found"]+counts["inferred"]+counts["error"]+counts["conflict"];
-      print "{\"status\":\"" (bad?"partial":"completed") "\",\"status_markers\":{\"completed\":" (counts["completed"]+0) ",\"partial\":" (counts["partial"]+0) ",\"failed\":" (counts["failed"]+0) ",\"not_available\":" (counts["not_available"]+0) ",\"not_applicable\":" (counts["not_applicable"]+0) "},\"scope\":\"Status markers include file, event and fact limitations; review individual records. No operational acceptance was performed.\"}" }
-  ' "$OUT/validation/events.jsonl" "$OUT/evidence/files.jsonl" "$OUT"/collection/*/*.jsonl > "$OUT/validation/report.json"
+  # Count operation records once at their top level. Nested source/component
+  # statuses are evidence, not additional command or file failures.
+  awk -v mode=status_summary -f "$HUMAN_AWK" "$OUT/validation/events.jsonl" "$OUT/evidence/files.jsonl" "$OUT"/collection/*/*.jsonl > "$OUT/validation/report.json" || fail 'Falha ao resumir os estados de recolha.'
   set -- "$OUT/collection.json" "$OUT/validation/report.json" "$OUT/validation/events.jsonl" "$OUT/evidence/files.jsonl" "$OUT/evidence/original-files.jsonl" "$OUT"/collection/*/facts.jsonl
   for human_shard in "$OUT"/collection/*/facts-[0-9]*.jsonl; do
     [ ! -f "$human_shard" ] || set -- "$@" "$human_shard"
@@ -1763,11 +1876,6 @@ case $METAPARMS_STATUS in
   ambiguous|invalid_or_unreadable|changed_or_unreadable)
     event metadata_connection partial "$METAPARMS_STATUS" "${METAPARMS_FILE:-metaparms.sas}";;
 esac
-if [ "$FILE_CONTENT" = extracts ] && [ "$OFFLINE" = no ] && [ "$SKIP_SAS" = no ] && [ -n "$META_HOST" ] && [ -n "$SECRET_FILE" ] && readable_executable "$SAS_EXE"; then
-  say 'A consultar servidores, bibliotecas e ligações no Metadata...'
-  run_sas_phase metadata Collect-SAS94-Metadata.sas
-  META_COLLECTED=yes
-fi
 confirm_discovered_components || fail 'Não foi possível confirmar o âmbito; recolha não iniciada.'
 scalar_fact system collection.server_label "$SERVER_LABEL" operator_prompt server_label confirmed manual_user
 scalar_fact system collection.roles "$DECLARED_ROLES" operator_prompt 'roles; operator selection before discovery' confirmed manual_user
@@ -1784,30 +1892,39 @@ for engagement_field in dates customer_contacts sas_contacts preparation_summary
     FACT_HOST= scalar_fact system "engagement.$engagement_field" "$engagement_value" operator_prompt "engagement.$engagement_field; scope=environment; supplied by operator" confirmed manual_user
   else
     case $engagement_field in
-      customer_contacts|sas_contacts) event "engagement.$engagement_field" not_available 'Participants not supplied; confirm names and roles with the project team.' operator_prompt;;
+      customer_contacts|sas_contacts) event "engagement.$engagement_field" not_applicable 'Participants not supplied; confirm names and roles with the project team.' operator_prompt;;
     esac
   fi
 done
 if [ -n "$DOCUMENT_AUTHOR" ]; then
   FACT_HOST= scalar_fact system document.author "$DOCUMENT_AUTHOR" operator_prompt 'document_author; scope=report; supplied by operator' confirmed manual_user
 else
-  event document.author not_available author_not_supplied
+  if [ "$REPORT_IDENTITY_APPLICABLE" = yes ]; then event document.author not_applicable optional_not_supplied; fi
 fi
 FACT_HOST= scalar_fact system document.collection_date "${STARTED%%T*}" 'date -u +%Y-%m-%dT%H:%M:%SZ' 'collection_start_utc; default report month; visual review required' confirmed collection_execution
 if [ -n "$CUSTOMER_WEBSITE" ]; then
   FACT_HOST= scalar_fact system identity.customer_website "$CUSTOMER_WEBSITE" operator_prompt 'customer_website; purpose=report_logo_lookup' confirmed manual_user
 else
-  event identity.customer_website not_available 'Official website not supplied; logo lookup needs a project website or approved image.' operator_prompt
+  if [ "$REPORT_IDENTITY_APPLICABLE" = yes ]; then event identity.customer_website not_applicable optional_not_supplied operator_prompt; fi
 fi
 # This is an environment-wide operator assertion, never a host-count inference.
 if [ -n "$DEPLOYMENT_TYPE" ]; then
   FACT_HOST= scalar_fact system deployment.type "$DEPLOYMENT_TYPE" operator_prompt "$DEPLOYMENT_LOCATOR" confirmed manual_user
 else
-  event deployment.type not_available 'No operator override; deployment will be evaluated from consolidated evidence at the report workstation.' operator_prompt
+  event deployment.type not_applicable 'No operator override; deployment will be evaluated from consolidated evidence at the report workstation.' operator_prompt
 fi
 for pair in sas_home config_root depot plan; do
   case $pair in sas_home) pv=$SAS_HOME; pk=home;; config_root) pv=$CONFIG_ROOT; pk=config;; depot) pv=$DEPOT; pk=depot;; plan) pv=$PLAN; pk=plan;; esac
-  ps=confirmed; [ -n "$pv" ] || ps=not_found
+  if [ -z "$pv" ]; then
+    case $pair in
+      depot|plan)
+        if [ "$REPORT_IDENTITY_APPLICABLE" = no ]; then event "selected_path.$pair" not_applicable outside_selected_metadata_tier
+        else event "selected_path.$pair" not_applicable optional_not_supplied; fi;;
+      *) event "selected_path.$pair" not_applicable optional_not_supplied;;
+    esac
+    continue
+  fi
+  ps=confirmed
   if [ -n "$pv" ] && ! readable_dir "$pv" && ! readable_file "$pv"; then ps=not_found; event selected_path not_available missing_or_unreadable "$pv"; fi
   if [ "$OFFLINE" = yes ]; then scalar_fact sas_installation collection.input_roots.$pair "$pv" operator_prompt "$pair; offline input path, not installed path" "$ps" manual_user
   else scalar_fact sas_installation sas.paths.$pk "$pv" operator_prompt "$pair; operator-selected path, availability recorded" "$ps" manual_user; fi
@@ -1829,6 +1946,7 @@ if [ "$FILE_CONTENT" = extracts ] && [ "$OFFLINE" = no ]; then
     hotfix_state=not_found
     readable_dir "$hotfix_path" && hotfix_state=confirmed
     scalar_fact sas_installation sas.paths.hotfix_directory "$hotfix_path" "$hotfix_path" 'directory existence/read/search access only; not proof of installed hotfixes' "$hotfix_state" live_system
+    [ "$SAS_REQUIRED" = yes ] || continue
     for config_kind in foundation_config foundation_nls_config; do
       case $config_kind in
         foundation_config) foundation_cfg=$summary_home/SASFoundation/9.4/sasv9.cfg;;
@@ -1892,19 +2010,7 @@ if has tar; then
   fi
 fi
 section 'Recolha terminada'
-awk '
-  /"status":"completed"/ {state="completed"}
-  /"status":"partial"/ {state="partial"}
-  {if (match($0,/"failed":[0-9]+/)) {
-    failures=substr($0,RSTART+9,RLENGTH-9)+0
-  }}
-  END {
-    if (state=="completed") print "Estado: concluída."
-    else if (state=="partial") print "Estado: parcial — rever antes de gerar o relatório."
-    else print "Estado: indisponível — consultar os detalhes."
-    if (failures>0) print "Registos com falha: " failures
-  }
-' "$OUT/validation/report.json"
+awk -v mode=status_console -f "$HUMAN_AWK" "$OUT/validation/report.json"
 say ''
 say "Pacote: ${ARCHIVE:-não criado; utilizar a pasta de resultados}"
 say ''

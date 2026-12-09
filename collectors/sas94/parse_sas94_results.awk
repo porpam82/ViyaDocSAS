@@ -4,6 +4,7 @@
 # Input is bounded by the shell; this parser also bounds records and graph joins.
 BEGIN {
     rs_check = mode ~ /_check$/
+    rs_batch_error = ENVIRON["S94_BATCH_ERROR"] == "yes"
     rs_family = mode ~ /^runtime/ ? "runtime" : "metadata"
     if (mode != "runtime" && mode != "metadata" && mode != "endpoints" && mode != "components" &&
         mode != "runtime_check" && mode != "metadata_check") {
@@ -95,7 +96,7 @@ FNR == 1 {
     } else if (rs_n != rs_columns) rs_problem("csv_column_count", rs_start)
     else {
         rs_rows++
-        if (rs_rows > 50000) {
+        if (rs_rows > 500000) {
             rs_problem("csv_row_limit", rs_start)
             rs_file_bad = 1
         } else rs_record(rs_n, rs_start)
@@ -107,7 +108,7 @@ END {
     if (s94_helper_failed) exit 2
     if (rs_file != "") rs_finish_file()
     if (rs_check) {
-        rs_complete = !rs_failed
+        rs_complete = !rs_failed && !rs_batch_error
         for (rs_name in rs_expected)
             if (index(rs_name, rs_family "-") == 1 && !rs_headers[rs_name]) rs_complete = 0
         if (rs_family == "runtime") {
@@ -529,7 +530,7 @@ function rs_graph(line, valid,    uri,type,attr,k,n,target,association) {
     if (uri == "" || type == "") return
     if (rs_base != "metadata-objects.csv" && rs_base != "metadata-attributes.csv" && rs_base != "metadata-associations.csv") return
     if (!(uri in rs_type)) {
-        if (++rs_objects > 5000) { rs_problem("endpoint_object_limit", line); return }
+        if (++rs_objects > 20000) { rs_problem("endpoint_object_limit", line); return }
         rs_type[uri] = type
         rs_uri_order[rs_objects] = uri
         rs_object_source[uri] = source
@@ -620,7 +621,7 @@ function rs_emit_endpoints(    i,uri,n,names,j,name,k,refs,conflicts,hostvalue,p
     oldhost = host
     oldsource = source
     n = split("Name HostName Port CommunicationProtocol ApplicationProtocol Service RemoteAddress", names, " ")
-    for (i = 1; i <= rs_objects && i <= 5000; i++) {
+    for (i = 1; i <= rs_objects && i <= 20000; i++) {
         uri = rs_uri_order[i]
         if (rs_type[uri] != "TCPIPConnection" && rs_type[uri] != "SASClientConnection") continue
         refs = "{"
@@ -662,7 +663,7 @@ function rs_emit_endpoints(    i,uri,n,names,j,name,k,refs,conflicts,hostvalue,p
                ",\"service\":" ((uri SUBSEP "Service" in rs_attr) && !rs_attr_conflict[uri SUBSEP "Service"] ? jquote(service) : "null") \
                ",\"url\":" (url == "" ? "null" : jquote(url)) ",\"contexts\":" contexts ",\"relations\":[" relations "]" \
                ",\"field_sources\":" refs ",\"conflicting_attributes\":[" conflicts "],\"context_scan_complete\":" (rs_context_complete ? "true" : "false") \
-               ",\"query_completed\":" (rs_meta_summary && rs_meta_step && !rs_meta_bad ? "true" : "false") ",\"operationally_tested\":false}"
+               ",\"query_completed\":" (rs_meta_summary && rs_meta_step && !rs_meta_bad && !rs_batch_error ? "true" : "false") ",\"operationally_tested\":false}"
         status = conflicts != "" || rs_type_conflict[uri] ? "conflict" : "confirmed"
         # Endpoint host is the configured destination, not the physical host
         # that ran the Metadata query. Preserve the query scope separately.
@@ -901,10 +902,10 @@ function rs_component_endpoints(uri,    queue,depth,visited,parent,parentedge,ed
 function rs_emit_components(    oldhost,oldsource,querycomplete,i,uri,type,machines,relations,paths,endpoints,contexts,refs,conflicts,names,n,j,name,k,limitations,json,status,collectionstatus) {
     oldhost = host
     oldsource = source
-    querycomplete = rs_meta_summary && rs_meta_step && !rs_meta_bad && !rs_failed && rs_meta_server && rs_meta_repository
+    querycomplete = rs_meta_summary && rs_meta_step && !rs_meta_bad && !rs_batch_error && !rs_failed && rs_meta_server && rs_meta_repository
     for (name in rs_expected)
         if (index(name, "metadata-") == 1 && !rs_headers[name]) querycomplete = 0
-    for (i = 1; i <= rs_objects && i <= 5000; i++) {
+    for (i = 1; i <= rs_objects && i <= 20000; i++) {
         uri = rs_uri_order[i]
         if (!rs_is_component(rs_type[uri])) continue
         source = rs_object_source[uri]

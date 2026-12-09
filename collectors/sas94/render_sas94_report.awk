@@ -1,6 +1,7 @@
 # Human-readable views of collector-owned JSONL. POSIX awk; no source scripts
 # are executed, and original configuration/credentials are never reopened.
 BEGIN {
+  if(mode!="status_summary" && mode!="status_console") {
   report_dir=ENVIRON["S94_REPORT_DIR"]
   collection_dir=ENVIRON["S94_COLLECTION_DIR"]
   if(collection_dir==""){collection_dir=report_dir;sub(/\/reports$/, "", collection_dir)}
@@ -15,6 +16,7 @@ BEGIN {
   registry_files["all"]="DEPLOYMENT_REGISTRY_HISTORICO.txt"
   for(argument=1;argument<ARGC;argument++)
     if(ARGV[argument]~/\/collection\/sas_configuration\/components(-[0-9]+)?[.]jsonl$/)component_input=1
+  }
 }
 function utf8(n) {
   if(n<128) return sprintf("%c",n)
@@ -75,7 +77,49 @@ function get(s,key,    p,k,v) {
   }
   return ""
 }
+# Events and file inventory are operation records. Evidence findings are
+# reported separately so projections cannot multiply the operation counter.
+function operation_outcome(row,    s,d,o) {
+  s=get(row,"status");d=get(row,"detail");if(d=="")d=get(row,"reason")
+  if(s=="failed" || s=="error")return "FAILED"
+  if(d~/^(explicitly_skipped|optional_not_supplied|operator_excluded_additional_component)$/)return "SKIPPED"
+  if(s=="not_applicable")return "NOT_APPLICABLE"
+  if(s=="completed" || s=="confirmed")return "SUCCESS"
+  return "WARNING"
+}
+mode=="status_console" {console_report=$0;next}
+mode=="status_summary" {
+  if(FILENAME~/\/(validation\/events|evidence\/files)[.]jsonl$/) {
+    outcome=operation_outcome($0);operation_counts[outcome]++;operations++
+    legacy_counts[get($0,"status")]++
+  } else {
+    s=get($0,"status")
+    if(s=="error" || s=="failed")evidence_errors++
+    else if(s=="conflict")evidence_conflicts++
+    else if(s=="inferred" || s=="not_found" || s=="partial" || s=="not_available")evidence_warnings++
+  }
+  next
+}
+function summary_json(    names,n,i,k,counts,bad) {
+  n=split("SUCCESS NOT_APPLICABLE SKIPPED WARNING FAILED",names," ");counts=""
+  for(i=1;i<=n;i++) {k=names[i];counts=counts (i>1?",":"") "\"" k "\":" (operation_counts[k]+0)}
+  bad=operation_counts["FAILED"]+operation_counts["WARNING"]+evidence_errors+evidence_conflicts+evidence_warnings
+  print "{\"status\":\"" (bad?"partial":"completed") "\",\"outcome\":\"" (operation_counts["FAILED"]+evidence_errors?"FAILED":bad?"WARNING":"SUCCESS") "\",\"outcomes\":{" counts "},\"operations\":" (operations+0) ",\"effective_failures\":" (operation_counts["FAILED"]+0) ",\"evidence_findings\":{\"errors\":" (evidence_errors+0) ",\"conflicts\":" (evidence_conflicts+0) ",\"warnings\":" (evidence_warnings+0) "},\"status_markers\":{\"completed\":" (legacy_counts["completed"]+0) ",\"partial\":" (legacy_counts["partial"]+0) ",\"failed\":" (operation_counts["FAILED"]+0) ",\"not_available\":" (legacy_counts["not_available"]+0) ",\"not_applicable\":" (legacy_counts["not_applicable"]+0) "},\"scope\":\"One top-level event or file inventory record per count; nested projections excluded. Evidence findings separate. Raw exit codes retained. No operational acceptance performed.\"}"
+}
+function outcome_counts(row,    counts,n,names,i,findings) {
+  counts=get(row,"outcomes");if(counts=="")return
+  n=split("SUCCESS NOT_APPLICABLE SKIPPED WARNING FAILED",names," ")
+  for(i=1;i<=n;i++)print names[i] ": " (get(counts,names[i])+0)
+  findings=get(row,"evidence_findings")
+  if(get(findings,"errors")+get(findings,"conflicts")+get(findings,"warnings")>0)
+    print "Limitações dos factos: " (get(findings,"errors")+0) " erros; " (get(findings,"conflicts")+0) " conflitos; " (get(findings,"warnings")+0) " avisos."
+}
 function state(s) {
+  if(s=="SUCCESS")return "recolhido"
+  if(s=="NOT_APPLICABLE")return "não aplicável"
+  if(s=="SKIPPED")return "ignorado pelo utilizador"
+  if(s=="WARNING")return "aviso; requer revisão"
+  if(s=="FAILED")return "falhou"
   if(s=="completed" || s=="confirmed")return "recolhido"
   if(s=="partial" || s=="inferred")return "parcial; requer revisão"
   if(s=="failed" || s=="error")return "falhou"
@@ -444,7 +488,7 @@ function component_summary() {
 }
 
 FILENAME~/\/collection[.]json$/ {identity=$0;next}
-FILENAME~/\/validation\/report[.]json$/ {overall=get($0,"status");next}
+FILENAME~/\/validation\/report[.]json$/ {overall=get($0,"status");summary_record=$0;next}
 FILENAME~/\/validation\/events[.]jsonl$/ {
   p=get($0,"probe");s=get($0,"status");d=get($0,"detail")
   if(p=="metadata_connection" && d=="literal_metaparms_loaded")connection=get($0,"source")
@@ -455,10 +499,10 @@ FILENAME~/\/validation\/events[.]jsonl$/ {
     if(d=="no_query_output_directory")no_output[p]=1
   }
   if(p~/^sas_(metadata|runtime)_validation$/){sub(/_validation$/,"",p);query_validation[p]=s}
-  if(s=="failed") {
+  if(operation_outcome($0)=="FAILED") {
     failures++;failure[failures]=p ": " reason(d)
   }
-  if(s=="partial") {
+  if(operation_outcome($0)=="WARNING") {
     k=p SUBSEP d
     if(!limit_count[k]++) {limit_order[++limits]=k;limit_label[k]=reason(d)}
   }
@@ -477,7 +521,10 @@ FILENAME~/\/evidence\/files[.]jsonl$/ {
   } else if(projection!="") {
     projection_source[projection]=path
   } else inventoried++
-  if(s=="partial" || s=="not_available" || s=="failed")file_gaps++
+  o=operation_outcome($0)
+  if(o=="WARNING" || o=="FAILED")file_gaps++
+  if(o=="FAILED") {failures++;failure[failures]=path ": " reason(d)}
+  if(get($0,"outcome")!="")states[n]=o
   next
 }
 FILENAME~/\/evidence\/original-files[.]jsonl$/ {
@@ -522,10 +569,17 @@ FILENAME~/\/evidence\/configuration\/[0-9]+-.*[.]jsonl$/ {
   next
 }
 END {
+  if(mode=="status_summary") {summary_json();exit}
+  if(mode=="status_console") {
+    print get(console_report,"status")=="completed"?"Estado: concluída.":"Estado: parcial — rever avisos e falhas antes de gerar o relatório."
+    outcome_counts(console_report)
+    print "Falhas efetivas de recolha: " (get(console_report,"effective_failures")+0)
+    exit
+  }
   tree_finish()
   commands_report()
   print "RELATÓRIO DA RECOLHA SAS 9.4"
-  print "Cliente: " get(identity,"client")
+  if(get(identity,"client")!="")print "Cliente: " get(identity,"client")
   print "Ambiente: " get(identity,"environment")
   print "Servidor registado pelo Collector: " get(identity,"hostname")
   print "Data/hora UTC: " get(identity,"collected_utc")
@@ -535,6 +589,8 @@ END {
   print "RESULTADO: " (overall=="completed"?"CONCLUÍDA":"PARCIAL — rever as falhas e lacunas antes de gerar o documento.")
   if(original_count || get(identity,"file_content")=="original")print "Os ficheiros originais serão analisados na aplicação após importar o pacote."
   print "Este relatório descreve a extração de informação; não certifica o funcionamento do ambiente SAS."
+  outcome_counts(summary_record)
+  print "Contagens de operações; limitações dos factos constam de validation/report.json."
   title("1. CONSULTAS SAS")
   if(connection!="")print "Ligação Metadata lida de: " connection "\nDriver de ligação privado; não incluído no pacote.\n"
   phase("Metadata — servidores, bibliotecas e ligações","sas_metadata")

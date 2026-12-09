@@ -28,11 +28,11 @@
   %local _s94r_saved _s94r_ready _s94r_dir _s94r_data_rc _s94r_library_rc
          _s94r_library_count _s94r_product_rc _s94r_setinit_rc
          _s94r_product_route_rc _s94r_setinit_route_rc;
-  %let _s94r_saved=%sysfunc(getoption(source,keyword))
-                   %sysfunc(getoption(source2,keyword))
-                   %sysfunc(getoption(mprint,keyword))
-                   %sysfunc(getoption(mlogic,keyword))
-                   %sysfunc(getoption(symbolgen,keyword));
+  %let _s94r_saved=%sysfunc(getoption(source))
+                   %sysfunc(getoption(source2))
+                   %sysfunc(getoption(mprint))
+                   %sysfunc(getoption(mlogic))
+                   %sysfunc(getoption(symbolgen));
   options nosource nosource2 nomprint nomlogic nosymbolgen;
   %let _s94r_ready=0;
   %let _s94r_library_count=0;

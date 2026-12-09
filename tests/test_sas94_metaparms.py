@@ -112,7 +112,7 @@ def test_other_tiers_keep_runtime_without_metadata_even_if_file_exists(tmp_path,
     assert code == 0, transcript
     assert 'Consulta Metadata' not in transcript and 'Password Metadata' not in transcript
     assert not (trace / 'metadata-argv.txt').exists()
-    assert (trace / 'runtime-argv.txt').exists()
+    assert (trace / 'runtime-argv.txt').exists() == (roles != '3')
     directory, _, _ = package(output)
     assert any(e.get('detail') == 'outside_selected_metadata_tier' for e in events(directory))
 

@@ -51,6 +51,7 @@ function c_init_types() {
     c_types["environment_manager"] = "middle-tier"
     c_types["environment_manager_agent"] = "custom"
     c_types["sas_grid_server"] = "grid"
+    c_types["process_manager"] = "grid"
     c_types["lsf_cluster"] = "grid"
     c_types["lsf_control"] = "grid-control,grid"
     c_types["lsf_execution"] = "grid-execution,grid"
@@ -269,6 +270,7 @@ function c_signature(i,    p,b,dir,parent,typ,strong,root) {
     else if (b ~ /^postgresql([.]auto|[.]usermods)?[.]conf$/) { root = c_data_server_root(i); typ = c_data_server_type(root) }
     else if (b ~ /^pg_(hba|ident)[.]conf$/) { root = c_data_server_root(i); typ = c_data_server_type(root); strong = "candidate" }
     else if (b == "sas.servers" || b == "level_env.sh") typ = "configuration_level"
+    else if (b == "js.conf") typ = "process_manager"
     else if (b == "lsf.conf" || b == "lsf.shared" || b ~ /^lsf\.cluster\./) typ = "lsf_cluster"
     else if (b == "server.xml" && parent == "conf") { typ = "web_app_server"; root = c_parent(dir); strong = "candidate" }
     else if (b == "server.xml") { typ = "web_app_server"; strong = "candidate" }
@@ -344,6 +346,7 @@ function c_fallback(i, id,    b,typ) {
     if (b == "deploymentregistry.txt") return "registry_text"
     if (b ~ /[.]response(file)?$/) return "response"
     if (b ~ /^sas94_.*[.]txt$/ || b ~ /[.]sid$/) return "sid"
+    if (b == "js.conf") return "grid"
     if (b ~ /^lsf\.(conf|shared|cluster\..+)$/ || b ~ /^lsb\.(queues|hosts|params)$/) return "grid"
     if (b ~ /^(autoexec[^\/]*|appserver_autoexec(_usermods)?)\.sas$/) return "sas"
     if (b ~ /^postgresql([.]auto|[.]usermods)?[.]conf$/) return "postgresql"

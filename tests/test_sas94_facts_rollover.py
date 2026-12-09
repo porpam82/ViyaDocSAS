@@ -64,6 +64,24 @@ def test_record_budget_prevents_a_package_exceeding_importer_limit(tmp_path):
     source = tmp_path / 'source'
     source.write_text('first\nsecond\n')
     command = f'append_facts {shlex.quote(str(target))} {shlex.quote(str(source))}'
-    result = shell(tmp_path, ['STRUCTURED_RECORDS=99998', command, command, ':'])
+    result = shell(tmp_path, ['STRUCTURED_RECORDS=499998', command, command, ':'])
     assert 'structured_output_record_limit' in result.stdout
     assert target.read_bytes() == source.read_bytes()
+
+
+def test_large_sas_query_splits_at_record_boundaries_without_losing_rows(tmp_path):
+    domain = tmp_path / 'out/collection/metadata'
+    domain.mkdir(parents=True)
+    source = tmp_path / 'query.jsonl'
+    row = b'{"value":"' + b'x' * 4096 + b'"}\n'
+    source.write_bytes(row * 5000)
+    target = domain / 'facts.jsonl'
+    code = SOURCE.read_text()
+    helper = code[code.index('append_sas_facts() {'):code.index('sas_literal() {')]
+    result = shell(tmp_path, [helper,
+        f'append_sas_facts {shlex.quote(str(target))} {shlex.quote(str(source))}'])
+    assert not result.stdout and not result.stderr
+    chunks = [target, *sorted(domain.glob('facts-*.jsonl'))]
+    assert len(chunks) == 2 and all(p.stat().st_size <= LIMIT for p in chunks)
+    assert b''.join(p.read_bytes() for p in chunks) == source.read_bytes()
+    assert all(p.read_bytes().endswith(b'\n') for p in chunks)

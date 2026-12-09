@@ -29,7 +29,9 @@ def test_large_flat_configuration_directory_yields_to_other_installation_roots(t
     # A single directory exceeds the collection limit. Directory-level BFS
     # alone would still starve deploymntreg; the scanner must yield in chunks.
     for number in range(420):
-        put(config, 'Noise/entry-{:04}.txt'.format(number), 'synthetic application payload\n')
+        # Only configuration candidates consume the scan-entry budget;
+        # arbitrary .txt payloads have been excluded since the raw collector.
+        put(config, 'Noise/entry-{:04}.cfg'.format(number), '-MEMSIZE 1G\n')
     registry = put(installation, 'deploymntreg/registry.xml',
                    '<Registry><Key name="Machine"><Key name="COMMON">'
                    '<Value name="sashome" data="/fixture/installed-home"/>'
@@ -104,13 +106,17 @@ def test_retained_configuration_copies_are_visible_without_populating_live_param
     retained = put(config, 'Finance/WorkspaceServer/sasv9_20200101.cfg',
                    '-MEMSIZE 99G\n-METASERVER DO_NOT_IMPORT_HISTORICAL_HOST\n')
     old = put(config, 'Finance/WorkspaceServer/sasv9.cfg.old', '-MEMSIZE 98G\n')
+    old_named = put(config, 'Finance/WorkspaceServer/sasv9_old.cfg', '-MEMSIZE 98G\n')
     dated = put(config, 'Finance/WorkspaceServer/sasv9_usermods_21102026.cfg', '-MEMSIZE 97G\n')
     result, output = run(tmp_path, '--offline', '--config-root', config)
     assert result.returncode == 0, result.stderr
     directory, _, bundle = package(output)
     inventory = {row['path']: row for row in records(directory / 'evidence/files.jsonl')}
     assert inventory[str(current)]['status'] == 'completed'
-    for path in (retained, old, dated):
+    # A .cfg.old payload is outside the selected configuration extensions;
+    # retained copies ending in .cfg remain visible as historical candidates.
+    assert str(old) not in inventory
+    for path in (retained, old_named, dated):
         assert inventory[str(path)]['lifecycle'] == 'historical_candidate'
         assert inventory[str(path)]['status'] == 'partial'
         assert inventory[str(path)]['sha256'] is None

@@ -23,10 +23,10 @@ from .original_files import PARSER_MODES, PACKAGE_PARSE_TIMEOUT, parse_original
 
 
 SCHEMA = 'sas94-shell-collection-v1'
-MAX_FILES = 10000
+MAX_FILES = 50000
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_TOTAL_BYTES = 512 * 1024 * 1024
-MAX_RECORDS = 100000
+MAX_RECORDS = 500000
 MAX_LINE_BYTES = 1024 * 1024
 MANIFEST = 'manifest/files.jsonl'
 CHECKSUMS = 'manifest/SHA256SUMS'
@@ -294,6 +294,19 @@ def _safe_object(value, label):
         raise ValueError('Unsafe ' + label + ' in shell collection')
 
 
+def _operation_outcome(row, reason_key):
+    if 'outcome' not in row:
+        return  # Legacy packages retain their recorded states.
+    state, reason = row.get('status'), row.get(reason_key)
+    expected = ('FAILED' if state in ('failed', 'error') else
+                'SKIPPED' if reason in ('explicitly_skipped', 'optional_not_supplied',
+                                       'operator_excluded_additional_component') else
+                'NOT_APPLICABLE' if state == 'not_applicable' else
+                'SUCCESS' if state in ('completed', 'confirmed') else 'WARNING')
+    if row['outcome'] != expected:
+        raise ValueError('Inconsistent shell operation outcome')
+
+
 def _digest_value(value):
     if value is not None and (not isinstance(value, str) or not re.fullmatch(r'[0-9a-fA-F]{64}', value)):
         raise ValueError('Invalid declared SHA-256 in shell collection')
@@ -308,13 +321,31 @@ def _verify(payloads):
     if not isinstance(envelope, dict) or envelope.get('schema') != SCHEMA:
         raise ValueError('Unsupported shell collection schema')
     _safe_object(envelope, 'envelope')
-    for field in ('client', 'environment', 'hostname', 'collection_id', 'collector_version', 'collected_utc'):
+    for field in ('environment', 'hostname', 'collection_id', 'collector_version', 'collected_utc'):
         if (not isinstance(envelope.get(field), str) or not envelope[field].strip()
                 or re.search(r'[\x00-\x1f\x7f]', envelope[field])):
             raise ValueError('Shell collection has an invalid identity field')
     roles = envelope.get('roles')
     if not isinstance(roles, list) or not roles or any(not isinstance(r, str) or not r for r in roles):
         raise ValueError('Shell collection roles must be a nonempty string list')
+    # v5.2.58 deliberately asks report identity only on Metadata/SingleMachine.
+    # Legacy packages still require client; missing identity needs an explicit
+    # selected-tier declaration, independent of discovery's effective roles.
+    selected = envelope.get('selected_roles')
+    applicability = envelope.get('report_identity_applicable')
+    if 'report_identity_applicable' in envelope:
+        allowed = {'metadata', 'compute', 'workspace', 'object-spawner', 'stored-process',
+                   'middle-tier', 'web', 'grid', 'grid-control', 'grid-execution',
+                   'visual-analytics', 'vaar', 'lasr', 'all', 'auto', 'custom'}
+        if (type(applicability) is not bool or not isinstance(selected, list) or not selected
+                or any(not isinstance(r, str) or r not in allowed for r in selected)
+                or applicability != ('metadata' in selected)):
+            raise ValueError('Invalid shell report identity scope')
+    client = envelope.get('client')
+    deferred = applicability is False and client is None
+    if not deferred and (not isinstance(client, str) or not client.strip()
+                         or re.search(r'[\x00-\x1f\x7f]', client)):
+        raise ValueError('Shell collection has an invalid client identity')
     if envelope.get('hash_algorithm') == 'sha256' and envelope.get('hash_status') == 'completed':
         hash_available = True
     elif envelope.get('hash_algorithm') is None and envelope.get('hash_status') == 'not_available':
@@ -764,7 +795,8 @@ def _original_facts(payloads, originals, envelope, source_hashes, events):
         delegates.append((parse_system_sources, system_entries, {}))
     if sas_entries:
         from .raw_sas_results import parse_sas_results
-        delegates.append((parse_sas_results, sas_entries, {'identity_entries': system_entries}))
+        delegates.append((parse_sas_results, sas_entries, {'identity_entries': system_entries,
+                                                       'diagnostic_entries': originals}))
     for parser, entries, options in delegates:
         rows, parser_events = parser(payloads, entries, timeout=deadline - time.monotonic(), **options)
         for event in parser_events:
@@ -812,6 +844,7 @@ def read_shell_collection(path):
     source_hashes = {}
     for _, row in inventory:
         _safe_object(row, 'file inventory')
+        _operation_outcome(row, 'reason')
         original = row.get('path')
         if not isinstance(original, str) or not original:
             raise ValueError('Shell file inventory requires an original path')
@@ -873,6 +906,7 @@ def read_shell_collection(path):
     events = []
     for _, event in _records(payloads['validation/events.jsonl']):
         _safe_object(event, 'validation event')
+        _operation_outcome(event, 'detail')
         if not isinstance(event.get('status'), str) or event['status'] not in STATE_MAP:
             raise ValueError('Invalid shell validation event state')
         events.append(event)
@@ -906,7 +940,10 @@ def read_shell_collection(path):
                       'hash_basis': 'received_payload_set_computed_on_analysis_machine',
                       'manifest_sha256': _hash(payloads[MANIFEST]),
                       'integrity_verified': verification['verified'], 'verification': verification,
-                      'operator_roles': envelope['roles'], 'server_label': envelope.get('server_label')}
+                      'operator_roles': envelope['roles'], 'server_label': envelope.get('server_label'),
+                      'selected_roles': envelope.get('selected_roles', envelope['roles']),
+                      'report_identity_deferred': (envelope.get('report_identity_applicable') is False
+                                                   and envelope.get('client') is None)}
     collection = {**envelope, 'schema': 'sas94-collection-v1',
                   'mode': envelope.get('mode', 'live_linux_host'), 'facts': facts, 'events': events,
                   'validation': {**report, 'events': events, 'shell_package': verification}}

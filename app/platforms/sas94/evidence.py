@@ -49,12 +49,12 @@ def _identifier(*values):
     return _hash(_json(values).encode('utf-8'))[:24]
 
 
-def _blank_bundle(client, environment):
-    if not client or safe_value(client) is None:
+def _blank_bundle(client, environment, *, allow_missing_client=False):
+    if not (allow_missing_client and client is None) and (not client or safe_value(client) is None):
         raise ValueError('A non-secret client/project identity is required')
     if safe_value(environment) is None:
         raise ValueError('Invalid environment identity')
-    return {'schema': SCHEMA, 'client': str(client), 'environment': environment or 'unknown',
+    return {'schema': SCHEMA, 'client': str(client) if client is not None else None, 'environment': environment or 'unknown',
             'analyzed_utc': _now(), 'sources': [], 'facts': [], 'hosts': [], 'inventories': {},
             'events': [], 'validation': {},
             'policy': {'confirmation': 'Extraction integrity; consult evidence_class for planning/configuration/licence/live scope.',
@@ -180,8 +180,9 @@ def _operator_context(bundle, *, package_source=None, collected_at=None):
         source['package'] = package_source
     bundle['sources'].append(source)
     out = _Output(bundle, source)
-    out.fact('identity.client', values['client'], locator='operator-argument:client',
-             method='manual', evidence_class='operator_assertion')
+    if values['client'] is not None:
+        out.fact('identity.client', values['client'], locator='operator-argument:client',
+                 method='manual', evidence_class='operator_assertion')
     environment = values['environment']
     if str(environment).strip().casefold() in {'', 'unknown', 'por confirmar', 'unspecified'}:
         environment = None
@@ -246,7 +247,7 @@ def analyze_sources(path, *, client, environment='unknown', source_bindings=None
     root = _check_local_path(path)
     if root.is_file() and root.suffix.lower() in {'.zip', '.json'}:
         bundle = load_collection(root)
-        if str(bundle['client']).casefold() != str(client).casefold():
+        if bundle.get('client') is not None and str(bundle['client']).casefold() != str(client).casefold():
             raise ValueError('Collection client does not match the requested case')
         if environment != 'unknown' and bundle.get('environment') != environment:
             raise ValueError('Collection environment does not match the requested case')
@@ -657,7 +658,11 @@ COLLECTION_CATEGORIES = {'sas.products': 'products', 'sas.hotfixes': 'hotfixes',
 
 
 def _adapt_collection(collection, package_source):
-    bundle = _blank_bundle(collection.get('client'), collection.get('environment'))
+    deferred = package_source.get('report_identity_deferred') is True
+    bundle = _blank_bundle(collection.get('client'), collection.get('environment'),
+                           allow_missing_client=deferred)
+    if deferred:
+        bundle['report_identity_pending'] = True
     hostname = collection.get('hostname')
     when = collection.get('collected_utc')
     package_id = collection.get('collection_id') or _identifier(package_source, when)
@@ -992,10 +997,15 @@ def consolidate(packages):
     bundles = [copy.deepcopy(item) if isinstance(item, dict) else load_collection(item) for item in packages]
     if not bundles:
         raise ValueError('At least one collection is required')
-    identities = {(str(b.get('client', '')).casefold(), str(b.get('environment', '')).casefold()) for b in bundles}
-    if len(identities) != 1:
+    environments = {str(b.get('environment', '')).strip().casefold() for b in bundles}
+    clients = {str(b['client']).strip().casefold() for b in bundles if b.get('client')}
+    if (len(environments) != 1 or not next(iter(environments)) or len(clients) > 1
+            or any(not b.get('client') and b.get('report_identity_pending') is not True for b in bundles)):
         raise ValueError('Cannot consolidate different or unspecified client/environment identities')
-    result = _blank_bundle(bundles[0]['client'], bundles[0]['environment'])
+    owner = next((b for b in bundles if b.get('client')), bundles[0])
+    result = _blank_bundle(owner.get('client'), owner['environment'], allow_missing_client=not clients)
+    if not clients:
+        result['report_identity_pending'] = True
     source_ids, fact_ids, row_ids, hosts = set(), set(), set(), {}
     def stable_body(record):
         return {k: v for k, v in record.items() if k not in {'analyzed_at', 'record_sha256'}}

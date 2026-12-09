@@ -18,14 +18,14 @@ CONFIG_PARSER_MODES = frozenset({
 SYSTEM_FILE_MODES = frozenset({'os', 'cpu', 'memory', 'interfaces', 'manufacturer', 'model'})
 SYSTEM_PARSER_MODES = frozenset({'os', 'cpu', 'memory', 'interfaces', 'scalar', 'lscpu', 'df',
                                'ip', 'processes', 'passwd', 'group', 'account_groups', 'service',
-                               'depot', 'depot_human', 'lsid', 'bhosts', 'bqueues'})
+                               'depot', 'depot_human', 'lsid', 'bhosts', 'bqueues', 'pm_version', 'pm_status'})
 PARSER_MODES = CONFIG_PARSER_MODES | {'command:stdout', 'sas:runtime', 'sas:metadata'} | {
     'system:' + mode for mode in SYSTEM_FILE_MODES}
 MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 PARSER_TIMEOUT = 30
-# A real multi-component configuration package alone takes about 107 seconds;
-# command and SAS-result parsing share this explicit five-minute package budget.
-PACKAGE_PARSE_TIMEOUT = 300
+# Configuration, command and large Metadata parsing share this bounded
+# ten-minute budget; individual parser invocations retain their own limits.
+PACKAGE_PARSE_TIMEOUT = 600
 PARSER_ROOT = Path(__file__).resolve().parents[3] / 'collectors' / 'sas94'
 # POSIX sh measures -f in 512-byte blocks. The Python read also enforces 16 MiB.
 # exec makes the AWK process itself the process killed on a timeout.

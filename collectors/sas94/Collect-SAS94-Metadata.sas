@@ -33,7 +33,7 @@
   get_metadata_auth_domain_connections_s9.sas (TCPIPConnection.Domain),
   get_metadata_group_members_s9.sas (IdentityGroup.MemberIdentities).
 
-  Bounds: 1,500 candidates/type; 5,000 distinct objects; 200 edges per
+  Bounds: all reported candidates/type; 20,000 distinct objects; 200 edges per
   association/object; 30,000 total edges; 300 seconds between API calls.
   An in-flight API call still uses the existing SAS connection timeout.
   A stopped/limited query is never reported as a complete repository export.
@@ -45,12 +45,13 @@
 */
 
 %macro sas94_collect_metadata;
-  %local _s94m_saved _s94m_ready _s94m_dir _s94m_step_rc;
-  %let _s94m_saved=%sysfunc(getoption(source,keyword))
-                   %sysfunc(getoption(source2,keyword))
-                   %sysfunc(getoption(mprint,keyword))
-                   %sysfunc(getoption(mlogic,keyword))
-                   %sysfunc(getoption(symbolgen,keyword));
+  %local _s94m_saved _s94m_ready _s94m_dir _s94m_step_rc _s94m_data_error;
+  %let _s94m_data_error=0;
+  %let _s94m_saved=%sysfunc(getoption(source))
+                   %sysfunc(getoption(source2))
+                   %sysfunc(getoption(mprint))
+                   %sysfunc(getoption(mlogic))
+                   %sysfunc(getoption(symbolgen));
   options nosource nosource2 nomprint nomlogic nosymbolgen;
   %let _s94m_ready=0;
 
@@ -164,8 +165,7 @@
     type_count=18+2*extended_metadata;
 
     started=datetime();
-    max_per_type=1500;
-    max_objects=5000;
+    max_objects=20000;
     max_per_association=200;
     max_edges=30000;
     max_seconds=300;
@@ -226,7 +226,7 @@
     value='SAS session local wall-clock time; no UTC conversion was inferred.';
     link context_row;
     context_key='limits';
-    value=cats('candidates_per_type=',max_per_type,'; distinct_objects=',max_objects,
+    value=cats('candidates_per_type=reported_count; distinct_objects=',max_objects,
                '; edges_per_association_per_object=',max_per_association,
                '; total_edges=',max_edges,'; seconds_between_calls=',max_seconds);
     link context_row;
@@ -285,13 +285,7 @@
         detail=cats('Reported candidates (including subtypes): ',type_rc);
         link status_row;
         available=type_rc;
-        if available>max_per_type then do;
-          partial=1;
-          status='truncated_candidate_limit';
-          detail=cats('Only the first ',max_per_type,' candidates of this type can be examined.');
-          link status_row;
-        end;
-        do object_index=1 to min(available,max_per_type);
+        do object_index=1 to available;
           link check_budget;
           if stop_requested then leave;
           if object_index>1 then do;
@@ -516,6 +510,7 @@
       end;
     end;
 
+    link check_budget;
     phase='summary';
     query_type='';
     uri='';
@@ -646,7 +641,7 @@
           else attribute=cats('ReportProperty:',repository_key);
           if lengthn(note_line)>=vlength(note_line) or lengthn(attribute)>=vlength(attribute) or
              (allowed_repository and (substr(value,1,1) ne '/' or indexc(value,'\$@'))) or
-             (allowed_report and (indexc(value,'\$') or prxmatch('/^@.*@$/',value)>0)) or
+             (allowed_report and (indexc(value,'\$') or prxmatch('/^[@].*[@]$/',value)>0)) or
              index(value,'..') or index(value,'$(') or index(value,'`') or
              prxmatch('/[[:cntrl:]]/',value)>0 then do;
             partial=1; value=''; status='omitted_unsupported_repository_path';
@@ -671,6 +666,12 @@
     return;
 
   check_budget:
+    if _error_ then do;
+      call symputx('_s94m_data_error',1,'L');
+      partial=1;
+      /* Preserve the error without dumping the private DATA-step buffers. */
+      _error_=0;
+    end;
     if datetime()-started>=max_seconds and not timed_out then do;
       timed_out=1;
       partial=1;
@@ -764,6 +765,7 @@
     phase='sas_execution';
     probe_name='metadata_data_step';
     return_code=input(symget('_s94m_step_rc'),best32.);
+    if input(symget('_s94m_data_error'),best32.) then return_code=max(8,return_code);
     if return_code=0 then status='data_step_ok_review_query_status';
     else if return_code<=4 then status='data_step_warning_review_log';
     else status='data_step_error_review_log';

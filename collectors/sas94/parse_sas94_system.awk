@@ -60,7 +60,7 @@ mode=="ss" && NF>=6 {
   address=$5; port=address; sub(/^.*:/,"",port); sub(/:[^:]*$/,"",address)
   addrow("{\"protocol\":" sval($1) ",\"state\":" sval($2) ",\"address\":" sval(address) ",\"port\":" sval(port) "}")
 }
-mode=="processes" && $1~/^[0-9]+$/ && $2~/^[0-9]+$/ && tolower($4)~/(sas|java|httpd|postgres|lim$|res$|mbatchd|sbatchd)/ {
+mode=="processes" && $1~/^[0-9]+$/ && $2~/^[0-9]+$/ && tolower($4)~/(sas|java|httpd|postgres|lim$|res$|mbatchd|mbschd|sbatchd|jfd)/ {
   addrow("{\"pid\":" $1 ",\"parent_pid\":" $2 ",\"user\":" sval($3) ",\"name\":" sval($4) ",\"executable\":" ($1 in proc_exe?sval(proc_exe[$1]):"null") "}")
 }
 mode=="passwd" {
@@ -103,6 +103,9 @@ mode=="lsid" {
   if ($0~/^My (cluster name|master name) is /) { k=$0; sub(/^My /,"",k); sub(/ is .*/,"",k); v=$0; sub(/^.* is /,"",v); addrow("{\"key\":" jquote(k) ",\"value\":" sval(v) "}") }
   else if ($0~/^(Platform LSF|IBM Spectrum LSF|LSF) [0-9]/) addrow("{\"key\":\"LSF version header\",\"value\":" sval($0) "}")
 }
+(mode=="pm_version" || mode=="pm_status") && NR<=200 && length($0)<=4096 && $0!="" {
+  addrow("{\"line\":" NR ",\"text\":" sval($0) "}")
+}
 (mode=="bhosts" || mode=="bqueues") && NR==1 { columns=NF; for(i=1;i<=NF;i++) headers[i]=$i; next }
 (mode=="bhosts" || mode=="bqueues") && NR>1 && NR<=1001 && NF==columns {
   row=""; valid=1
@@ -138,5 +141,6 @@ END {
   if(mode=="service") emit("sas.services","{" service "}",service!=""?"confirmed":"not_found","live_system","selected systemd properties",0)
   if(mode=="dependencies") fact("system.dependencies","[" rows "]","selected package inventory; not compatibility certification",0,count?"confirmed":"not_found")
   if(mode=="certificate") emit("security.certificates","{" cert "}",cert!=""?"confirmed":"not_found","file_configuration","openssl x509 public certificate " ENVIRON["S94_CERT_INDEX"] "; no handshake performed",0)
+  if(mode=="pm_version" || mode=="pm_status") emit("sas.grid","{\"probe\":" jquote(mode) ",\"records\":[" rows "]}",count?"confirmed":"not_found","live_system","read-only Process Manager query; literal response, not health certification",0)
   if(mode=="lsid" || mode=="bhosts" || mode=="bqueues") emit("sas.grid","{\"probe\":" jquote(mode) ",\"records\":[" rows "]}",count?"confirmed":"not_found","live_system","read-only LSF query",0)
 }

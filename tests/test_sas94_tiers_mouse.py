@@ -15,7 +15,12 @@ READY = 'Selecione um ou varios tiers; Enter confirma.'
 
 
 def dialogue(tmp_path, steps, **kwargs):
-    return environment_dialogue(tmp_path, [('Diretoria de resultados [', b'\n'), *steps],
+    adapted = []
+    for prompt, action in steps:
+        if prompt == 'SASHome (':
+            adapted.append(('Diretoria de resultados [', b'\n'))
+        adapted.append((prompt, action))
+    return environment_dialogue(tmp_path, adapted, tier_test=True,
                                 cli_args=('--environment', 'TEST'), **kwargs)
 
 

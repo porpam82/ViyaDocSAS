@@ -186,7 +186,10 @@ def test_independent_query_groups_do_not_join_graphs_or_sources(tmp_path):
         assert all(PurePosixPath(s['file']).parent == group for s in source_objects(endpoint))
 
 
-def test_large_component_graph_does_not_discard_other_complete_components(tmp_path):
+@pytest.mark.parametrize('record_limit', [None, 65536])
+def test_large_component_graph_preserved_with_provenance_or_explicitly_limited(tmp_path, monkeypatch, record_limit):
+    if record_limit is not None:
+        monkeypatch.setattr(raw_sas_results, 'MAX_RECORD_BYTES', record_limit)
     data, entries = query_group(tmp_path / 'raw', 'metadata')
     objects = next(name for name in data if name.endswith('/metadata-objects.csv'))
     associations = next(name for name in data if name.endswith('/metadata-associations.csv'))
@@ -199,9 +202,9 @@ def test_large_component_graph_does_not_discard_other_complete_components(tmp_pa
     facts, events = raw_sas_results.parse_sas_results(data, entries)
     components = [f for f in facts if f['key'] == 'sas.components']
     assert any(f['value']['uri'] == 'A.Other' for f in components)
-    assert not any(f['value']['uri'] == 'A.Component' for f in components)
+    assert any(f['value']['uri'] == 'A.Component' for f in components) == (record_limit is None)
     assert any(f['key'] == 'sas.endpoints' for f in facts)
-    assert any(e['status'] == 'partial' and e['detail'] == 'invalid_or_unmapped_parser_output' for e in events)
+    assert any(e['status'] == 'partial' and e['detail'] == 'invalid_or_unmapped_parser_output' for e in events) == (record_limit is not None)
     assert all(len(json.dumps(f, ensure_ascii=False).encode()) <= raw_sas_results.MAX_RECORD_BYTES for f in facts)
 
 

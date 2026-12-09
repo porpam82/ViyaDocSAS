@@ -25,11 +25,11 @@ def click(row, *, top=5, column=7):
 
 def finish_steps(value):
     return [('Ambiente selecionado: [x] ' + value, b''),
-            ('Diretoria de resultados [', b'\n'), ('--- Quais são os tiers deste servidor? ---', b'q\n')]
+            ('Diretoria de resultados [', b'\x04')]
 
 
 def environment_dialogue(tmp_path, steps, *, term='xterm-256color', size=(24, 80), stty=True,
-                         cursor_row=5, cursor_reply=None, cli_args=(), cursor_reply_once=False):
+                         cursor_row=5, cursor_reply=None, cli_args=(), cursor_reply_once=False, tier_test=False):
     path = entry.tools_path(tmp_path, optional=('stty',) if stty else ())
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', *size, 0, 0))
@@ -39,7 +39,7 @@ def environment_dialogue(tmp_path, steps, *, term='xterm-256color', size=(24, 80
     proc = subprocess.Popen(
         ['/bin/sh', str(entry.SCRIPT), '--client', 'Environment fixture',
          '--customer-website', 'https://www.example.com/', '--document-author', 'Fixture Author',
-         '--output-root', str(tmp_path / 'results'), *cli_args],
+         '--output-root', str(tmp_path / 'results'), *(() if tier_test else ('--roles', 'metadata')), *cli_args],
         stdin=slave, stdout=slave, stderr=slave, cwd=tmp_path, env=env, start_new_session=True)
     received = bytearray()
     cursor = position = query_position = 0
@@ -94,33 +94,33 @@ def test_mouse_click_marks_one_environment_and_confirmation_returns_to_prompts(t
         ('4 [x] Production', click(6)),  # Change to Development.
         ('1 [x] Development', click(12)),  # Complete Confirm click.
         *finish_steps('Development')])
-    assert code == 0
+    assert code == 2
     screen = text.split('\x1b[14A\r')[-1].split(RESTORE)[0]
     assert screen.count('[x] ') == 1
     assert '4 [ ] Production' in screen
     assert RESTORE in text
-    assert text.index(RESTORE) < text.index('Servidor detetado automaticamente:')
+    assert text.index('Servidor detetado automaticamente:') < text.index(RESTORE)
 
 
 def test_number_and_enter_select_without_a_mouse_and_without_a_default(tmp_path):
     code, text = environment_dialogue(tmp_path, [
         (READY, b'\r'), ('Escolha primeiro um ambiente', b'4'),
         ('4 [x] Production', b'\r'), *finish_steps('Production')])
-    assert code == 0 and RESTORE in text
+    assert code == 2 and RESTORE in text
 
 
 def test_arrow_keys_and_x_mark_focused_environment(tmp_path):
     code, text = environment_dialogue(tmp_path, [
         (READY, b'\x1b[B\x1b[Bx'), ('3 [x] Pre-Production', b'\r'),
         *finish_steps('Pre-Production')])
-    assert code == 0 and RESTORE in text
+    assert code == 2 and RESTORE in text
 
 
 @pytest.mark.parametrize('key', [b'0', b'\x1b'])
 def test_numeric_fallback_restores_terminal_before_reading_number(tmp_path, key):
     code, text = environment_dialogue(tmp_path, [
         (READY, key), ('Ambiente (1-5 ou nome):', b'2\n'), *finish_steps('Test')])
-    assert code == 0
+    assert code == 2
     assert text.index(RESTORE) < text.index('Ambiente (1-5 ou nome):')
 
 
@@ -130,14 +130,14 @@ def test_plain_number_menu_needs_neither_mouse_support_nor_stty(tmp_path, term, 
     code, text = environment_dialogue(tmp_path, [
         ('Ambiente (1-5 ou nome):', b'3\n'), *finish_steps('Pre-Production')],
         term=term, size=size, stty=stty)
-    assert code == 0 and '\x1b[?1000h' not in text
+    assert code == 2 and '\x1b[?1000h' not in text
 
 
 def test_other_allows_existing_environment_name_after_restoring_terminal(tmp_path):
     code, text = environment_dialogue(tmp_path, [
         (READY, b'5'), ('5 [x] Other', b'\r'),
         ('Nome do ambiente [Other]:', b'QA legacy\n'), *finish_steps('QA legacy')])
-    assert code == 0
+    assert code == 2
     assert text.index(RESTORE) < text.index('Nome do ambiente [Other]:')
 
 
@@ -152,7 +152,7 @@ def test_invalid_mouse_events_do_not_choose_an_environment(tmp_path):
     code, text = environment_dialogue(tmp_path, [
         (READY, packets), ('Escolha primeiro um ambiente', b'1'),
         ('1 [x] Development', b'\r'), *finish_steps('Development')])
-    assert code == 0 and RESTORE in text
+    assert code == 2 and RESTORE in text
 
 
 @pytest.mark.parametrize('which', ['interrupt_group', 'terminate_parent'])
@@ -174,7 +174,7 @@ def test_terminal_resize_returns_to_numeric_menu(tmp_path, new_size):
     code, text = environment_dialogue(tmp_path, [
         (READY, resize), ('', b'4'), ('Ambiente (1-5 ou nome):', b'4\n'),
         *finish_steps('Production')])
-    assert code == 0 and RESTORE in text
+    assert code == 2 and RESTORE in text
 
 
 def test_mouse_capable_menu_restores_terminal_before_metadata_password_and_queries(tmp_path):
@@ -194,19 +194,19 @@ def test_inline_mouse_tracks_menu_position_and_natural_scrolling(tmp_path, curso
     code, text = environment_dialogue(tmp_path, [
         (READY, click(9, top=top)), ('4 [x] Production', click(12, top=top)),
         *finish_steps('Production')], cursor_row=cursor_row)
-    assert code == 0
+    assert code == 2
     assert 'Identificação do cliente e do relatório' in text
-    assert text.index('Identificação do cliente e do relatório') < text.index('--- Escolher o ambiente ---')
+    assert text.index('--- Escolher o ambiente ---') < text.index('Identificação do cliente e do relatório')
 
 
 @pytest.mark.parametrize('reply', [b'', b'\x1b[1:2;3R', b'\x1b[999999;1R'])
 def test_missing_or_invalid_cursor_report_keeps_inline_keyboard_selection(tmp_path, reply):
     code, text = environment_dialogue(tmp_path, [
         (READY, b'4'), ('4 [x] Production', b'\r'), *finish_steps('Production')], cursor_reply=reply)
-    assert code == 0 and '\x1b[?1000h' not in text
+    assert code == 2 and '\x1b[?1000h' not in text
 
 
 def test_input_typed_during_cursor_probe_is_not_lost(tmp_path):
     code, text = environment_dialogue(tmp_path, finish_steps('Production'),
                                     cursor_reply=b'4\r\x1b[5;1R', cursor_reply_once=True)
-    assert code == 0 and '4 [x] Production' in text
+    assert code == 2 and '4 [x] Production' in text

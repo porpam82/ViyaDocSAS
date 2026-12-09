@@ -182,8 +182,8 @@ def test_helper_rejects_unsafe_paths_and_dedicated_stores(tmp_path, source):
 
 @pytest.mark.parametrize('counter', ['ORIGINAL_COUNT', 'ORIGINAL_BYTES', 'ORIGINAL_INDEX_BYTES', 'ORIGINAL_DIR_COUNT'])
 def test_helper_limits_are_explicit_and_never_publish_partial_originals(tmp_path, counter):
-    limit = {'ORIGINAL_COUNT': '4000', 'ORIGINAL_BYTES': '67108864',
-             'ORIGINAL_INDEX_BYTES': '16777216', 'ORIGINAL_DIR_COUNT': '4000'}[counter]
+    limit = {'ORIGINAL_COUNT': '20000', 'ORIGINAL_BYTES': '67108864',
+             'ORIGINAL_INDEX_BYTES': '16777216', 'ORIGINAL_DIR_COUNT': '20000'}[counter]
     result, output, private = invoke_helper(tmp_path, counters={counter: limit})
     assert result.returncode != 0
     assert not records(output / 'evidence/original-files.jsonl')

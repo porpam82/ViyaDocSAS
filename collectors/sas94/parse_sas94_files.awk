@@ -170,6 +170,7 @@ function f_allowed(k,    l) {
         l ~ /^webappsrv[.][a-z0-9_-]+[.]server$/) return 1
     if (l ~ /^(log|logdir|errorlog|customlog|wrapper.logfile|config|autoexec|logconfigloc|sasroot|sashome|work|utilloc|memsize|sortsize|sumsize|cpucount|threads|encoding|locale|metaserver|metaport|metarepository|sslcalistloc|sslcertloc|sslprotocols|sslprotocol|sslcertificatefile|sslcacertificatefile|servername|listen|iomport|port|hostname|host|repositorydir|journaldir)$/) return 1
     if (k ~ /^(SAS_HOME|SAS_INSTALLATION_DATA|CUSTOMIZED_PLAN_PATH|MACHINE_SELECTION|SELECTED_PRODUCTS|CONFIGURATION_DIRECTORY|CONFIGURATION_LEVEL)$/) return 1
+    if (k ~ /^(JS_SERVER|JS_PORT|JS_TOP|JS_ENVDIR|JS_BINDIR|JS_SERVERDIR|JS_CONFDIR|JS_DATADIR|JS_LOGDIR|JS_ADMINS)$/) return 1
     if (k ~ /^(LSF_CLUSTER_NAME|LSF_SERVER_HOSTS|LSF_LIM_PORT|LSF_RES_PORT|LSB_MBD_PORT|LSB_SBD_PORT|LSF_CONFDIR|LSF_SERVERDIR|LSF_BINDIR|LSB_SHAREDIR|LSF_ENVDIR|LSF_TOP)$/) return 1
     if (l ~ /^(default_realm|dns_lookup_kdc|dns_lookup_realm|kdc|admin_server|domains|services|id_provider|auth_provider|access_provider|ldap_uri|krb5_realm|krb5_server|ldap_search_base)$/) return 1
     if (tolower(source) ~ /\/sasauth[.]conf$/ && l ~ /^(methods|pamservice|pam_service|maxtries|maxtriesperiod|maxtrieswait)$/) return 1
@@ -222,6 +223,7 @@ function f_setting(k, v, locator, line,    obj,l) {
     f_emit("sas.configuration", obj, "file_configuration", locator, line)
     if (l ~ /^(log|logdir|errorlog|customlog|wrapper[.]logfile)$/)
         f_emit("sas.log_locations", "{" f_pair("path", v) "," f_pair("property", k) "}", "file_configuration", locator, line)
+    if (k ~ /^JS_/) f_emit("sas.grid", obj, "file_configuration", locator, line)
     if (k ~ /^LSF_/) f_emit("sas.grid", obj, "file_configuration", locator, line)
     if (k ~ /^LSB_/) f_emit("sas.grid", obj, "file_configuration", locator, line)
     if (l ~ /authentication|^(default_realm|dns_lookup_kdc|dns_lookup_realm|kdc|admin_server|domains|services|id_provider|auth_provider|access_provider|ldap_uri|krb5_realm|krb5_server|ldap_search_base)$/ ||

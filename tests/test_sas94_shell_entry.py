@@ -325,7 +325,7 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                 expect_batch_prompt=False, config_answer=None, metadata_prompt=False,
                 metadata_user_answer='fixture_tech', plan_answer='',
                 metadata_port_answer=None, metadata_repository_answer=None, automatic_metadata=False,
-                sas_home_answer=None, tier_menu_keys=None):
+                sas_home_answer=None, tier_menu_keys=None, env_overrides=None):
     tools = tools or tools_path(tmp_path, optional=('sha256sum', 'gzip', 'stty', 'setsid', 'basename'))
     config = fixture_config(tmp_path)
     if config_setup:
@@ -343,31 +343,36 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
     if sas_home_setup:
         sas_home_setup(sas_home)
     output = output or tmp_path / "operator's results"
-    sequence = [
-        ('Cliente: ', 'Fixture Shell'), ('Website oficial do cliente (', 'https://www.example.com/'),
-        ('Ambiente (' if terminal == 'dumb' else 'Selecione apenas um ambiente. Nenhum esta marcado ainda.', environment_answer),
-        ('Autor do documento (', 'Fixture Report Author'),
-    ]
-    sequence += [('Diretoria de resultados [', str(output) if output_answer is None else output_answer)]
+    selected = {value.strip() for value in roles.splitlines()[-1].split(',')}
+    metadata_tier = bool(selected & {'1', 'metadata', '7', 'all-in-one'})
+    sas_required = metadata_tier or bool(selected & {'2', '5', '6', 'compute', 'workspace',
+                           'object-spawner', 'stored-process', 'grid-execution', 'grid-node',
+                           'visual-analytics', 'vaar', 'lasr'})
+    sequence = []
     if terminal != 'dumb':
         sequence.append(('Selecione um ou varios tiers; Enter confirma.', '0' if tier_menu_keys is None else tier_menu_keys))
     if terminal == 'dumb' or tier_menu_keys is None:
         sequence.append(('Tiers deste servidor (', roles))
+    sequence.append(('Ambiente (' if terminal == 'dumb' else 'Selecione apenas um ambiente. Nenhum esta marcado ainda.', environment_answer))
+    if metadata_tier:
+        sequence += [('Cliente: ', 'Fixture Shell'), ('Website oficial do cliente (', 'https://www.example.com/'),
+                     ('Autor do documento (', 'Fixture Report Author')]
+    sequence += [('Diretoria de resultados [', str(output) if output_answer is None else output_answer)]
     sequence += [
         ('SASHome ', str(sas_home) if sas_home_answer is None else str(sas_home_answer)),
         ('SASConfig/SASCFG (', str(config) if config_answer is None else str(config_answer)),
     ]
     launcher = sas_home / 'SASFoundation/9.4/sas'
-    if '--sas-executable' not in cli_args and '--skip-sas' not in cli_args and not os.access(launcher, os.X_OK):
+    if sas_required and '--sas-executable' not in cli_args and '--skip-sas' not in cli_args and not os.access(launcher, os.X_OK):
         sequence.append(('Executável SAS (', executable_answer if executable_answer is not None else str(fake) if fake else ''))
     if batch_config_answer not in (None, '') and not expect_batch_prompt:
         cli_args = (*cli_args, '--sas-config', batch_config_answer)
     if fake and expect_batch_prompt:
         sequence.append(('Configuração batch (sasv9.cfg)', batch_config_answer or ''))
-    sequence += [('SAS Software Depot ', ''), ('Deployment Plan (pasta ou plan.xml)', plan_answer)]
+    if metadata_tier:
+        sequence += [('SAS Software Depot ', ''), ('Deployment Plan (pasta ou plan.xml)', plan_answer)]
     if metadata_answer == '-':
         cli_args = (*cli_args, '--skip-metadata')
-    metadata_tier = any(value.strip() in {'1', 'metadata', '7', 'all-in-one'} for value in roles.split(','))
     if fake and '--skip-metadata' not in cli_args and metadata_tier and not automatic_metadata:
         if metadata_prompt:
             sequence.append(('Metadata Server (', metadata_answer if metadata_answer is not None else 'metadata.fixture.example'))
@@ -382,7 +387,8 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
     sequence += [('Iniciar a recolha? [S/n]: ', answer)
                  for answer in (confirm if isinstance(confirm, (list, tuple)) else [confirm])]
     optional_dialogue = {
-        'Configuração Grid/LSF': '-',
+        'Configuração Grid/LSF (': '-',
+        'Configuração Grid/LSF [': '-',
         'Incluir também esses ficheiros? [S/n]: ': include_additional,
     }
     optional_positions = {prompt: 0 for prompt in optional_dialogue}
@@ -391,6 +397,7 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
     original = termios.tcgetattr(slave)
     process_env = environment(tools, tmp_path)
     process_env['TERM'] = terminal
+    process_env.update(env_overrides or {})
     proc = subprocess.Popen(['/bin/sh', str(SCRIPT), '--command-timeout', '1', '--scan-seconds', '5',
                              '--sas-timeout', '2' if mode == 'timeout' else '8',
                              '--file-content', 'extracts', *map(str, cli_args)],
@@ -468,7 +475,7 @@ def test_output_directory_default_is_next_to_script_and_overrides_remain_optiona
     copied = tmp_path / 'Collector with spaces'
     shutil.copytree(SCRIPT.parent, copied)
     monkeypatch.setitem(globals(), 'SCRIPT', copied / 'collect_sas94.sh')
-    default = copied / 'SAS94-RESULTADOS'
+    default = copied / 'SAS94-RESULTADOS_Metadata_Compute'
     cli_output = tmp_path / 'CLI results'
     prompt_output = tmp_path / 'Chosen results'
     expected = {'default': default, 'cli': cli_output, 'prompt': prompt_output}[destination_choice]
@@ -499,7 +506,7 @@ def test_unattended_collection_also_defaults_to_directory_next_to_script(tmp_pat
          '--offline', '--command-timeout', '1', '--scan-seconds', '5', '--file-content', 'extracts'],
         cwd=tmp_path, env=environment(path, tmp_path), capture_output=True, text=True, timeout=45)
     assert result.returncode == 0, result.stderr
-    _, archives, bundle = package(copied / 'SAS94-RESULTADOS')
+    _, archives, bundle = package(copied / 'SAS94-RESULTADOS_Compute')
     assert archives and bundle['package_verification']['verified']
     assert not (tmp_path / 'SAS94-RESULTADOS').exists()
 
@@ -814,7 +821,7 @@ def test_interactive_missing_sas_skips_password_and_still_saves_package(tmp_path
     assert code == 0, transcript
     assert hidden is None and 'Password Metadata' not in transcript
     directory, _, _ = package(output)
-    assert any(e.get('probe') == 'sas_session' and e['status'] == 'not_available' for e in events(directory))
+    assert any(e.get('probe') == 'sas_session' and e['outcome'] == 'SKIPPED' for e in events(directory))
 
 
 def running(pid):

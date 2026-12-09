@@ -1,3 +1,85 @@
+# Tier-aware Collector delivery — 5.2.58, 7 December 2026
+
+Completed the requested full release, preserving all v5.2.57 fixes. The portable
+archive has 20 files and an adjacent checksum; source under collectors/sas94.
+Archive: `dist/SAS94_Collector_v5.2.58.tar.gz`.
+SHA-256: `0ae3b4c5693f5c82d21311bb6e94bbda1e3aafa5e6192ba3d57500d20a02122e`.
+
+Selection policy runs before discovery: tiers precede environment and identity;
+client/website/author and Depot/Plan only on Metadata/Single Machine. Grid prompts
+are independent. Pure Middle Tier and Grid Control do not request/run Foundation.
+Default result directories and package names use canonical selected-tier labels;
+manual output overrides and hostname/time/PID/sequence uniqueness remain.
+Events/file records add outcome without removing technical status or exit codes.
+The summary counts top-level operations and separates evidence findings. Definite
+collection errors and ERROR in the current SAS batch log remain FAILED.
+
+The project importer verifies explicit identity applicability/selected roles and
+accepts null client on the other tiers. Consolidation preserves Metadata identity
+in either input order; incompatible nonempty identities still fail. Older generators
+requiring a client in every package need the updated importer. No generator is
+required on SAS hosts; no separate generator distribution was requested or built.
+
+Final suites: 218 core/UI/workflow + 422 integration tests passed, zero failures,
+errors or skips; 640 distinct cases. Exact extracted archive: 25 workflow repeats
+plus 15 directed checks passed. 12 shell syntax checks, 17 Python AST checks,
+all dependencies and source/archive equality verified. Ten support files match
+the released v5.2.57 byte for byte. Earlier archives and received 7z are unchanged.
+Evidence and reproducible scripts: diagnostics/operations/sas94-release-5.2.58-20261207/.
+The portable package includes CHANGELOG.md, CAUSAS.md, MATRIZ_PERGUNTAS.md and
+VALIDACAO.md. Do not silently rebuild the published archive after editing sources.
+
+The received 1660 failures are still accounted for: 1657 readlink failures and
+3 systemctl failures, not presumed false positives. Live SAS M9/LSF/PM testing is
+pending; local SAS/PM command responses were simulated. No real customer Word
+report was generated or delivered in this task.
+
+# Pre-Production collector fixes — 5.2.57, 7 December 2026
+
+The user requested correction of the bugs identified in the received three-host
+Pre-Production collection. Changes are in the collector and the workstation
+importer; no site configuration, historical collection or previous release was
+changed. The normal entry remains `sh collect_sas94.sh`.
+
+- SAS: literal @ marker PRX compatible with M9, plain GETOPTION for boolean
+  options, DATA-step error tracking, no 1500-candidate per-type cap, 20000-object
+  global budget. Global time and association bounds remain explicit.
+- SAS log ERROR diagnostics are checked even after exit 0. Workstation validation
+  binds the verified batch.log to the same command, host, cwd and timestamp;
+  partial query state also reaches components and endpoints.
+- Metadata parser: 128 MiB output, 1 MiB records including provenance, 500000
+  records, 600-second package budget. Shell extracts split large query facts at
+  record boundaries into importer-compatible 16 MiB streams.
+- Discovery: prioritize relevant processes including jfd, skip unreadable proc
+  executables, omit systemd templates, inspect units in batches and retry failed
+  batches individually. Raise the bounded scan/export capacities coherently.
+- PM: find js.conf via environment, LSF sibling or observed jfd installation;
+  collect selected JS parameters and classify the component. Run jadmin -V/-h;
+  query showstatus only when advertised by the installed help. Offline skips PM.
+
+All three real collections passed import, normalization and validate_bundle.
+Metadata now imports 40603 sas.metadata records and all 128 Metadata components,
+including SASApp and Web Infra Platfrm ClntAccss 9.4; 108 endpoints retained.
+Input/normalized totals: Metadata 53550/58975, Grid 21607/33027, Mid 29517/43319.
+A final parser-only check reproduced the exact 40918 SAS query records, values
+and source coordinates from the validated Metadata import. Original error and
+truncation evidence remains partial. Recollection is needed for the 2295 Property
+candidates absent from the old package and for actual SAS M9/PM validation.
+
+422 distinct local cases passed across the focused suite and targeted reruns;
+14 extracted-package checks passed. Two older discovery fixtures also failed on
+v5.2.56: they charged excluded .txt files to the entry budget and expected a
+.cfg.old file excluded by the candidate filter. Fixtures now exercise selected
+.cfg files and assert excluded/historical values never become current facts.
+No live SAS engine or Process Manager was available; simulations are explicit.
+
+Release: `dist/SAS94_Collector_v5.2.57.tar.gz` and `.sha256`.
+SHA-256: `b6cb3cf4b75d36da8ac3dcf404eb7b77aa5f6bba701ea2c2e5bc92a663ee904e`.
+Validation and reproducible scripts:
+`diagnostics/operations/sas94-release-5.2.57-20261207/`.
+The received 7z hash remains
+`3628665dd957fd1445bf23bef9342475d67c65e2cb754c4c69d1c102548ddf19`.
+
 # Real v55 audit and two Collector fixes — 5.2.56, 16 November 2026
 
 The user supplied a new TAR for analysis. Integrity was independently verified:
