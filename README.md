@@ -146,4 +146,13 @@ docker compose up --build -d
 
 The image preserves `app.main:app`, the non-root UID/GID 10001, one worker, port 8000 and `/health`. The named volume is mounted at `/data`; `DATA_DIR=/data` keeps this container contract independent of the local folder name. The Docker build context admits only application code/resources, the runtime lock and both controlled Word templates. Remote collectors and private cases are excluded.
 
+For production, use the Docker Compose build pack in Coolify with `compose.yaml`
+and route the HTTPS domain to the service's internal port `8000`. Compose exposes
+that port to the Docker network without publishing it on the host. It defaults to
+secure cookies and trusts forwarded headers for a deployment whose backend
+network contains only trusted peers; restrict `FORWARDED_ALLOW_IPS` to the actual
+proxy IPs/CIDRs on shared networks. Retain the existing `/data` volume on every
+redeployment. Cloudflare supplies DNS and HTTPS proxying with Full (strict) TLS;
+this application is not deployed by running `npx wrangler deploy`.
+
 See [deployment](docs/DEPLOYMENT.md) for persistent storage, reverse-proxy settings and retention; [development](docs/DEVELOPMENT.md) for dependencies/tests; [architecture](docs/ARCHITECTURE.md) for module boundaries; and [reporting rules](docs/REPORT_RULES.md) for provenance and preservation. Start with [HANDOVER.md](HANDOVER.md) to resume current project work.
