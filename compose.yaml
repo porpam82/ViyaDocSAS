@@ -3,6 +3,9 @@ services:
     build: .
     restart: unless-stopped
     expose: ["8000"]
+    # Preserve public HTTPS through the existing Cloudflare-to-Coolify HTTP route.
+    labels:
+      - traefik.http.middlewares.viyadocsas-edge-https.headers.customrequestheaders.X-Forwarded-Proto=https
     environment:
       DATA_DIR: /data
       REQUIRE_EXISTING_DATA: "true"
