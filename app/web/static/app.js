@@ -35,30 +35,60 @@ if (platform) {
       $$('input, select, textarea', group).forEach(control => { control.disabled = !visible; });
     }));
     const archive = $('#archive');
-    if (archive) { archive.multiple = sas94; archive.accept = sas94 ? '.tgz,.tar.gz,.zip,.json' : '.tgz,.tar.gz'; }
+    if (archive) {
+      archive.multiple = sas94;
+      archive.accept = sas94 ? '.7z,.tar,.tar.gz,.tgz,.zip,.json' : '.tgz,.tar.gz';
+      archive.dispatchEvent(new Event('collectionmodechange'));
+    }
     const topology = $('select[name="topology"]'); if (topology) topology.required = sas94;
   };
   platform.addEventListener('change', update); update();
 }
 
-$$('[data-dropzone]').forEach(zone => {
+$$('[data-collection-picker]').forEach(picker => {
+  const zone = $('[data-dropzone]', picker);
   const input = $('input[type=file]', zone);
+  const list = $('[data-file-list]', picker), error = $('[data-selection-error]', picker);
+  let files = [...input.files];
   const update = () => {
-    const files = [...input.files];
+    const transfer = new DataTransfer();
+    files.forEach(file => transfer.items.add(file));
+    input.files = transfer.files;
+    const message = !input.multiple && files.length > 1 ? 'O Viya aceita uma recolha principal. Remova as restantes ou selecione uma nova recolha.' : '';
+    input.setCustomValidity(message);
+    error.textContent = message; error.hidden = !message;
     $('[data-file-title]', zone).textContent = files.length > 1 ? `${files.length} recolhas selecionadas` : files[0]?.name || 'Selecionar recolhas';
     $('[data-file-description]', zone).textContent = files.length ? `${(files.reduce((n, file) => n + file.size, 0) / 1024 / 1024).toFixed(1)} MB · pronto para enviar` : 'Arraste os ficheiros ou selecione no computador.';
     zone.classList.toggle('selected', Boolean(files.length));
+    list.replaceChildren(); list.hidden = !files.length;
+    files.forEach((file, index) => {
+      const row = document.createElement('li'), name = document.createElement('span'), remove = document.createElement('button');
+      name.textContent = file.name;
+      remove.type = 'button'; remove.className = 'text-button'; remove.textContent = 'Remover';
+      remove.setAttribute('aria-label', `Remover ${file.name}`);
+      remove.addEventListener('click', () => {
+        files.splice(index, 1); update();
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        ($$('button', list)[Math.min(index, files.length - 1)] || input).focus();
+      });
+      row.append(name, remove); list.append(row);
+    });
   };
-  input.addEventListener('change', update);
+  const select = incoming => {
+    if (!incoming.length) return;
+    files = input.multiple ? [...files, ...incoming] : incoming;
+    update();
+  };
+  input.addEventListener('change', () => select([...input.files]));
+  input.addEventListener('collectionmodechange', update);
   ['dragenter', 'dragover'].forEach(name => zone.addEventListener(name, event => { event.preventDefault(); zone.classList.add('dragging'); }));
   ['dragleave', 'drop'].forEach(name => zone.addEventListener(name, event => { event.preventDefault(); zone.classList.remove('dragging'); }));
   zone.addEventListener('drop', event => {
     if (!event.dataTransfer.files.length) return;
-    const transfer = new DataTransfer();
-    [...event.dataTransfer.files].slice(0, input.multiple ? undefined : 1).forEach(file => transfer.items.add(file));
-    input.files = transfer.files;
-    input.dispatchEvent(new Event('change', { bubbles: true })); update();
+    select([...event.dataTransfer.files]);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
   });
+  update();
 });
 
 let dirty = false;

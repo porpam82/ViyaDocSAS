@@ -83,7 +83,9 @@ def extract_installation(job, folder):
     if platform != 'sas94' or not paths:
         raise ValueError('Selecione uma plataforma suportada e pelo menos uma recolha.')
     from .platforms.sas94.evidence import load_collection, consolidate
-    bundles = [load_collection(path) for path in paths]
+    # Keep temporary 7Z expansion inside the worker's existing disk budget.
+    attempt = contained(Path(folder) / 'attempts', job['job_token']) if job.get('job_token') else None
+    bundles = [load_collection(path, temp_parent=attempt) for path in paths]
     _sas_identities(bundles)
     bundle = consolidate(bundles)
     # Operator labels organize the web catalogue; they must not override
@@ -327,6 +329,7 @@ def source_controlled(platform, key):
 
 def _identity_sources(job, extracted, source_folder, scratch):
     """Select original identity evidence by verified content hash, never host paths."""
+    import stat
     import tarfile
     from zipfile import ZipFile
     from . import config
@@ -351,9 +354,24 @@ def _identity_sources(job, extracted, source_folder, scratch):
             path.chmod(0o600)
             matched[checksum] = path
 
-    for record in source_records(job):
-        path = contained(source_folder, record['stored'])
-        if tarfile.is_tarfile(path):
+    def inspect(path):
+        if path.is_dir():
+            for index, member in enumerate(path.rglob('*')):
+                if index >= config.MAX_ENTRIES:
+                    raise ValueError('O pacote contém demasiadas entradas.')
+                info = member.lstat()
+                if stat.S_ISDIR(info.st_mode):
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError('Ligações e ficheiros especiais não são aceites nas recolhas.')
+                with member.open('rb') as stream:
+                    retain(stream, info.st_size)
+        elif path.suffix.lower() == '.7z':
+            from .platforms.sas94.sevenzip import collection_members
+            with collection_members(path, temp_parent=scratch.parent) as members:
+                for member, _ in members:
+                    inspect(member)
+        elif tarfile.is_tarfile(path):
             with tarfile.open(path, 'r:*') as archive:
                 for index, member in enumerate(archive):
                     if index >= config.MAX_ENTRIES:
@@ -361,7 +379,7 @@ def _identity_sources(job, extracted, source_folder, scratch):
                     if member.isfile():
                         with archive.extractfile(member) as stream:
                             retain(stream, member.size)
-        elif path.suffix == '.zip':
+        elif path.suffix.lower() == '.zip':
             with ZipFile(path) as archive:
                 if len(archive.infolist()) > config.MAX_ENTRIES:
                     raise ValueError('O pacote contém demasiadas entradas.')
@@ -369,6 +387,8 @@ def _identity_sources(job, extracted, source_folder, scratch):
                     if not member.is_dir():
                         with archive.open(member) as stream:
                             retain(stream, member.file_size)
+    for record in source_records(job):
+        inspect(contained(source_folder, record['stored']))
     return matched
 
 

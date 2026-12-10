@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from 'macros.html' import compatibility, deployments %}
+{% extends 'base.html' %}{% from 'macros.html' import compatibility, deployments, collection_picker %}
 {% block title %}Nova instalação · ViyaDocSAS{% endblock %}{% block breadcrumb %}<a href="/installations">Instalações</a><span aria-hidden="true">/</span> Nova instalação{% endblock %}
 {% block content %}
 <section class="page-heading"><div><p class="eyebrow">RECOLHER → REVER → DOCUMENTAR</p><h1>Nova instalação</h1><p class="lead">Identifique o ambiente e carregue as recolhas. Pode completar a informação na web.</p></div></section>
@@ -9,7 +9,7 @@
 <label for="name">Nome da instalação <span class="optional">opcional</span></label><input id="name" name="name" maxlength="160" placeholder="Por exemplo: Cliente · Pré-produção">
 <div class="form-row"><label>Cliente <span class="optional">opcional</span><input name="customer" maxlength="160" autocomplete="organization"></label><label>Ambiente <span class="optional">opcional</span><input name="environment" maxlength="160" placeholder="Produção, TEST, …"></label></div>
 <div class="notice information" data-sas94><p>Use o mesmo cliente e ambiente indicados nas recolhas. Carregue os pacotes de todos os servidores desta instalação; uma só recolha não prova que todos os tiers estão na mesma máquina.</p></div>
-<label class="dropzone" for="archive" data-dropzone><svg class="upload-icon" aria-hidden="true"><use href="/static/icons.svg#upload"></use></svg><strong data-file-title>Selecionar recolhas</strong><span data-file-description>Arraste os ficheiros ou selecione no computador.</span><input id="archive" name="archive" type="file" accept=".tgz,.tar.gz,.zip,.json" required><small>Até {{ max_upload }} MB por envio. <span data-viya>Viya: uma recolha TGZ principal.</span><span data-sas94>SAS94: pacotes de vários servidores ou JSON de evidência suportado.</span></small></label>
+{{ collection_picker('archive', configurable=true, required=true, max_upload=max_upload) }}
 <div data-viya>{{ deployments() }}{{ compatibility() }}</div>
 <div class="upload-progress" hidden data-upload-progress><progress max="100" value="0" aria-label="Envio dos ficheiros"></progress><span role="status" aria-live="polite">A enviar ficheiros…</span></div><p class="form-error" hidden role="alert" data-form-error></p>
 <div class="form-actions"><a class="button secondary" href="/installations">Cancelar</a><button class="button primary" type="submit">Carregar e processar</button></div>

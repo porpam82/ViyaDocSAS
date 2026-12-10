@@ -245,7 +245,7 @@ def analyze_sources(path, *, client, environment='unknown', source_bindings=None
     status='inferred' records only a candidate and cannot fill per-host facts.
     """
     root = _check_local_path(path)
-    if root.is_file() and root.suffix.lower() in {'.zip', '.json'}:
+    if root.is_file() and root.suffix.lower() in {'.zip', '.json', '.7z'}:
         bundle = load_collection(root)
         if bundle.get('client') is not None and str(bundle['client']).casefold() != str(client).casefold():
             raise ValueError('Collection client does not match the requested case')
@@ -950,12 +950,17 @@ def _verified_payloads(path):
     return payloads
 
 
-def load_collection(path):
+def load_collection(path, *, temp_parent=None, _package_origin=None):
     """Load verified Linux packages or normalized local evidence JSON."""
     path = _check_local_path(path)
+    if path.is_file() and path.suffix.lower() == '.7z':
+        from .sevenzip import load_sevenzip
+        return load_sevenzip(path, temp_parent=temp_parent)
     from .shell_collection import is_shell_collection, read_shell_collection
     if is_shell_collection(path):
         collection, source = read_shell_collection(path)
+        if _package_origin:
+            source.update(_package_origin)
         bundle = _adapt_collection(collection, source)
         if not validate_bundle(bundle)['passed']:
             raise ValueError('Shell collection failed normalized evidence integrity checks')
@@ -989,6 +994,8 @@ def load_collection(path):
         raise ValueError('Unsupported collection schema')
     source = {'path': str(path), 'sha256': _hash(payloads['collection.json']),
               'manifest_sha256': _hash(payloads['manifest.json']), 'integrity_verified': True}
+    if _package_origin:
+        source.update(_package_origin)
     return _adapt_collection(collection, source)
 
 

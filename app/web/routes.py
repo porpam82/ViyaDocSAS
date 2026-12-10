@@ -169,9 +169,9 @@ async def collection_uploads(form, folder, platform, existing=()):
     for upload in uploads:
         name = filename(upload.filename)
         low = name.lower()
-        valid = low.endswith(('.tgz','.tar.gz')) or (platform == 'sas94' and low.endswith(('.json','.zip')))
+        valid = low.endswith(('.tgz','.tar.gz')) or (platform == 'sas94' and low.endswith(('.tar','.7z','.json','.zip')))
         if not valid:
-            raise HTTPException(400, 'Selecione uma recolha TGZ/TAR.GZ, ou um pacote/JSON SAS94 suportado.')
+            raise HTTPException(400, 'Viya: selecione uma recolha TGZ/TAR.GZ. SAS94: selecione recolhas TAR, TAR.GZ, TGZ, ZIP, 7Z ou JSON de evidência suportado.')
         ext = '.tar.gz' if low.endswith('.tar.gz') else Path(low).suffix
         ident = secrets.token_hex(16)
         stored = 'collection-' + ident + ext
