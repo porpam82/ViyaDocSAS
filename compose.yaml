@@ -26,4 +26,5 @@ services:
 volumes:
   viya-reports-data:
     external: true
-    name: ${DATA_VOLUME_NAME:?Set the exact existing persistent volume name; never create a replacement for an upgrade}
+    # Use Coolify-compatible interpolation; the fallback is an external-volume sentinel.
+    name: ${DATA_VOLUME_NAME:-VIYADOCSAS_EXISTING_VOLUME_REQUIRED}
