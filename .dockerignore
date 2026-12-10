@@ -3,10 +3,13 @@
 !Dockerfile
 !requirements/runtime.lock
 !app/**
-!collectors/sas94/sas94_json.awk
-!collectors/sas94/parse_sas94_files.awk
-!collectors/sas94/parse_sas94_system.awk
-!collectors/sas94/parse_sas94_results.awk
+!collectors/sas94/*.awk
+!collectors/sas94/*.sh
+!collectors/sas94/*.py
+!collectors/sas94/*.sas
+!collectors/sas94/*.ps1
+!collectors/sas94/*.md
+!collectors/sas94/*.tsv
 !report-templates/viya4/SAS_Viya_Platform_Installation_Report_Template_v2.docx
 !report-templates/sas94/SAS94_Installation_Report_Template.docx
 app/**/__pycache__/

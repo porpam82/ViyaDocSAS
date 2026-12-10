@@ -2,7 +2,8 @@
 import base64
 import json
 import re
-from pathlib import Path
+import stat
+from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 from zipfile import ZipFile
 
@@ -19,6 +20,90 @@ APP_PATHS = {
     '/sasmodelmanager': 'model_manager', '/sasthemedesigner': 'theme_designer',
     '/opensearch': 'opensearch_dashboards', '/grafana': 'grafana',
 }
+
+MAX_PROJECT_ENTRIES = 10000
+MAX_PROJECT_EXPANDED_BYTES = 200 * 1024 * 1024
+MAX_PROJECT_MEMBER_BYTES = 25 * 1024 * 1024
+MAX_LICENSE_BYTES = 1024 * 1024
+
+
+class SourceLoader(yaml.SafeLoader):
+    """Read configuration only: no aliases, custom tags, duplicates or deep trees."""
+    def __init__(self, stream):
+        super().__init__(stream)
+        self.node_count = self.node_depth = 0
+
+    def compose_node(self, parent, index):
+        self.node_count += 1
+        self.node_depth += 1
+        try:
+            if self.node_count > 500000 or self.node_depth > 64 or self.check_event(yaml.AliasEvent):
+                raise ValueError('Project YAML exceeds the supported structural limits.')
+            return super().compose_node(parent, index)
+        finally:
+            self.node_depth -= 1
+
+    def construct_mapping(self, node, deep=False):
+        keys = [self.construct_object(key, deep=deep) for key, _ in node.value]
+        try:
+            if len(keys) != len(set(keys)):
+                raise ValueError('Project YAML has duplicate keys.')
+        except TypeError as exc:
+            raise ValueError('Project YAML keys must be scalar.') from exc
+        return super().construct_mapping(node, deep=deep)
+
+
+def validated_project_members(archive):
+    """Validate the whole ZIP before reading any selected member; never extract."""
+    members = archive.infolist()
+    if len(members) > MAX_PROJECT_ENTRIES:
+        raise ValueError('Project ZIP contains too many entries.')
+    names, expanded = set(), 0
+    for item in members:
+        raw = item.orig_filename
+        path = PurePosixPath(raw)
+        normalized = str(path)
+        if (not raw or len(raw) > 1024 or len(path.parts) > 32 or path.is_absolute() or '..' in path.parts or '\\' in raw or '\x00' in raw
+                or re.match(r'^[A-Za-z]:', raw) or normalized in {'', '.'} or normalized in names):
+            raise ValueError('Project ZIP contains an unsafe or duplicate path.')
+        names.add(normalized)
+        mode = stat.S_IFMT(item.external_attr >> 16)
+        if mode not in {0, stat.S_IFREG, stat.S_IFDIR} or item.flag_bits & 1:
+            raise ValueError('Project ZIP contains links, special files or encrypted entries.')
+        if item.file_size < 0 or item.file_size > MAX_PROJECT_MEMBER_BYTES:
+            raise ValueError('Project ZIP member exceeds the read limit.')
+        expanded += item.file_size
+        if expanded > MAX_PROJECT_EXPANDED_BYTES:
+            raise ValueError('Project ZIP exceeds the expanded-size limit.')
+    return members
+
+
+def _project_read(archive, name, limit=MAX_PROJECT_MEMBER_BYTES):
+    item = archive.getinfo(name)
+    if item.file_size > limit:
+        raise ValueError('Project source exceeds the read limit.')
+    with archive.open(item) as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit or len(raw) != item.file_size:
+        raise ValueError('Project source size differs from the ZIP manifest.')
+    return raw
+
+
+def _yaml_documents(raw):
+    if len(raw) > MAX_PROJECT_MEMBER_BYTES:
+        raise ValueError('Project YAML exceeds the read limit.')
+    try:
+        return list(yaml.load_all(raw, Loader=SourceLoader))
+    except yaml.YAMLError as exc:
+        # Parser exceptions can quote source lines containing credentials.
+        raise ValueError('Project YAML is malformed or has an unsupported tag.') from None
+
+
+def _yaml_mapping(raw):
+    documents = _yaml_documents(raw)
+    if len(documents) != 1 or not isinstance(documents[0], dict):
+        raise ValueError('Expected one YAML configuration object.')
+    return documents[0]
 
 
 def resource_urls(resources, source):
@@ -95,16 +180,35 @@ def merge_urls(extracted, candidates):
 
 
 def license_facts(raw, source):
-    parts = raw.decode().strip().split('.')
+    if len(raw) > MAX_LICENSE_BYTES:
+        raise ValueError('Licence JWT exceeds the read limit.')
+    try:
+        parts = raw.decode('utf-8').strip().split('.')
+    except UnicodeDecodeError:
+        raise ValueError('Expected a UTF-8 JWT licence.') from None
     if len(parts) != 3:
         raise ValueError('Expected a JWT licence.')
-    payload = json.loads(base64.urlsafe_b64decode(parts[1] + '=' * (-len(parts[1]) % 4)))['license_payload']
+    def unique_pairs(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError('Duplicate licence payload key.')
+            result[key] = value
+        return result
+    try:
+        payload = json.loads(base64.b64decode(parts[1] + '=' * (-len(parts[1]) % 4), altchars=b'-_', validate=True), object_pairs_hook=unique_pairs)['license_payload']
+    except (ValueError, KeyError, TypeError):
+        raise ValueError('Licence JWT payload is invalid.') from None
+    if not isinstance(payload, dict) or not isinstance(payload.get('setinit', ''), str):
+        raise ValueError('Licence JWT payload has an unsupported structure.')
     setinit = payload.get('setinit', '')
     holder = re.search(r"SITEINFO\s+NAME\s*=\s*'((?:[^']|'')*)'", setinit, re.I)
     products = re.findall(r'\b(PRODNUM\d+)\s*=\s*([^;]+);', setinit)
     result = {'source': source, 'order': str(payload.get('orderNumber', '')),
               'site': str(payload.get('siteNumber', '')), 'holder': holder[1].replace("''", "'") if holder else '',
               'products': [' '.join(name.strip().strip("'").split()) + ' (' + code + ')' for code, name in products]}
+    result['signature_verified'] = False
+    result['verification'] = 'Decoded supplied payload only; signature and entitlement were not verified.'
     result['facts'] = {}
     for key, value, detail in [('customer.name', result['holder'], 'license_payload.setinit / SITEINFO NAME'),
                                 ('software.order_number', result['order'], 'license_payload.orderNumber'),
@@ -166,23 +270,29 @@ def storage_facts(resources, source):
 
 def inspect_projects(path):
     """Keep every rendered project/namespace separate; site.yaml is configuration, not execution proof."""
-    loader = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
     projects = []
     with ZipFile(path) as archive:
+        validated_project_members(archive)
         names = set(archive.namelist())
-        roots = sorted(n[:-len('site.yaml')] for n in names if n.endswith('/site.yaml')
+        roots = sorted(n[:-len('site.yaml')] for n in names if (n == 'site.yaml' or n.endswith('/site.yaml'))
                        and n[:-len('site.yaml')] + 'kustomization.yaml' in names)
+        if len(roots) > 100:
+            raise ValueError('Project ZIP contains too many independent project roots.')
         for root in roots:
-            if archive.getinfo(root + 'site.yaml').file_size > 100 * 1024 * 1024:
-                raise ValueError('Project manifest exceeds the read limit.')
-            config = yaml.load(archive.read(root + 'kustomization.yaml'), Loader=loader)
-            resources = [d for d in yaml.load_all(archive.read(root + 'site.yaml'), Loader=loader) if isinstance(d, dict)]
+            raw_config = _project_read(archive, root + 'kustomization.yaml')
+            config = _yaml_mapping(raw_config)
+            resources = [d for d in _yaml_documents(_project_read(archive, root + 'site.yaml')) if isinstance(d, dict)]
             source = Path(path).name + '!' + root + 'site.yaml'
             namespace = config.get('namespace', '')
+            if not isinstance(namespace, str):
+                raise ValueError('Project namespace must be text.')
             item = {'source': Path(path).name + '!' + root, 'namespace': namespace, 'facts': {},
-                    'kustomization': {'text': redact(archive.read(root + 'kustomization.yaml').decode()),
+                    'kustomization': {'text': redact(raw_config.decode('utf-8')),
                                       'source': Path(path).name + '!' + root + 'kustomization.yaml',
                                       'status': 'review', 'note': 'Rendered project configuration; deployment execution was not verified.'}}
+            item['resource_namespaces'] = sorted({str(resource.get('metadata', {}).get('namespace'))
+                                                  for resource in resources if isinstance(resource.get('metadata'), dict)
+                                                  and resource['metadata'].get('namespace')})
             item['facts']['deployment.namespace'] = {'value': namespace, 'source': item['kustomization']['source'], 'status': 'observed', 'note': ''}
             item['facts'].update(storage_facts(resources, source))
             merge_urls(item, resource_urls(resources, source))
@@ -193,10 +303,13 @@ def inspect_projects(path):
                 # the LDAP field allowlist. Never serialize passwords/secrets.
                 text = resource.get('stringData', {}).get('SITEDEFAULT_CONF')
                 if text is None and resource.get('data', {}).get('SITEDEFAULT_CONF'):
-                    text = base64.b64decode(resource['data']['SITEDEFAULT_CONF']).decode()
+                    try:
+                        text = base64.b64decode(resource['data']['SITEDEFAULT_CONF'], validate=True).decode('utf-8')
+                    except (ValueError, UnicodeDecodeError):
+                        raise ValueError('Project installation configuration is invalid.') from None
                 if not text:
                     continue
-                settings = yaml.load(text, Loader=loader) or {}
+                settings = _yaml_mapping(text)
                 application = settings.get('config', {}).get('application', {})
                 if not isinstance(application, dict):
                     continue
@@ -218,14 +331,19 @@ def inspect_projects(path):
                             'status': 'review', 'note': 'Deployment configuration; effective runtime setting was not verified.'}
             cadence_name = root + 'sas-bases/.orchestration/cadence.yaml'
             if cadence_name in names:
-                cadence = yaml.load(archive.read(cadence_name), Loader=loader).get('spec', {})
+                cadence = _yaml_mapping(_project_read(archive, cadence_name)).get('spec', {})
                 item['facts']['software.version'] = {'value': ' '.join(str(cadence[k]) for k in ('name', 'version', 'release') if k in cadence),
                                                      'source': Path(path).name + '!' + cadence_name, 'status': 'observed', 'note': ''}
-            for name in [root + 'license.jwt', root + 'site-config/license/license.jwt'] + sorted(n for n in names if n.startswith(root) and n.endswith('_license.jwt')):
-                if name in names:
-                    item['license'] = license_facts(archive.read(name), Path(path).name + '!' + name)
-                    item['facts'].update(item['license']['facts'])
-                    break
+            licence_names = [root + 'license.jwt', root + 'site-config/license/license.jwt'] + sorted(n for n in names if n.startswith(root) and n.endswith('_license.jwt'))
+            item['licenses'] = []
+            for name in dict.fromkeys(licence_names):
+                if name in names and not any(other != root and other.startswith(root) and name.startswith(other) for other in roots):
+                    item['licenses'].append(license_facts(_project_read(archive, name, MAX_LICENSE_BYTES), Path(path).name + '!' + name))
+            if item['licenses']:
+                # Preserve the existing CLI primary reader contract, while
+                # exposing every supplied payload for explicit web validation.
+                item['license'] = item['licenses'][0]
+                item['facts'].update(item['license']['facts'])
             projects.append(item)
     return projects
 
@@ -261,14 +379,12 @@ def audit_all_url_sources(folder, projects):
             continue
         if file.suffix == '.zip':
             with ZipFile(file) as archive:
-                for member in archive.infolist():
+                for member in validated_project_members(archive):
                     if Path(member.filename).suffix.lower() not in extensions or member.is_dir():
                         continue
-                    if member.file_size > 100 * 1024 * 1024:
-                        raise ValueError('URL audit member too large: ' + file.name + '!' + member.filename)
                     source = file.name + '!' + member.filename
                     owner = next((p['namespace'] for p in projects if source.startswith(p['source'])), 'Unverified source ownership')
-                    inspect(archive.read(member), source, owner)
+                    inspect(_project_read(archive, member.filename), source, owner)
         elif file.suffix == '.tgz':
             archive = Archive(file)
             try:

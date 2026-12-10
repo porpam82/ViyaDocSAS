@@ -17,7 +17,9 @@ def resolve(extracted, answers):
         if isinstance(supplied, str):
             supplied = {'value': supplied}
         raw = redact(supplied.get('value', '')).strip()
-        original = redact(supplied.get('original_response', raw))
+        historical = redact(supplied.get('original_response', raw))
+        equivalent = translations.get(historical.strip().casefold(), historical).casefold() == raw.casefold()
+        original = historical if equivalent else raw
         note = redact(supplied.get('note', '')).strip()
         value = translations.get(raw.casefold(), raw) if field.key in CHOICES else raw
         is_unknown = raw.casefold() in unknown
@@ -46,7 +48,16 @@ def resolve(extracted, answers):
                               for part in observed.get('note_parts', [])]
             if 'note_parts' not in observed and observed.get('note'):
                 observed_notes = [{'text': observed['note'], 'origin': VALIDATION}]
-        if field.key == 'customer.name' and value and not is_unknown:
+        decision = supplied.get('decision')
+        reason = redact(supplied.get('decision_reason', '')).strip()
+        if observed and decision == 'manual' and value and not is_unknown:
+            result[field.key] = {**manual, 'collected_reference': observed,
+                                 'decision': 'manual', 'decision_reason': reason}
+        elif observed and decision == 'observed':
+            result[field.key] = {**observed, 'questionnaire_reference': manual,
+                                 'decision': 'observed', 'decision_reason': reason,
+                                 'note_parts': [*observed_notes, *supplied_notes]}
+        elif field.key == 'customer.name' and value and not is_unknown:
             # The engagement's customer identity is explicitly owned by the
             # questionnaire, even when the licence holder has another name.
             result[field.key] = manual

@@ -104,9 +104,16 @@ class SummaryData:
         return self.record(result['value'],[*records,order_record],derivation='Supplied SID groups matched by installed registry order; not proof of active licensing.') if result.get('value') else result
 
     def machine(self,host):
+        # Report identity uses the evidenced machine FQDN consistently. The
+        # short name remains a draft fallback when the source lacks an FQDN;
+        # final host-identity validation will then refuse delivery.
         media=self.d.recorded_media(host)
-        if media.get('recorded_hostname'):
+        identity=self.d.hostname(host)
+        if media.get('recorded_hostname') and (not identity.get('value') or
+                str(identity['value']).split('.',1)[0] != media['recorded_hostname']):
             return dict(media,value=media['recorded_hostname'],derivation='Recorded machine hostname with exact identity or explicit operator-confirmed alias.')
+        if identity.get('status')=='conflict' or (identity.get('value') and '.' in str(identity['value'])):
+            return identity
         record=self.pick('system.hostname',host,LINUX)
         return record if record.get('value') or record['status']=='conflict' else self.d.hostname(host)
 

@@ -1,0 +1,24 @@
+{% macro status(value) -%}
+<span class="pill {{ value }}">{{ {'ready':'Disponível','error':'Precisa de atenção','queued':'Na fila','regenerate':'Na fila','extracting':'A validar recolhas','generating':'A gerar Word','receiving':'A receber','editing':'A guardar','observed':'Detetado','confirmed':'Confirmado pela fonte','configured':'Configurado','provided':'Declarado pelo técnico','manual':'Declarado pelo técnico','missing':'Em falta','not_found':'Em falta','review':'Por validar','conflict':'Conflito','optional':'Opcional','not_applicable':'Não aplicável','generated':'Conteúdo de referência','unresolved':'Por confirmar','recorded':'Registado','operator-declared':'Declarado pelo técnico'}.get(value,value or 'Por confirmar') }}</span>
+{%- endmacro %}
+{% macro source(value) -%}
+{% if value is mapping %}<dl class="source-record">{% for key,label in [('relative_path','Ficheiro'),('path','Caminho'),('file','Ficheiro'),('source_id','Fonte'),('type','Tipo'),('locator','Localização'),('line','Linha'),('sha256','SHA-256'),('collected_at','Recolha'),('provided_by','Técnico')] %}{% if value.get(key) %}<div><dt>{{ label }}</dt><dd><code>{{ value.get(key) }}</code></dd></div>{% endif %}{% endfor %}</dl>{% if not value.get('path') and not value.get('relative_path') and not value.get('file') and not value.get('source_id') and not value.get('type') %}<pre class="source-json">{{ value|tojson(indent=2) }}</pre>{% endif %}
+{% elif value is sequence and value is not string %}{% for item in value %}{{ source(item) }}{% else %}<span class="muted">Sem fonte identificada.</span>{% endfor %}
+{% elif value %}<code class="source-text">{{ value }}</code>{% else %}<span class="muted">Sem fonte identificada.</span>{% endif %}
+{%- endmacro %}
+{% macro compatibility(ident=none) -%}
+<details class="advanced"><summary>Opções avançadas</summary><div class="advanced-body"><h3>Excel — Compatibilidade</h3><p>Alternativa opcional para funções Viya existentes. O editor web permite completar a documentação sem Excel.</p><div class="form-row"><label for="excel">Importar respostas existentes<input id="excel" name="excel" type="file" accept=".xlsx"></label><a class="button secondary" href="{% if ident %}/installations/{{ ident }}/complement.xlsx{% else %}/modelo.xlsx{% endif %}">Descarregar modelo Excel</a></div><p class="hint">Até 5 MB. As respostas e a proveniência importadas são preservadas.</p></div></details>
+{%- endmacro %}
+{% macro deployments(attachments={}) -%}
+<div class="form-field"><label for="deployment">Complementos Viya / ARK <span class="optional">opcional</span></label><input id="deployment" name="deployment" type="file" multiple accept=".txt,.html,.htm,.pdf,.docx,.md,.log,.json"><p class="hint">Selecione um relatório de deployment (até 20 MB) e, se disponível, os dados JSON do ARK (até 25 MB). Os originais ficam separados do Word sanitizado.</p></div>
+<details class="advanced"><summary>Projeto e licenciamento Viya — fontes opcionais</summary><div class="advanced-body">
+<label for="project_zip">Projeto de deployment (ZIP)</label><input id="project_zip" name="project_zip" type="file" accept=".zip"><p class="hint">Até 50 MB. Depois de processar, selecione explicitamente o projeto compatível com esta instalação. A configuração não prova a execução do deployment.</p>
+<label for="license">Licença fornecida (JWT ou TXT)</label><input id="license" name="license" type="file" accept=".jwt,.txt"><p class="hint">Até 1 MB. O conteúdo é comparado com a ordem e o cliente; a assinatura e o direito de utilização não são certificados.</p>
+<label for="procsetinit">Saída fornecida de PROC SETINIT</label><input id="procsetinit" name="procsetinit" type="file" accept=".txt,.log"><p class="hint">Até 10 MB. Inventário atribuído à fonte, sem confirmação de execução no ambiente.</p>
+</div></details>
+{%- endmacro %}
+{% macro installations_table(installations) -%}
+<div class="table-panel"><table class="responsive-table"><caption class="sr-only">Instalações da sua conta</caption><thead><tr><th scope="col">Instalação</th><th scope="col">Plataforma e ambiente</th><th scope="col">Estado</th><th scope="col">Atualizada</th><th scope="col">Versões</th></tr></thead><tbody>
+{% for item in installations %}<tr><th scope="row" data-label="Instalação"><a href="/installations/{{ item.id }}">{{ item.name }}</a>{% if item.customer %}<small>{{ item.customer }}</small>{% endif %}</th><td data-label="Plataforma e ambiente">{{ 'SAS 9.4 Linux' if item.platform == 'sas94' else 'SAS Viya 4' }}<small>{{ item.environment or 'Ambiente por identificar' }}</small></td><td data-label="Estado">{{ status(item.state) }}</td><td data-label="Atualizada"><time datetime="{{ item.updated_at }}">{{ item.updated_at[:16]|replace('T',' · ') }}</time></td><td data-label="Versões">{{ item.generation }}</td></tr>{% endfor %}
+</tbody></table></div>
+{%- endmacro %}

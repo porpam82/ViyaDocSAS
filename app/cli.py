@@ -21,6 +21,7 @@ def main(argv=None):
     direct.add_argument('--deployment', type=Path)
     direct.add_argument('--deployment-data', type=Path)
     direct.add_argument('--complement', type=Path)
+    direct.add_argument('--answers', type=Path, help='JSON answer records or a web answer envelope; no workbook required.')
     direct.add_argument('--version', type=int, default=1)
     direct.set_defaults(command_parser=direct)
 
@@ -31,6 +32,9 @@ def main(argv=None):
     review.add_argument('--version', type=int, default=3)
     review.add_argument('--complement', type=Path,
                         help='Use this edited questionnaire instead of the workbook in the input folder; preserve a copy in the delivery.')
+    review.add_argument('--answers', type=Path, help='JSON answer records or a web answer envelope; preserves notes, metadata and provenance.')
+    review.add_argument('--excel-output', action='store_true', default=None,
+                        help='Also produce the existing optional missing-information workbook.')
     review.add_argument('--base-provenance', type=Path, help='Previous provenance JSON containing answers omitted from a missing-information workbook.')
     review.add_argument('--retain-questionnaire-context', action='store_true',
                         help='Retain responses from a different customer as explicitly attributed review values.')
@@ -46,12 +50,13 @@ def main(argv=None):
         if args.command == 'generate':
             result = workflows.generate_report(args.archive, args.output, deployment=args.deployment,
                                                deployment_data=args.deployment_data,
-                                               complement=args.complement, version=args.version)
+                                               complement=args.complement, answers_path=args.answers, version=args.version)
             print(f'Relatório: {args.output}\nPontos por esclarecer: {result["pending"]}')
             print(f'Observações viya4-ark: {result["deployment_warnings"]}')
         elif args.command == 'review':
             result = workflows.review_installation_sources(
                 args.input, args.output, version=args.version, complement=args.complement,
+                answers_path=args.answers, emit_workbook=args.excel_output,
                 base_provenance=args.base_provenance,
                 retain_questionnaire_context=args.retain_questionnaire_context)
             print(json.dumps(result, indent=2))

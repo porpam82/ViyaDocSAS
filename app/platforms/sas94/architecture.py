@@ -4,8 +4,10 @@ Registry presence, supplied configuration and live operation are different
 claims. No machine, connection or port is inferred from a licence or plan.
 """
 from collections import Counter
+from copy import deepcopy
 from io import BytesIO
 import hashlib
+import json
 from pathlib import Path, PurePosixPath
 import re
 from zipfile import ZipFile, ZIP_DEFLATED
@@ -33,6 +35,24 @@ COLLECTION = ('Run the existing collector on every SAS host with the actual SASH
               'associations. Endpoint aliases require explicit machine associations; '
               'a TCP endpoint or licence alone is insufficient.')
 
+ROLE_NAMES = {'metadata': 'Metadata', 'compute': 'Compute', 'workspace': 'Workspace',
+              'object-spawner': 'Object Spawner', 'stored-process': 'Stored Process',
+              'grid-control': 'Grid Control', 'grid-controller': 'Grid Control',
+              'grid-master': 'Grid Control', 'grid-node': 'Grid Node', 'grid-execution': 'Grid Node',
+              'grid': 'Grid (controller/node role not specified)',
+              'middle-tier': 'Midtier', 'midtier': 'Midtier', 'web': 'Web',
+              'shared-infrastructure': 'Shared infrastructure', 'database': 'Database',
+              'storage': 'Shared storage', 'visual-analytics': 'Visual Analytics', 'lasr': 'LASR', 'vaar': 'VAAR'}
+
+
+def evidence_state(rows):
+    classes = {row.get('evidence_class') for row in rows}
+    if classes & {'operator_assertion', 'manual_user', 'document_control'}:
+        return 'operator-declared'
+    if classes <= {'live_system', 'supplied_linux_capture'}:
+        return 'observed'
+    return 'configured'
+
 
 def _english(record, reason):
     return record if record.get('value') is not None else dict(record, reason=reason)
@@ -48,6 +68,22 @@ class ArchitectureData:
     def hosts(self):
         r = self.resolver
         machines = self.deployment.deployment_evidence()['observed_sas_machines']
+        # A separately observed shared-infrastructure host may have no SASHome.
+        # Its explicit role and independent machine identity are both required.
+        for role in r.facts:
+            if (role.get('key') != 'infrastructure.roles' or role.get('status') not in self.accepted
+                    or role.get('evidence_class') not in {'live_system', 'file_configuration', 'operator_assertion', 'manual_user'}):
+                continue
+            host = role.get('scope', {}).get('host')
+            values = role.get('value') if isinstance(role.get('value'), list) else [role.get('value')]
+            if not host or not any(isinstance(value, str) and value in {'shared-infrastructure', 'storage', 'database'} for value in values):
+                continue
+            identities = [f for f in r.facts if f.get('key') in {'system.hostname', 'system.fqdn'}
+                          and f.get('status') in self.accepted and f.get('value')
+                          and f.get('evidence_class') in {'live_system', 'supplied_linux_capture'}
+                          and r.same_host(f.get('scope', {}).get('host'), host)]
+            if identities and not any(host in aliases for aliases in machines):
+                machines.append(sorted({host, *(str(f['value']) for f in identities)}))
         result = []
         for aliases in machines:
             name = max(aliases, key=lambda x: ('.' in x, len(x)))
@@ -86,8 +122,29 @@ class ArchitectureData:
                                         derivation='Named primary component in host-bound installation registry; not proof of a running service.'),
                              installation_path=path)
                         for (n,v,path),rows in primary.items()]
-            result.append({'hostname': self.record(name,identities,derivation='Observed host; explicit aliases deduplicated.'),
+            # Prefer the reviewed host identity resolver, never the longest alias.
+            from .installation_distribution import DistributionData
+            scope_host = identities[0].get('scope', {}).get('host') if identities else name
+            identity = DistributionData(r).hostname(scope_host)
+            roles = []
+            role_rows = [f for f in local if f.get('key') in {'identity.roles', 'system.roles', 'collection.roles', 'infrastructure.roles'}
+                         and f.get('evidence_class') in {'live_system', 'supplied_linux_capture', 'file_configuration',
+                                                       'operator_assertion', 'manual_user', 'document_control'}]
+            supplied_roles = [f for f in local if f.get('key') == 'web.roles' and f.get('evidence_class') in {'manual_user','operator_assertion'}]
+            for row in supplied_roles or role_rows:
+                value = row.get('value')
+                names = value if isinstance(value, list) else re.split('[,;]', value) if isinstance(value, str) else []
+                for key in names:
+                    if str(key).strip() in ROLE_NAMES:
+                        label = ROLE_NAMES[str(key).strip()]
+                        if not any(rec['value'] == label for rec in roles):
+                            rec = dict(self.record(label, [row]), evidence_state=evidence_state([row]))
+                            if supplied_roles:
+                                rec['resolution'] = {'type':'explicit_manual_roles','previous':deepcopy(role_rows)}
+                            roles.append(rec)
+            result.append({'hostname': identity,
                            'aliases': aliases, 'operating_system': os_record, 'sas_home': home,
+                           'roles': roles,
                            'configuration_roots': levels, 'installed_components': products,
                            'web_instances': instances, 'registry_component_count':len(registry),
                            'configuration_coverage': missing('Local Metadata, Object Spawner, Workspace and other service placements require component-specific configuration/Metadata associations; registry and licence names are insufficient.')})
@@ -95,6 +152,15 @@ class ArchitectureData:
 
     def mapping(self):
         r = self.resolver
+        for fact in r.facts:
+            if fact.get('key') != 'web.roles':
+                continue
+            scope = fact.get('scope', {}).get('host')
+            matches = [h for h in r.hosts if r.same_host(scope, h.get('hostname') or h.get('fqdn'))]
+            values = fact.get('value')
+            if (len(matches) != 1 or not isinstance(values, list) or not values
+                    or any(value not in ROLE_NAMES for value in values)):
+                raise ValueError('Manual role declaration has an unknown/ambiguous host or unsupported role.')
         deployment = self.deployment.resolve('deployment.topology')
         environment = _english(r.pick('identity.environment'), 'Environment not supplied or conflicting.')
         if environment.get('value'):
@@ -103,21 +169,41 @@ class ArchitectureData:
                   {'field':'deployment.environment','record':environment,'rule':'Collector/project environment answer.'}]
         hosts = self.hosts()
         for i,host in enumerate(hosts):
-            for key in ['hostname','operating_system','sas_home','configuration_roots','installed_components','web_instances','configuration_coverage']:
+            for key in ['hostname','operating_system','sas_home','roles','configuration_roots','installed_components','web_instances','configuration_coverage']:
                 records = host[key] if isinstance(host[key],list) else [host[key]]
                 for j,record in enumerate(records or [missing('No host-bound evidence supplied for this element.')]):
                     fields.append({'field':f'hosts[{i}].{key}[{j}]','record':record,
                                    'rule':record.get('derivation') or record.get('reason') or RULE})
         endpoints = [e for e in r.rows('endpoints') if e.get('status') in self.accepted]
+        relationships, unresolved = [], []
+        for fact in r.facts:
+            if fact.get('key') != 'topology.relationship':
+                continue
+            value = fact.get('value')
+            if (fact.get('status') not in self.accepted or not isinstance(value, dict)
+                    or fact.get('evidence_class') not in {'live_system', 'file_configuration', 'operator_assertion', 'manual_user'}):
+                unresolved.append(fact.get('id')); continue
+            targets = []
+            for side in ('from', 'to'):
+                matches = [h['hostname'].get('value') for h in hosts if h['hostname'].get('value')
+                           and any(r.same_host(value.get(side), alias) for alias in h['aliases'])]
+                targets.append(matches[0] if len(matches) == 1 else None)
+            if not all(targets) or not isinstance(value.get('type'), str) or not value['type'].strip():
+                unresolved.append(fact.get('id')); continue
+            relationships.append({'from': targets[0], 'to': targets[1], 'type': value['type'],
+                                  'evidence_state': evidence_state([fact]), 'record': self.record(value, [fact])})
+            fields.append({'field': f'relationships[{len(relationships) - 1}]', 'record': relationships[-1]['record'],
+                           'rule': 'Explicit attributed relationship between independently observed machines; no operational reachability claim.'})
         return {'schema':'sas94-page-mapping-v1','template_page':10,'section_id':'deployed-physical-architecture',
                 'language':'en','generated_at':r.now,'deployment':deployment,'environment':environment,
-                'hosts':hosts,'fields':fields,'summary':dict(Counter(f['record']['status'] for f in fields)),
+                'hosts':hosts,'relationships':relationships, 'unresolved_relationships': unresolved,
+                'fields':fields,'summary':dict(Counter(f['record']['status'] for f in fields)),
                 'status':'partial','collection_rule':COLLECTION,
                 'exclusions':{'planned_machine_count':len(r.rows('planned_machines')),
                               'metadata_endpoint_count':len(endpoints),
                               'endpoint_hosts':sorted({str(e['host']) for e in endpoints if e.get('host')}),
                               'reason':'Plans describe intended machines. Endpoint names can be aliases or remote targets; neither establishes a local physical machine or connection.'},
-                'limits':'Architecture overview of supplied observations, not live service validation. Only primary registry packages are drawn; all package evidence remains in collection.json. No network edges, default ports, hardware sizes or additional hosts are invented. Missing placement/relationships remain yellow.',
+            'limits':'Architecture overview of supplied observations, not live service validation. Role declarations retain their evidence state. Relationships require explicit source-bound endpoints; no default ports, hardware sizes or additional hosts are invented. Missing placement and relationships remain explicit gaps.',
                 'source_catalog':r.bundle.get('sources',[])}
 
 
@@ -126,7 +212,8 @@ def diagram_png(mapping):
     from PIL import Image, ImageDraw, ImageFont
     hosts = mapping['hosts']
     if len(hosts) > 4:
-        raise ValueError('The original diagram slot supports at most four legible host cards; review the layout instead of truncating machines.')
+        from .physical_diagram import render
+        return render(mapping)
     scale = 2
     width,height = 1600,716  # Original slot ratio 6583680 / 2943860.
     image = Image.new('RGB',(width*scale,height*scale),'white')
@@ -200,30 +287,140 @@ def architecture_bounds(tree):
 
 
 def apply_architecture(parts, tree, mapping):
+    """Reuse controlled picture styling; paginate source-backed panels inline."""
     from .report import NS
-    start,end=architecture_bounds(tree);body=tree.find('w:body',NS)
-    anchors=[a for n in list(body)[start:end] for a in n.findall('.//wp:anchor',NS)]
-    if len(anchors)!=1: raise ValueError('Expected the original single architecture picture slot.')
-    anchor=anchors[0]
-    blips=anchor.xpath('.//*[local-name()="blip"]')
-    rid=blips[0].get('{'+NS['r']+'}embed')
-    rels=etree.fromstring(parts['word/_rels/document.xml.rels'])
-    rel=next(r for r in rels if r.get('Id')==rid)
-    target=rel.get('Target','')
-    if target!='media/template-architecture.png' or rel.get('TargetMode')=='External':
-        raise ValueError('Unexpected architecture media target; refusing unrelated image replacement.')
-    # Original floating picture extends off the page after shorter licence tables.
-    # Keep its geometry and make only this section begin on a new page.
-    w='{'+NS['w']+'}'
-    props=body[start].find(w+'pPr')
-    if props is None: props=etree.Element(w+'pPr');body[start].insert(0,props)
-    if props.find(w+'pageBreakBefore') is None:
-        pstyle=props.find(w+'pStyle');props.insert(1 if pstyle is not None else 0,etree.Element(w+'pageBreakBefore'))
-    description='Evidence-backed architecture; partial. See Page_10_Mapping for source paths and unresolved service relationships.'
-    for prop in anchor.xpath('.//*[local-name()="docPr" or local-name()="cNvPr"]'):
-        prop.set('descr',description)
-    parts['word/'+target]=diagram_png(mapping)
-    return 'word/'+target
+    from .physical_diagram import render_pages
+    start, end = architecture_bounds(tree)
+    body = tree.find('w:body', NS)
+    nodes = list(body)[start + 1:end]
+    anchors = [a for node in nodes for a in node.findall('.//wp:anchor', NS)]
+    # Also accept our generated layout during an explicit new-version revision.
+    if not anchors:
+        anchors = [a for node in nodes for a in node.findall('.//wp:inline', NS)
+                   if a.find('wp:docPr', NS) is not None and
+                   a.find('wp:docPr', NS).get('name', '').startswith('SAS94 Architecture panel ')]
+    if not anchors:
+        raise ValueError('Expected a controlled architecture picture prototype.')
+    prototype = deepcopy(anchors[0])
+    width = int(prototype.find('wp:extent', NS).get('cx'))
+    rels = etree.fromstring(parts['word/_rels/document.xml.rels'])
+    rel_ns = '{http://schemas.openxmlformats.org/package/2006/relationships}'
+    image_type = NS['r'] + '/image'
+    # Remove only earlier architecture-generated relationships/media.
+    for rel in list(rels):
+        if rel.get('Target', '').startswith('media/architecture-panel-'):
+            parts.pop('word/' + rel.get('Target'), None)
+            rels.remove(rel)
+    used_ids = {node.get('Id') for node in rels}
+    doc_ids = [int(node.get('id')) for node in tree.findall('.//wp:docPr', NS) if node.get('id', '').isdigit()]
+    next_doc_id = max(doc_ids, default=0) + 1
+    for node in nodes:
+        body.remove(node)
+    pages = render_pages(mapping)
+    heading = body[start]
+    anchor = heading
+    w = '{' + NS['w'] + '}'
+    props = heading.find(w + 'pPr')
+    if props is None:
+        props = etree.Element(w + 'pPr'); heading.insert(0, props)
+    if props.find(w + 'pageBreakBefore') is None:
+        props.append(etree.Element(w + 'pageBreakBefore'))
+    for number, page in enumerate(pages, 1):
+        paragraph = etree.Element(w + 'p')
+        panel_props = etree.SubElement(paragraph, w + 'pPr')
+        etree.SubElement(panel_props, w + 'spacing', {w + 'before': '120', w + 'after': '120',
+                                                     w + 'line': '240', w + 'lineRule': 'auto'})
+        etree.SubElement(panel_props, w + 'jc', {w + 'val': 'center'})
+        # Page breaks are content runs, leaving controlled paragraph styles intact.
+        if number > 1:
+            run = etree.SubElement(paragraph, w + 'r')
+            etree.SubElement(run, w + 'br', {w + 'type': 'page'})
+        drawing = etree.SubElement(etree.SubElement(paragraph, w + 'r'), w + 'drawing')
+        picture = deepcopy(prototype)
+        picture.tag = '{' + NS['wp'] + '}inline'
+        picture.attrib.clear()
+        allowed = {'extent', 'effectExtent', 'docPr', 'cNvGraphicFramePr', 'graphic'}
+        for child in list(picture):
+            if etree.QName(child).localname not in allowed:
+                picture.remove(child)
+        height = round(width * page['plan']['size'][1] / page['plan']['size'][0])
+        picture.find('wp:extent', NS).set('cy', str(height))
+        for extent in picture.xpath('.//*[local-name()="xfrm"]/*[local-name()="ext"]'):
+            extent.set('cx', str(width)); extent.set('cy', str(height))
+        name = f'architecture-panel-{number}.png'
+        rid = f'rIdArchitecturePanel{number}'
+        while rid in used_ids:
+            rid += 'x'
+        used_ids.add(rid)
+        etree.SubElement(rels, rel_ns + 'Relationship', Id=rid, Type=image_type, Target='media/' + name)
+        for blip in picture.xpath('.//*[local-name()="blip"]'):
+            blip.set('{' + NS['r'] + '}embed', rid)
+        prop = picture.find('wp:docPr', NS)
+        prop.set('id', str(next_doc_id)); next_doc_id += 1
+        prop.set('name', f'SAS94 Architecture panel {number}')
+        prop.set('descr', json.dumps({'hosts': page['plan']['hosts'], 'kind': page['plan']['kind'],
+                                     'sha256': page['sha256']}, sort_keys=True))
+        for cprop in picture.xpath('.//*[local-name()="cNvPr"]'):
+            cprop.set('id', str(next_doc_id)); next_doc_id += 1
+            cprop.set('name', name)
+        drawing.append(picture)
+        anchor.addnext(paragraph); anchor = paragraph
+        parts['word/media/' + name] = page['png']
+    parts['word/_rels/document.xml.rels'] = etree.tostring(rels, encoding='UTF-8', xml_declaration=True)
+    # Keep the original media member for template compatibility; it is no longer referenced.
+    mapping['diagram_pages'] = [{'number': i, 'kind': p['plan']['kind'], 'hosts': p['plan']['hosts'],
+                                 'sha256': p['sha256']} for i, p in enumerate(pages, 1)]
+    return 'word/media/architecture-panel-1.png'
+
+
+def validate_architecture(parts, mapping):
+    """Check the final package, after all TOC and confidentiality mutations."""
+    from .report import NS
+    from .physical_diagram import render_pages
+    tree = etree.fromstring(parts['word/document.xml'])
+    rels = etree.fromstring(parts['word/_rels/document.xml.rels'])
+    targets = {r.get('Id'): r.get('Target') for r in rels}
+    start, end = architecture_bounds(tree)
+    panels = [item for node in list(tree.find('w:body', NS))[start:end]
+              for item in node.findall('.//wp:inline', NS)]
+    expected = render_pages(mapping)
+    if len(panels) != len(expected):
+        raise ValueError('Final Word architecture panel count differs from evidence.')
+    for panel, page in zip(panels, expected):
+        paragraph = next(parent for parent in panel.iterancestors() if parent.tag == '{' + NS['w'] + '}p')
+        spacing = paragraph.find('w:pPr/w:spacing', NS)
+        if spacing is None or spacing.get('{' + NS['w'] + '}lineRule') != 'auto':
+            raise ValueError('Final Word architecture paragraph would clip its inline picture.')
+        extent = panel.find('wp:extent', NS)
+        width, height = int(extent.get('cx')), int(extent.get('cy'))
+        if height != round(width * page['plan']['size'][1] / page['plan']['size'][0]):
+            raise ValueError('Final Word architecture picture proportions changed.')
+        prop = panel.find('wp:docPr', NS)
+        metadata = json.loads(prop.get('descr', '{}'))
+        blip = panel.xpath('.//*[local-name()="blip"]')[0]
+        target = targets.get(blip.get('{' + NS['r'] + '}embed'))
+        data = parts.get('word/' + (target or ''))
+        if (not data or hashlib.sha256(data).hexdigest() != page['sha256']
+                or metadata.get('sha256') != page['sha256'] or metadata.get('hosts') != page['plan']['hosts']):
+            raise ValueError('Final Word architecture differs from rendered source evidence.')
+    return {'status': 'passed', 'panel_count': len(panels), 'host_count': len(mapping['hosts']),
+            'embedded_png_hashes_verified': True, 'checked_after_final_mutations': True}
+
+
+def write_diagram_artifacts(mapping, document):
+    from .physical_diagram import render_pages, combined_svg
+    folder = Path(document).with_suffix('.architecture')
+    folder.mkdir(exist_ok=False)
+    pages = render_pages(mapping)
+    svg = folder / 'architecture.svg'; svg.write_bytes(combined_svg(pages))
+    manifest = {'schema': 'sas94-diagram-artifacts-v1', 'pages': [], 'svg_sha256': hashlib.sha256(svg.read_bytes()).hexdigest()}
+    for number, page in enumerate(pages, 1):
+        png = folder / f'panel-{number}.png'; png.write_bytes(page['png'])
+        vector = folder / f'panel-{number}.svg'; vector.write_bytes(page['svg'])
+        manifest['pages'].append({'png': png.name, 'svg': vector.name, 'sha256': page['sha256'],
+                                  'hosts': page['plan']['hosts'], 'kind': page['plan']['kind']})
+    (folder / 'manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
+    return {'directory': str(folder), 'svg': str(svg), 'manifest': str(folder / 'manifest.json')}
 
 
 def revise_architecture(bundle,base_docx,output_docx):
@@ -243,15 +440,22 @@ def revise_architecture(bundle,base_docx,output_docx):
     mapping=ArchitectureData(Resolver(bundle,{})).mapping()
     media=apply_architecture(parts,tree,mapping)
     serialized=etree.tostring(tree,encoding='UTF-8');new=body_child_spans(serialized)
-    parts['word/document.xml']=original[:spans[start][0]]+serialized[new[start][0]:new[end-1][1]]+original[spans[end-1][1]:]
+    new_start,new_end=architecture_bounds(tree)
+    parts['word/document.xml']=original[:spans[start][0]]+serialized[new[new_start][0]:new[new_end-1][1]]+original[spans[end-1][1]:]
     etree.fromstring(parts['word/document.xml'])
+    from ...documents.confidentiality import sanitize_docx, validate_docx_confidentiality
+    confidentiality = sanitize_docx(parts, source_records=bundle.get('sources', []))
+    architecture_check = validate_architecture(parts, mapping)
     output.parent.mkdir(parents=True,exist_ok=True)
     with ZipFile(output,'x',ZIP_DEFLATED) as z:
         for name,content in parts.items(): z.writestr(name,content)
-    return {'document':str(output.resolve()),'page_mapping':mapping,'validation':{
+    confidentiality['validation'] = validate_docx_confidentiality(output)
+    artifacts = write_diagram_artifacts(mapping, output)
+    return {'document':str(output.resolve()),'page_mapping':mapping,'architecture_artifacts':artifacts,'validation':{
         'status':'passed','evidence_coverage':'partial','outside_architecture_xml_byte_identical':True,
-        'changed_zip_members':['word/document.xml',media],'original_picture_geometry_preserved':True,
-        'layout_change':'Page break before section 3.4 prevents the original floating picture from extending beyond the page; later pagination may shift, later section content is unchanged.',
+        'architecture':architecture_check, 'confidentiality':confidentiality,
+        'changed_zip_members':['word/document.xml','word/_rels/document.xml.rels',media], 'controlled_template_preserved':True,
+        'layout_change':'Overview and source-backed host panels paginate inside section 3.4; later content is unchanged.',
         'base_document_sha256':hashlib.sha256(Path(base_docx).read_bytes()).hexdigest(),
         'document_sha256':hashlib.sha256(output.read_bytes()).hexdigest()}}
 

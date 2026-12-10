@@ -7,7 +7,6 @@ from pathlib import Path
 from lxml import etree
 
 from ...redaction import redact
-from ...source_files import attachment_text
 
 MAX_DATA_BYTES = 25 * 1024 * 1024
 
@@ -160,10 +159,11 @@ def compile_deployment(extracted, report=None, data=None, report_name=None, data
             if parsed is not None:
                 snapshots.append(parsed)
                 artifact['namespace'] = parsed.get('namespace', '')
+                artifact['collected_at'] = parsed.get('collected_at', '')
             elif not is_data:
-                generic = attachment_text(path)
-                if not generic:
-                    warnings.append('The deployment attachment has no extractable text. Provide a readable report.')
+                # Arbitrary HTML/PDF/text can contain confidential material in
+                # unrecognized fields. Retain the source, do not flatten it into Word.
+                warnings.append('The deployment attachment has no recognized safe summary. Its original is retained separately for authorized review.')
             artifact['processed'] = parsed is not None or bool(generic)
         except Exception:
             warnings.append(f'Could not read {sources[-1]}. The original is retained; validate or replace this attachment.')

@@ -8,8 +8,9 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from lxml import etree
 import yaml
 
-from ...redaction import redact
-from ...source_files import attachment_text
+from ...redaction import redact, sanitize_value, sanitize_source_text
+from ...documents.confidentiality import (POLICY_VERSION, evidence_record,
+                                          sanitize_docx, validate_docx_confidentiality)
 from .collector import resolve
 from ...config import TEMPLATE_PATH
 from ...provenance import AI, SOURCE, TEMPLATE, TECHNICIAN, CREATED, VALIDATION, GENERATED, ORIGINS, Content, origin
@@ -28,8 +29,22 @@ ROUTINE_URL_NOTES = {
 }
 
 
+def _cover_review_status(paragraph):
+    """Neutralize the controlled cover label without replacing its Word runs."""
+    if text_of(paragraph).strip() != 'Status: Final':
+        raise ValueError('O estado da capa do modelo Word mudou; reveja a correspondência antes de gerar.')
+    before = {node: node.text for node in paragraph.iter(W+'t')}
+    reference = 'Report generation metadata: new document requires review; generation is not approval.'
+    replace_text(paragraph, 'Final', 'For review', [Content('For review', SOURCE, reference)])
+    # The label/value can share a run or span several runs. Classify the whole
+    # changed text node so preserved prefixes still have complete provenance.
+    for node, original in before.items():
+        if node.text and node.text != original:
+            node.set(PROVENANCE_ATTR, json.dumps({'origin': SOURCE, 'reference': reference}))
+
+
 def sanitized_kustomization(value):
-    value = redact(value)
+    value = sanitize_source_text(value, format_hint='yaml')
     try:
         document = yaml.safe_load(value)
         if isinstance(document,dict) and 'secretGenerator' in document:
@@ -43,7 +58,7 @@ def sanitized_kustomization(value):
 def generate(extracted, answers, target, version=1, history=None, deployment_report=None, deployment_warnings=None):
     """Fill only classified installation fields; retain the controlled template."""
     from .fields import CLUSTER_KEYS, LDAP_KEYS, URL_KEYS
-    resolved = resolve(extracted, answers)
+    resolved = sanitize_value(resolve(extracted, answers))
     extracted['report_url_exclusions'] = [c for c in extracted.get('url_candidates', []) if c.get('exclusion_reason')]
     # Apply the same rule to older saved extractions lacking route metadata.
     for key in URL_KEYS:
@@ -94,7 +109,7 @@ def generate(extracted, answers, target, version=1, history=None, deployment_rep
 
     def paragraph(value, category, reference):
         p = etree.Element(W+'p')
-        set_p(p, value, category, reference)
+        set_p(p, redact(value), category, redact(reference))
         return p
 
     def after(anchor, value, category=SOURCE, reference='Report generation metadata'):
@@ -212,6 +227,7 @@ def generate(extracted, answers, target, version=1, history=None, deployment_rep
                                      'app/report.py: cover field validation'))
             set_p_parts(paras[answer_index], parts)
         set_p(paras[17], f'Version {version}.0')
+        _cover_review_status(paras[18])
         set_p(paras[19], 'Date: ' + datetime.now(timezone.utc).strftime('%B %d, %Y'))
     extracted['customer_substitutions'] = []
     customer = resolved['customer.name']
@@ -503,40 +519,58 @@ def generate(extracted, answers, target, version=1, history=None, deployment_rep
     if documentation['status'] != 'matched':
         review(documentation_note, 'The documentation release could not be confirmed. Select the installed release in SAS Help Center before following its procedures.')
 
-    # Attach the original HTML bytes inside the DOCX as an OLE Package. The
-    # visible icon opens that embedded file; no external file path is required.
+    # New reports contain an allowlisted evidence summary, never raw originals.
+    # Source files and historical reports remain intact in restricted storage.
     deployment = extracted.get('deployment', {})
     artifacts = deployment.get('artifacts', [])
-    html_artifacts = [a for a in artifacts if a.get('kind') == 'html']
     extracted['embedded_attachments'] = []
+    extracted['report_evidence'] = [evidence_record(item, i) for i, item in enumerate(artifacts)]
     anchor = original[tail + 3]
-    if html_artifacts:
-        from ...documents.ole import add_html_object
-        for index, artifact in enumerate(html_artifacts):
+    if artifacts:
+        for index, (artifact, evidence) in enumerate(zip(artifacts, extracted['report_evidence'])):
+            # Verify the source identity without copying its payload into DOCX.
+            from pathlib import Path
+            source_path = Path(artifact['location'])
+            if hashlib.sha256(source_path.read_bytes()).hexdigest() != artifact.get('sha256'):
+                raise ValueError('O ficheiro original mudou após a recolha de evidência.')
             p = original[tail + 3] if index == 0 else etree.Element(W+'p')
             if index:
                 anchor.addnext(p)
-            set_p(p, 'HTML attachment: ' + artifact['name'], SOURCE, artifact['location'])
-            embedded = add_html_object(contents, root, p, artifact)
-            extracted['embedded_attachments'].append(embedded)
-            artifact.update(included=True, embedded=True, embedding=embedded)
+            label = ('Evidence reference: ' + evidence['source_id'] + '\nSHA-256: ' + (evidence['sha256'] or 'not available')
+                     + '\nCollection date: ' + (evidence['collected_at'] or 'not recorded')
+                     + '\nConfidentiality policy: ' + POLICY_VERSION + '. Original file retained separately; not embedded.')
+            set_p(p, label, SOURCE, evidence['source_id'])
+            artifact.update(included=False, embedded=False, summary_included=bool(artifact.get('processed')))
+            artifact.pop('embedding', None)
             anchor = p
             if not artifact.get('processed'):
-                anchor = review(anchor, 'The HTML file is attached, but its contents could not be processed. Validate the original report.', artifact['location'])
+                anchor = review(anchor, 'This source has no verified export summary. Its original is retained separately for authorized review.', evidence['source_id'])
+        if deployment.get('kind') == 'viya4-ark' and deployment.get('text'):
+            anchor = after(anchor, redact(deployment['text']), SOURCE, 'Allowlisted viya4-ark evidence summary')
     else:
         anchor = review(anchor, 'NEEDS REVIEW: the HTML Deployment Report was not provided for this installation. Supply the HTML report to complete this reference.')
+    extracted['collection_evidence'] = [evidence_record(item, i) for i, item in enumerate(extracted.get('source_records', []))]
+    for evidence in extracted['collection_evidence']:
+        anchor = after(anchor, 'Collection evidence: ' + evidence['source_id']
+                       + '\nSHA-256: ' + (evidence['sha256'] or 'not available')
+                       + '\nCollection date: ' + (evidence['collected_at'] or 'not recorded')
+                       + '\nConfidentiality policy: ' + POLICY_VERSION, SOURCE, evidence['source_id'])
     if deployment_report and not deployment:
         # Legacy caller-supplied text is retained as technician input, never proof of HTML inclusion.
         anchor = after(anchor, 'Supplied deployment text:\n' + deployment_report, TECHNICIAN, 'Technician-supplied deployment text')
-        anchor = review(anchor, 'HTML inclusion still requires validation.')
+        anchor = review(anchor, 'Technician text is separate from the original evidence files; no original is embedded.')
     for warning in deployment_warnings or []:
         anchor = review(anchor, 'Needs validation: ' + warning)
 
     extracted['report_review'] = report_review
-    extracted['content_provenance'] = collect_provenance(root)
     for i, xml in immutable.items():
-        if etree.tostring(original[i]) != xml:
-            raise ValueError('A read-only template section was modified.')
+        bookkeeping = [(node, node.attrib.pop(PROVENANCE_ATTR)) for node in original[i].iter(W + 't') if PROVENANCE_ATTR in node.attrib]
+        try:
+            if etree.tostring(original[i]) != xml:
+                raise ValueError('A read-only template section was modified.')
+        finally:
+            for node, value in bookkeeping:
+                node.set(PROVENANCE_ATTR, value)
     extracted['report_trace'] = trace
     contents['word/document.xml'] = etree.tostring(root, xml_declaration=True, encoding='UTF-8', standalone=True)
     styles = etree.fromstring(contents['word/styles.xml'], PARSER)
@@ -552,10 +586,15 @@ def generate(extracted, answers, target, version=1, history=None, deployment_rep
         update = etree.SubElement(settings, W+'updateFields')
     update.set(W+'val', 'true')
     contents['word/settings.xml'] = etree.tostring(settings, xml_declaration=True, encoding='UTF-8', standalone=True)
+    extracted['confidentiality'] = sanitize_docx(contents, source_records=[*extracted.get('source_records', []), *artifacts])
+    safe_root = etree.fromstring(contents['word/document.xml'], PARSER)
+    extracted['content_provenance'] = collect_provenance(safe_root)
+    contents['word/document.xml'] = etree.tostring(safe_root, xml_declaration=True, encoding='UTF-8', standalone=True)
+    validate_docx_confidentiality(contents)
     with ZipFile(target, 'w', ZIP_DEFLATED) as output:
         for name, data in contents.items():
             output.writestr(name, data)
     from .validation import validate_report
     extracted['report_validation'] = validate_report(target, extracted)
     return (sum(r['status'] in {'missing', 'review'} for r in resolved.values()) + int(asset_pending)
-            + int(not extracted['embedded_attachments']) + int(documentation['status'] != 'matched'))
+            + int(not artifacts) + int(documentation['status'] != 'matched'))

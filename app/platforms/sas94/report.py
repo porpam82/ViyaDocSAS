@@ -90,6 +90,12 @@ def _derived(record, value, reason):
     return dict(record, value=value, raw_value=record.get('value'), method='derived', derivation=reason)
 
 
+def scoped_answer_key(field, identity):
+    """Stable row identity independent of table order and edited answer values."""
+    payload = json.dumps(identity, sort_keys=True, ensure_ascii=False, separators=(',', ':'), default=str)
+    return field + '@row:' + hashlib.sha256(payload.encode()).hexdigest()[:20]
+
+
 def _gib(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
         return None
@@ -245,7 +251,75 @@ class Resolver:
         text = '; '.join(f"{label}: {record['value']}" for record, label in rows) + ' (recursos visíveis ao SO)'
         return _source_record(text, facts, derivation='Contagens distintas de sockets, cores e CPUs lógicas observadas em /proc/cpuinfo; não representam o hardware físico do hipervisor.')
 
+    def manual_record(self, answer_key, observed, *, field=None, aliases=()):
+        """Resolve an explicit edit while preserving the underlying observation.
+
+        Table renderers call this with their actual scoped row, rather than
+        asking the generic resolver to reconstruct a row from its label.
+        """
+        field = field or answer_key.split('@row:', 1)[0]
+        selected = next((key for key in (answer_key, *aliases) if key in self.manual), None)
+        if selected is None:
+            return observed
+        answer = self.manual[selected]
+        if SECRET_KEY.search(field) or safe_value(answer) != answer:
+            return _missing('Resposta omitida: contém material sensível ou não suportado no valor ou na sua proveniência.')
+        record = answer if isinstance(answer, dict) else {'value': answer}
+        value = record.get('value')
+        decision = record.get('decision')
+        audit = {'answer_key': selected, 'provided_by': record.get('provided_by', 'operator'),
+                 'provided_at': record.get('provided_at', self.now),
+                 'reason': record.get('decision_reason') or record.get('reason') or record.get('note') or 'Resposta explícita do técnico.'}
+        if decision == 'observed':
+            return dict(observed, resolution={'type': 'explicit_observed_resolution',
+                'rejected_manual': deepcopy(record), **audit})
+        if decision == 'unresolved' and value not in (None, ''):
+            return dict(observed, status='conflict', highlight=True,
+                resolution={'type':'unresolved_manual_difference','manual':deepcopy(record),'previous':deepcopy(observed),**audit})
+        if value in (None, ''):
+            return observed
+        normalized = normalize_field(field)
+        if normalized in {'servers[].summary.machine_name', 'servers[].installation.hostname', 'servers[].fqdn'}:
+            # A text edit cannot establish a physical machine or replace its
+            # source-backed identity, even if the user chooses "manual".
+            if value != observed.get('value'):
+                return dict(observed, status='conflict', highlight=True,
+                    resolution={'type':'identity_evidence_required','manual':deepcopy(record),**audit})
+            return observed
+        source = {'type':'manual_answer', 'field':field, 'answer_key':selected,
+                  'provided_by':audit['provided_by'], 'provided_at':audit['provided_at'], 'description':audit['reason']}
+        # Keep uploaded metadata as evidence, never let it replace the origin of
+        # the current explicit decision.
+        if record.get('source'):
+            source['previous_answer_source'] = deepcopy(record['source'])
+            if isinstance(record['source'], dict):
+                source.update({key:deepcopy(value) for key,value in record['source'].items()
+                               if key not in {'type','field','answer_key','provided_by','provided_at','description'}})
+        result = {'value':value, 'status':'provided', 'sources':[source], 'fact_ids':[], 'method':'manual'}
+        for key in ('label','manual_row_id'):
+            if key in observed:
+                result[key]=observed[key]
+        if value != observed.get('value') or observed.get('status') == 'conflict':
+            result['resolution'] = {'type':'explicit_manual_resolution','previous':deepcopy(observed),**audit}
+        return result
+
     def resolve(self, field, context, row_values=None):
+        answer_key = field + '@row:' + context['row_id'] if context.get('row_id') else field
+        # Version/date formatting, Software Order evidence rules and source-only
+        # template policy remain owned by their specialized models.
+        normalized = normalize_field(field)
+        if answer_key not in self.manual or normalized.startswith('software_order.') or normalized in HISTORY_FIELDS or normalized in {'document.version', 'document.date', 'deployment.topology'}:
+            return self._resolve(field, context, row_values)
+        supplied = self.manual.pop(answer_key)
+        try:
+            observed = self._resolve(field, context, row_values)
+        finally:
+            self.manual[answer_key] = supplied
+        if observed.get('method') == 'template_standard':
+            return dict(observed, editable=False, edit_reason='Original template wording; edit its source inputs rather than replacing the standard paragraph.')
+        return self.manual_record(answer_key, observed, field=field)
+
+    def _resolve(self, field, context, row_values=None):
         key = normalize_field(field)
         if context.get('cover') and hasattr(self, 'cover_data'):
             result = self.cover_data.resolve(field, context['cover_index'])
@@ -263,35 +337,6 @@ class Resolver:
         if key in INSTALLATION_FIELDS:
             from .installation import InstallationData
             return InstallationData(self).resolve(key)
-        answer_key = field + '@row:' + context['row_id'] if context.get('row_id') else field
-        if answer_key in self.manual:
-            answer = self.manual[answer_key]
-            if SECRET_KEY.search(field) or safe_value(answer) != answer:
-                return _missing('Resposta omitida: contém material sensível ou não suportado no valor ou na sua proveniência.')
-            if isinstance(answer, dict):
-                value = answer.get('value')
-                by = answer.get('provided_by', 'operator')
-                at = answer.get('provided_at', self.now)
-                reason = answer.get('reason') or answer.get('note') or 'Resposta explícita do técnico.'
-            else:
-                value, by, at, reason = answer, 'operator', self.now, 'Resposta explícita do técnico.'
-            if value not in (None, ''):
-                if SECRET_KEY.search(field) or safe_value(value) != value:
-                    return _missing('Resposta omitida: contém material sensível ou não suportado.')
-                supplied = self.manual.pop(answer_key)
-                try:
-                    previous = self.resolve(field, context, row_values)
-                finally:
-                    self.manual[answer_key] = supplied
-                source = {'type': 'manual_answer', 'field': field, 'answer_key': answer_key,
-                          'provided_by': by, 'provided_at': at, 'description': reason}
-                if isinstance(answer, dict) and isinstance(answer.get('source'), dict):
-                    source.update(answer['source'])
-                result = {'value': value, 'status': 'provided', 'sources': [source], 'fact_ids': [], 'method': 'manual'}
-                if previous.get('value') not in (None, value) or previous.get('status') == 'conflict':
-                    result['resolution'] = {'type': 'explicit_manual_resolution', 'previous': previous,
-                                            'reason': reason, 'provided_by': by, 'provided_at': at}
-                return result
         if row_values and key in row_values:
             return row_values[key]
         host = context.get('host')
@@ -367,10 +412,8 @@ class Resolver:
             return dict(client, value=_printable(client['value']) + ' — SAS 9.4', method='derived',
                         derivation='Identificação do projeto a partir do cliente fornecido.') if client['value'] else _missing()
         if key == 'deployment.topology':
-            facts = [f for f in self.facts if f.get('key') in {'system.hostname', 'system.fqdn'} and _host(f)]
-            if self.hosts and facts:
-                return _source_record(f'{len(self.hosts)} servidores', facts,
-                                      derivation='Contagem de hosts explícitos consolidados; não é certificação da arquitetura física.')
+            from .deployment import DeploymentData
+            return DeploymentData(self).resolve(key)
         if key == 'deployment.operating_systems':
             facts = [f for f in self.facts if f.get('key') in {'system.os', 'sas.platform'} and f.get('status') in ACCEPTED]
             if facts:
@@ -433,7 +476,12 @@ class Resolver:
             return distribution_rows(self)
         if number in {7, 8}:
             from .engagement import EngagementData
-            return EngagementData(self).contacts('customer_contacts' if number == 7 else 'sas_contacts')
+            from .web_editing import appended_rows,row_schema
+            kind='customer_contacts' if number == 7 else 'sas_contacts'
+            rows=EngagementData(self).contacts(kind)
+            schema=row_schema(self.bundle,kind)
+            return [*rows,*[{column['field']:row['cells'][column['column']] for column in schema['columns']}
+                           for row in appended_rows(self,kind)]]
         if number in {3, 59}:
             return []
         if number == 55:
@@ -595,6 +643,17 @@ def _format_audit(before, after):
                 continue
             marked = kind == 'rPr' and e.find('w:highlight[@w:val="yellow"]', NS) is not None
             valid = signature(e, True) in missing_styles if marked else signature(e) in exact[kind]
+            if not valid and kind == 'pPr':
+                # The controlled Normal style has an exact line height. Inline
+                # architecture figures need automatic height to remain visible;
+                # this exception is scoped to our two exact local properties.
+                paragraph = e.getparent()
+                drawing = paragraph.find('.//wp:inline/wp:docPr', NS) if paragraph is not None else None
+                expected = {'spacing': {'before': '120', 'after': '120', 'line': '240', 'lineRule': 'auto'},
+                            'jc': {'val': 'center'}}
+                actual = {etree.QName(child).localname: {etree.QName(k).localname: v for k, v in child.attrib.items()} for child in e}
+                valid = (drawing is not None and drawing.get('name', '').startswith('SAS94 Architecture panel ')
+                         and len(e) == 2 and actual == expected)
             if not valid and kind in custom_styles:
                 table=next(e.iterancestors(f'{{{W}}}tbl'),None)
                 valid=custom_table(table) and signature(e) in custom_styles[kind]
@@ -611,7 +670,8 @@ def _format_audit(before, after):
                                 'Page break before the Deployed Physical Architecture heading keeps its floating image inside the page.']}
 
 
-def generate_report(bundle, output_docx, *, manual_answers=None, template_path=None, logo=None):
+def generate_report(bundle, output_docx, *, manual_answers=None, template_path=None, logo=None,
+                    identity_manifest=None, identity_environment=None):
     """Write an exclusive new DOCX and return traceability/coverage/validation."""
     output = Path(output_docx)
     if output.exists():
@@ -684,6 +744,15 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                             'section':key,'location':'remaining:'+record.get('answer_key',record['field']),
                             'host':context.get('host'),'required':True,'rendered':record.get('value') or 'To be confirmed'})
 
+    def append_product_record(row,path_field,context,section):
+        record=row.get('product_record')
+        if record:
+            field=path_field.removesuffix('.path')+'.product'
+            emitted.append({**record,'field':field,'answer_key':record['answer_key'],'source_field':field,
+                'normalized_field':normalize_field(field),'section':section,'host':context['host'],
+                'location':'manual-table-product:'+record['answer_key'],'required':True,
+                'rendered':record.get('value') or 'To be confirmed'})
+
     def instantiate(kind, contexts_to_use):
         for index, context in enumerate(contexts_to_use):
             suffix = ('s' if kind != 'license' else 'l') + str(index + 1) + ('i' if kind == 'installation' else '')
@@ -722,8 +791,10 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                             origin_rules[log_node] = metadata[by_origin[log_origin]]
                         for number, row in enumerate(log_rows):
                             field = 'servers[' + context['host'] + '].logs.item.path'
+                            append_product_record(row,field,context,'4 Location of SAS log files')
                             record = row['path']
-                            emitted.append({'field': field, 'source_field': 'server_01.logs.item.path',
+                            emitted.append({'field': field, 'answer_key': row.get('answer_key', field), 'label': row['product'],
+                                            'source_field': 'server_01.logs.item.path',
                                             'normalized_field': normalize_field(field), 'section': '4 Location of SAS log files',
                                             'location': 'log-locations:' + str(number), 'host': context['host'],
                                             'required': True, 'rendered': record.get('value') or 'To be confirmed', **record})
@@ -738,8 +809,10 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                             origin_rules[repo_node] = metadata[by_origin[repo_origin]]
                         for number, row in enumerate(repo_rows):
                             field = 'servers[' + context['host'] + '].repositories.item.path'
+                            append_product_record(row,field,context,'4 SAS Product Repositories')
                             record = row['path']
-                            emitted.append({'field':field, 'source_field':'server_01.repositories.item.path',
+                            emitted.append({'field':field, 'answer_key': row.get('answer_key', field), 'label': row['product'],
+                                            'source_field':'server_01.repositories.item.path',
                                             'normalized_field':normalize_field(field), 'section':'4 SAS Product Repositories',
                                             'location':'product-repositories:'+str(number), 'host':context['host'],
                                             'required':True, 'rendered':record.get('value') or 'To be confirmed', **record})
@@ -754,12 +827,13 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                             origin_rules[configured_node] = metadata[by_origin[configured_origin]]
                         for row in configured_rows:
                             field = 'servers[' + context['host'] + '].configuration_files.item.path'
-                            row_id = hashlib.sha256((context['host']+row['group']+str(row['row'])).encode()).hexdigest()[:20]
+                            append_product_record(row,field,context,'4 Key Configuration Files')
                             record = row['path']
                             entry = {'field':field, 'source_field':'server_01.configuration_groups.group_01.files.item.path',
                                      'normalized_field':normalize_field(field), 'section':'4 Key Configuration Files',
                                      'location':'key-configuration:'+row['group']+':'+str(row['row']),
-                                     'answer_key':field+'@row:'+row_id,'host':context['host'],'required':True,
+                                     'answer_key':row['answer_key'],'label':row['product']+' · '+str(row.get('required_file') or ''),
+                                     'host':context['host'],'required':True,
                                      'rendered':record.get('value') or 'To be confirmed', **record}
                             emitted.append(entry)
                     continue
@@ -884,6 +958,11 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                                         'host': context.get('host'), 'license_site': context.get('license', {}).get('site_number'),
                                         'known_values': known, 'source_coordinates': coordinates}
                             row_id = hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
+                            manual_ids={value['manual_row_id'] for value in values.values() if value.get('manual_row_id')}
+                            if manual_ids:
+                                if len(manual_ids)!=1:
+                                    raise ValueError('One table row cannot combine different explicit manual row identities.')
+                                row_id=next(iter(manual_ids))
                             row_context = {**identity, 'sources': row_sources}
                             row_scope = dict(context, row_id=row_id, row_context=row_context)
                             fill(row, row_scope, f'template-table-{rule["table"]}:row-{i+1}', values)
@@ -1014,12 +1093,12 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
             raise ValueError('Generic template text changed around a variable field.')
         if any(fragment.strip() for fragment in fragments):
             generic_count += 1
-    format_audit = _format_audit([etree.fromstring(original_parts[name]) for name in roots], list(roots.values()))
     apply_architecture(parts, tree, architecture_mapping)
     from .toc import refresh_labels
     toc_mapping = refresh_labels(tree)
     parts['word/document.xml'] = _xml(tree)
-    format_audit['allowed_changes'].append('Section 3.4 pageBreakBefore keeps the original floating picture within the page; original picture geometry preserved.')
+    format_audit = _format_audit([etree.fromstring(original_parts[name]) for name in roots], list(roots.values()))
+    format_audit['allowed_changes'].append('Section 3.4 uses source-backed overview and inline host panels; controlled styles and template binary unchanged.')
     source_map = {s['id']: s for s in bundle.get('sources', [])}
     source_checks = 0
     for entry in emitted:
@@ -1056,10 +1135,49 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
         raise ValueError('Duplicate report bookmarks.')
     from .word_integrity import repair_paragraph_ids
     paragraph_ids = repair_paragraph_ids(parts)
+    from ...documents.confidentiality import sanitize_docx, validate_docx_confidentiality
+    confidentiality = sanitize_docx(parts, source_records=bundle.get('sources', []))
+    from .architecture import validate_architecture, write_diagram_artifacts
+    architecture_check = validate_architecture(parts, architecture_mapping)
+    # Diagrams change body positions. Refresh source locations against the final
+    # XML, and refuse a stale provenance claim if sanitization changed its text.
+    final_roots = {name: etree.fromstring(parts[name]) for name in roots}
+    for entry, paragraph in emitted_paragraphs:
+        name = entry['document_part']
+        path = paragraph.getroottree().getpath(paragraph)
+        actual = final_roots[name].xpath(path, namespaces=NS)
+        value = entry['rendered'].replace('\n', '')
+        if len(actual) != 1 or (value and value not in text_of(actual[0])):
+            raise ValueError('Final document no longer matches its content provenance: ' + entry['field'])
+        entry['paragraph_xpath'] = path
+        entry['matching_character_offsets'] = [m.start() for m in re.finditer(re.escape(value), text_of(actual[0]))] if value else []
+    for name, expected in contract['immutable_parts'].items():
+        if hashlib.sha256(parts[name]).hexdigest() != expected:
+            raise ValueError('Final confidentiality projection changed an immutable template resource: ' + name)
     output.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(output, 'x', ZIP_DEFLATED) as z:
         for name, data in parts.items():
             z.writestr(name, data)
+    confidentiality['validation'] = validate_docx_confidentiality(output)
+    artifacts = write_diagram_artifacts(architecture_mapping, output)
+    identity_check = {'status': 'not_reviewed', 'delivery_ready': False,
+                      'reason': 'An original-evidence host identity manifest is required for final delivery.'}
+    if identity_manifest:
+        from .host_identity import review
+        identity_check = review(identity_manifest, identity_environment or bundle.get('environment'), output, artifacts['svg'])
+        identity_check['delivery_ready'] = identity_check['status'] == 'passed'
+        if not identity_check['delivery_ready']:
+            raise ValueError('Final report machine identity validation failed.')
+    for record in emitted:
+        key=normalize_field(record['field'])
+        immutable_identity=key in {'servers[].summary.machine_name','servers[].installation.hostname','servers[].fqdn'}
+        generated_history=key in HISTORY_FIELDS and key not in {'document.author','document.status'}
+        source_only=key in {'software_order.installation_key','servers[].installed_products.item.name','servers[].installation.role'}
+        if record.get('method')=='template_standard' or record.get('status') in {'standard','template_static'} or immutable_identity or generated_history or source_only:
+            record['editable']=False
+            record['edit_reason']=('Requires original physical-host identity evidence; a text declaration cannot replace it.' if immutable_identity else
+                'Confidential installation key is withheld from reports.' if key=='software_order.installation_key' else
+                'Source-controlled or template-standard information; update its source inputs instead of replacing generated wording.')
     sections = []
     grouped = defaultdict(list)
     for item in emitted:
@@ -1077,6 +1195,9 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                   'original_template_tables': 63, 'server_instances': len(hosts), 'license_instances': len(licenses),
                   'bookmarks_balanced': True, 'unresolved_tokens': 0, 'immutable_styles_numbering_theme': True,
                   'paragraph_identifier_repair': paragraph_ids,
+                  'architecture': architecture_check, 'confidentiality': confidentiality,
+                  'machine_identity': identity_check,
+                  'final_content_provenance_checked': len(emitted_paragraphs),
                   'formatting': format_audit, 'populated_source_references_checked': source_checks,
                   'generic_paragraphs_or_mixed_fragments_preserved': generic_count,
                   'private_example_fallbacks': 0, 'master_saved_by_libreoffice': False,
@@ -1090,7 +1211,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     from .engagement import EngagementData
     from .installation import InstallationData
     from .installation_distribution import DistributionData
-    return {'document': str(output), 'toc_mapping': toc_mapping, 'coverage': {'fields': emitted, 'sections': sections,
+    return {'document': str(output), 'architecture_artifacts': artifacts, 'toc_mapping': toc_mapping, 'coverage': {'fields': emitted, 'sections': sections,
             'summary': {'field_occurrences': len(emitted), 'statuses': status_counts},
             'template_sections': contract['chapters'], 'template_tables': contract['table_rules'],
             'generic_regions': contract['generic_regions']},

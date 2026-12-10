@@ -1,5 +1,6 @@
 """Read a get-k8s-info package without extracting or executing its contents."""
 import json
+import hashlib
 import re
 import tarfile
 from collections import defaultdict
@@ -21,7 +22,13 @@ from ...provenance import SOURCE, TECHNICIAN, VALIDATION, GENERATED, origin
 def extract(path):
     archive = Archive(path)
     try:
-        return _extract(archive)
+        result = _extract(archive)
+        with open(path, 'rb') as stream:
+            digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        # Archive member mtimes are not proof of the collector execution date.
+        result['source_records'] = [{'source_id': 'sha256:' + digest, 'sha256': digest,
+                                     'collected_at': None}]
+        return result
     finally:
         archive.close()
 

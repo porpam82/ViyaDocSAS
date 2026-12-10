@@ -24,13 +24,28 @@ remain explicit gaps in drafts.
 
 ## Delivery gate
 
-Create a case-local `host-identity.json` using schema `sas94-host-identity-v1`.
+Create a case-local `host-identity.json` using schema `sas94-host-identity-v1`
+for an existing single-host environment, or `sas94-host-identity-v2` for an
+environment containing multiple machines.
 Each entry in `environments` has `environment`, `classification_reason`,
 `machine_short_name`, `machine_fqdn` and `sas_aliases`. Each identity value has
 `value` and a `source` containing `path` (relative to the manifest), `sha256`,
 one-based `line` and, for a properties file, `property`. A plain hostname capture
 uses the complete selected line without `property`. Empty alias lists are valid
 when no separate service alias is used. Never add an alias merely to pass a check.
+
+In v2, each environment has `environment` and a nonempty `hosts` list. Every
+host contains the same `classification_reason`, `machine_short_name`,
+`machine_fqdn` and `sas_aliases` records described above. FQDNs must be unique
+within the environment. Original evidence paths must remain relative to, and
+inside, the manifest directory; references outside that directory are refused.
+
+The web adapter can use `build_identity_manifest(bundle, evidence_files,
+destination)` with a verified SHA/source-ID mapping to safely extracted original
+captures. Missing original bytes, conflicting identities or absent exact lines
+return explicit gaps. A normalized JSON claim or an arbitrary server path is
+never used to manufacture original evidence. The copied source captures remain
+restricted input evidence, not a public report attachment.
 
 After all edits and TOC updates, check the exact final files for each environment:
 
@@ -45,9 +60,10 @@ Exit code 1 means the delivery is blocked. The checker verifies source hashes,
 line values, duplicate property conflicts, the machine short/FQDN pair and
 Word/SVG labels. It catches alias substitution, bare short names and known
 identities from another environment. Every required label category must be
-checked; an unrecognised document structure cannot silently pass. The current
-command supports one machine per environment in the standard SAS 9.4 report;
-extend its scope explicitly before using it for a multi-machine report.
+checked for every expected machine; an unrecognised document structure cannot
+silently pass. The command now supports v2 multi-machine environments and
+checks each machine independently. A generated report without a source-backed
+manifest remains a draft; no successful final identity check is claimed.
 
 Save the audit with the delivery. Rerun after changing the Word, identity
 manifest or SVG, and check that its hashes still match the delivered files.
@@ -55,6 +71,9 @@ Visually verify the actual embedded diagram and final PDF against the manifest:
 the text checker does not OCR bitmaps, prove that an SVG produced a PNG, or
 validate live DNS. All existing layout, TOC and integrity checks still apply.
 The command validates without changing reports or technical source values.
+Generation additionally checks the hashes of the exact embedded PNG panels
+against their source-backed layouts after final Word/TOC/confidentiality changes.
+PNG and SVG companions share the same text layout, including wrapped identifiers.
 
 ## Lloyds correction, 15 November 2026
 

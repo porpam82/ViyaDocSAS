@@ -5,9 +5,9 @@ import pytest
 from fastapi.testclient import TestClient
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
-from app import config
+from app import auth, config
 from app.main import app
-from .support import csrf, package_bytes, wait_ready
+from .support import authenticate, csrf, package_bytes, wait_ready
 
 
 PUBLIC_URL = 'https://reports.example.test'
@@ -40,11 +40,18 @@ def test_https_upload_download_and_restart_preserve_cookie_and_data(
     monkeypatch.setattr(config, 'COOKIE_SECURE', True)
     raw = package_bytes()
     with browser(trusted_hosts) as client:
-        page = client.get('/')
+        anonymous = client.get('/', follow_redirects=False)
+        assert anonymous.status_code == 303 and anonymous.headers['location'] == '/login'
+        page = client.get('/login')
         cookie = page.headers['set-cookie'].lower()
         assert '; secure' in cookie and '; httponly' in cookie
-        assert 'samesite=strict' in cookie
+        assert 'samesite=lax' in cookie
         assert page.headers['cache-control'] == 'no-store'
+        authenticate(client)
+        session = next(cookie for cookie in client.cookies.jar if cookie.name == auth.SESSION_COOKIE)
+        assert session.secure and session.has_nonstandard_attr('HttpOnly')
+        assert session.get_nonstandard_attr('SameSite').lower() == 'lax'
+        page = client.get('/')
         token = csrf(page)
         response = client.post('/installations', headers={'Origin': PUBLIC_URL},
                                data={'csrf': token, 'name': 'Proxy deployment fixture'},
@@ -71,6 +78,7 @@ def test_https_upload_download_and_restart_preserve_cookie_and_data(
 def test_https_proxy_keeps_origin_and_csrf_protection(isolated_data, monkeypatch):
     monkeypatch.setattr(config, 'COOKIE_SECURE', True)
     with browser(PROXY_ADDRESS) as client:
+        authenticate(client)
         token = csrf(client.get('/'))
         assert client.post('/installations', data={'csrf': token},
                            headers={'Origin': 'https://attacker.example'}).status_code == 403
@@ -85,6 +93,10 @@ def test_https_proxy_keeps_origin_and_csrf_protection(isolated_data, monkeypatch
 def test_untrusted_peer_cannot_claim_https_with_forwarded_headers(isolated_data, monkeypatch):
     monkeypatch.setattr(config, 'COOKIE_SECURE', True)
     with browser('127.0.0.1') as client:
+        # The helper deliberately omits Origin so a session can be established
+        # for this transport-misconfiguration test. The actual mutation below
+        # must reject HTTPS Origin when an untrusted peer claims that scheme.
+        authenticate(client)
         token = csrf(client.get('/'))
         response = client.post('/installations', data={'csrf': token},
                                headers={'Origin': PUBLIC_URL})

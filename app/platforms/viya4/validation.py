@@ -11,6 +11,7 @@ from ...documents.word import validate_content_provenance as _validate_content_p
 from .template import COVER_FIELDS, EMPTY_INCIDENT_TEXT, template_tail_start
 from ...provenance import AI, TEMPLATE, GENERATED, ORIGINS
 from .product_table import template_tables, is_product_table, product_rows
+from ...documents.confidentiality import validate_docx_confidentiality, evidence_record
 
 # Direct body indexes of the latest (281-element) supplied v2 template. Keep this classification
 # alongside its anchor checks; a changed template must be remapped explicitly.
@@ -24,6 +25,7 @@ SECTION_CLASSES = {
 
 
 def validate_report(path, extracted):
+    confidentiality = validate_docx_confidentiality(path)
     with ZipFile(TEMPLATE_PATH) as source, ZipFile(path) as result:
         before = etree.fromstring(source.read('word/document.xml'))
         after = etree.fromstring(result.read('word/document.xml'))
@@ -53,8 +55,10 @@ def validate_report(path, extracted):
         tail = template_tail_start(original_body)
         mutable = {0, 34, 38, 42, 46, 49, 63, 68, 72, 76, 88} | set(range(92, 152)) | set(range(155, tail))
         embedded = extracted.get('embedded_attachments', [])
+        evidence = extracted.get('report_evidence', [])
+        assert not embedded, 'Raw original attachments are forbidden in new reports.'
         attachment_placeholder = text_of(original_body[tail + 3])
-        if embedded:
+        if evidence:
             mutable.add(tail + 3)
         for index, key in ((57, 'engagement.issues_encountered'),
                            (59, 'engagement.resolved_issues'),
@@ -136,7 +140,7 @@ def validate_report(path, extracted):
         for placeholder in placeholders:
             replaced = len(before_boxes) if placeholder in replaced_cover_placeholders else 0
             replaced += sum(s['placeholder'] == placeholder for s in substitutions)
-            replaced += int(bool(embedded) and placeholder == attachment_placeholder)
+            replaced += int(bool(evidence) and placeholder == attachment_placeholder)
             assert text.count(placeholder) >= original_text.count(placeholder) - replaced, f'Removed requested placeholder: {placeholder}'
         for index in {s['index'] for s in substitutions}:
             expected = text_of(original_body[index])
@@ -148,26 +152,26 @@ def validate_report(path, extracted):
         assert len(before.findall('.//'+W+'txbxContent')) == len(after.findall('.//'+W+'txbxContent')), 'Lost text boxes.'
         assert 'Demonstration report' not in text, 'Unrequested demonstration narrative.'
         artifacts = []
-        html_sources = [a for a in extracted.get('deployment', {}).get('artifacts', []) if a.get('kind') == 'html']
-        assert len(embedded) == len(html_sources), 'Missing embedded HTML attachment.'
-        for item, attachment in zip(html_sources, embedded):
-            from ...documents.ole import validate_html_object
-            assert item['name'] == attachment['name'] and item['sha256'] == attachment['sha256']
-            assert item['name'] in text, 'Missing HTML attachment label.'
-            validate_html_object(result, after, attachment)
-            assert item['embedded'] and item['included']
-            assert 'could not be embedded' not in text and 'Attach/include it manually' not in text
-            artifacts.append({**attachment, 'linked': False, 'inclusion_verified': True})
+        sources = extracted.get('deployment', {}).get('artifacts', [])
+        assert evidence == [evidence_record(item, i) for i, item in enumerate(sources)], 'Changed evidence identity.'
+        for item, reference in zip(sources, evidence):
+            assert reference['source_id'] in text and (reference['sha256'] or 'not available') in text, 'Missing evidence reference.'
+            assert not item.get('embedded') and not item.get('included'), 'Original incorrectly marked as included.'
+            artifacts.append({**reference, 'embedded': False, 'summary_verified': True})
+        assert extracted.get('collection_evidence', []) == [evidence_record(item, i) for i, item in enumerate(extracted.get('source_records', []))], 'Changed collection source identity.'
+        for reference in extracted.get('collection_evidence', []):
+            assert reference['source_id'] in text and (reference['sha256'] or 'not available') in text, 'Missing collection source reference.'
         if not artifacts:
             assert 'HTML Deployment Report was not provided' in text, 'Missing HTML action.'
     return {'passed': True, 'static_tables_preserved': [0, 9, 10, 12, 13],
             'documentation_release_links_checked': True,
             'additional_resources_table_preserved_except_documentation_links': True,
             'static_body_elements_preserved': True,
-            'original_placeholders_preserved': sorted(placeholders - replaced_cover_placeholders - {s['placeholder'] for s in substitutions} - ({attachment_placeholder} if embedded else set())),
+            'original_placeholders_preserved': sorted(placeholders - replaced_cover_placeholders - {s['placeholder'] for s in substitutions} - ({attachment_placeholder} if evidence else set())),
             'customer_placeholders_replaced': sorted({s['placeholder'] for s in substitutions if s['placeholder'] in {'[CUSTOMER]', '[CUSTOMER NAME]'}}),
             'service_summary_placeholders_replaced': sorted({s['placeholder'] for s in field_substitutions}),
             'cover_placeholders_replaced': sorted(replaced_cover_placeholders), 'artifacts': artifacts,
+            'confidentiality': confidentiality,
             **origin_audit,
             'layout_validation': 'OOXML structure only; pagination not rendered by Microsoft Word.'}
 

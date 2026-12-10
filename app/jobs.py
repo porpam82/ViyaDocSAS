@@ -1,99 +1,285 @@
+"""Single-owner durable queue with fenced, bounded local report attempts."""
+import fcntl
 import json
 import logging
+import os
+import secrets
 import shutil
+import signal
+import subprocess
+import sys
 import threading
 import time
-
-from . import db
-from .platforms.viya4.collector import extract, PackageError
-from .config import DATA_DIR
-from .workflows import prepare_deployment, render_report
+from pathlib import Path
+from . import db, config
+from .config import DATA_DIR, ROOT
+from .platform_service import extract_installation, render_installation, digest
 
 log = logging.getLogger(__name__)
 
 
-def process(ident):
-    job=db.get(ident)
-    folder=DATA_DIR / ident
-    try:
-        extracted=job['extracted']
-        if extracted is None:
-            extracted=extract(folder / 'input' / 'archive.tgz')
-            db.update(ident,extracted=extracted,state='generating')
-        attachment=job['attachments'].get('deployment')
-        data_attachment=job['attachments'].get('deployment_data')
-        deployment=prepare_deployment(
-            extracted,
-            report=folder/'input'/attachment['stored'] if attachment else None,
-            data=folder/'input'/data_attachment['stored'] if data_attachment else None,
-            report_name=attachment['name'] if attachment else None,
-            data_name=data_attachment['name'] if data_attachment else None,
-        )
-        # Replace the previous attachment assessment; resolved warnings must
-        # disappear on regeneration without changing the TGZ's observations.
-        extracted['deployment']=deployment
-        number=job['generation']+1
-        out=folder/'reports'
-        out.mkdir(parents=True,exist_ok=True,mode=0o700)
-        name=f'installation-report-v{number}.docx'
-        unresolved=render_report(extracted,job['answers'],out/name,number,job['versions'])
-        # Immutable provenance for each version, including the answers and attachment used.
-        (out/f'v{number}-provenance.json').write_text(json.dumps({'extracted':extracted,'answers':job['answers'],'attachments':job['attachments']},ensure_ascii=False,indent=2),encoding='utf-8')
-        timestamp=db.now()
+def _publication_paths(value, staging, final):
+    """Persist paths of the immutable publication, never vanished attempt paths."""
+    if isinstance(value, dict):
+        return {key: _publication_paths(item, staging, final) for key,item in value.items()}
+    if isinstance(value, list):
+        return [_publication_paths(item, staging, final) for item in value]
+    if isinstance(value, str) and (value == str(staging) or value.startswith(str(staging) + '/')):
+        return str(final) + value[len(str(staging)):]
+    return value
+
+
+def _stage(ident, token, stage):
+    with db.connect() as conn:
+        return conn.execute("UPDATE installations SET stage=?,heartbeat=?,state=? WHERE id=? AND job_token=? AND lifecycle='active'",
+            (stage, db.now(), 'extracting' if stage == 'validation' else 'generating', ident, token)).rowcount == 1
+
+
+def _publish(ident, token, directory, manifest):
+    """Only the owner of the exact input revision may publish."""
+    with db.connect() as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        row = conn.execute('SELECT * FROM installations WHERE id=?', (ident,)).fetchone()
+        if (not row or row['job_token'] != token or row['revision'] != manifest['source_revision']
+                or row['lifecycle'] != 'active' or row['generation'] >= manifest['number']):
+            return False
+        timestamp = manifest['created_at']
+        provenance = json.loads((directory / 'provenance.json').read_text(encoding='utf-8'))
+        conn.execute('INSERT INTO versions (installation_id,number,created_at,filename,unresolved,answers,manifest,confidentiality_policy,source_revision) VALUES (?,?,?,?,?,?,?,?,?)',
+            (ident, manifest['number'], timestamp, directory.name + '/report.docx', manifest['unresolved'],
+             json.dumps(provenance['answers'], ensure_ascii=False), json.dumps(manifest, ensure_ascii=False),
+             manifest.get('confidentiality_policy'), manifest['source_revision']))
+        conn.execute("UPDATE installations SET state='ready',stage='complete',error=NULL,generation=?,updated_at=?,expires_at=?,extracted=?,heartbeat=?,job_token=NULL WHERE id=? AND job_token=?",
+            (manifest['number'], timestamp, db.expiry(timestamp), json.dumps(provenance['extracted'], ensure_ascii=False),
+             timestamp, ident, token))
+        db.audit('report.published', actor=row['owner_id'], installation_id=ident,
+                 details={'version':manifest['number'],'revision':manifest['source_revision'],'policy':manifest.get('confidentiality_policy')},conn=conn)
+    return True
+
+
+def process(ident, token=None):
+    """Run inside an isolated child; direct entry supports local tests."""
+    job = db.get(ident)
+    if not job:
+        return
+    if token is None:
+        token = secrets.token_hex(16)
         with db.connect() as conn:
-            conn.execute('INSERT INTO versions (installation_id,number,created_at,filename,unresolved,answers) VALUES (?,?,?,?,?,?)',
-                         (ident,number,timestamp,name,unresolved,json.dumps(job['answers'],ensure_ascii=False)))
-            conn.execute('UPDATE installations SET state=?,error=NULL,generation=?,updated_at=?,expires_at=?,extracted=? WHERE id=?',
-                         ('ready',number,timestamp,db.expiry(timestamp),json.dumps(extracted,ensure_ascii=False),ident))
+            result = conn.execute("UPDATE installations SET job_token=? WHERE id=? AND lifecycle='active' AND state NOT IN ('receiving','editing')", (token, ident))
+            if not result.rowcount:
+                return
+        job = db.get(ident)
+    if job.get('job_token') != token or job.get('lifecycle') != 'active':
+        return
+    folder = DATA_DIR / ident
+    staging = folder / 'attempts' / token
+    final = None
+    try:
+        staging.mkdir(parents=True, exist_ok=False, mode=0o700)
+        if not _stage(ident, token, 'validation'):
+            return
+        extracted = extract_installation(job, folder)
+        if not _stage(ident, token, 'word'):
+            return
+        number = job['generation'] + 1
+        final = folder / 'reports' / ('v' + str(number) + '-' + token)
+        rendered = render_installation(job, extracted, staging / 'report.docx', number, source_folder=folder / 'input')
+        rendered = _publication_paths(rendered, staging, final)
+        from .documents.confidentiality import validate_docx_confidentiality, POLICY_VERSION
+        confidentiality = validate_docx_confidentiality(staging / 'report.docx')
+        provenance = {'schema': 'viyadocsas-version-v1', 'platform': job['platform'],
+            'source_revision': job['revision'], 'extracted': rendered['extracted'], 'answers': job['answers'],
+            'collections': job['collections'], 'attachments': job['attachments'], 'validation': rendered['validation'],
+            'confidentiality': confidentiality}
+        (staging / 'provenance.json').write_text(json.dumps(provenance, ensure_ascii=False, indent=2), encoding='utf-8')
+        for name, value in rendered['artifacts'].items():
+            (staging / ('engine-' + name + '.json')).write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf-8')
+        manifest = {'schema': 'viyadocsas-publication-v1', 'installation_id': ident, 'number': number,
+            'job_token': token, 'source_revision': job['revision'], 'created_at': db.now(),
+            'platform': job['platform'], 'unresolved': rendered['unresolved'], 'confidentiality_policy': POLICY_VERSION,
+            'identity_ready': rendered.get('validation', {}).get('machine_identity', {}).get('delivery_ready')
+                if job['platform'] == 'sas94' else None,
+            'files': [{'path': p.relative_to(staging).as_posix(), 'size': p.stat().st_size, 'sha256': digest(p)} for p in sorted(staging.rglob('*')) if p.is_file()]}
+        (staging / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
+        # Close the interval between the parent's sampling and atomic rename.
+        # No publication may exceed the capacity reserved during admission.
+        if sum(p.stat().st_size for p in staging.rglob('*') if p.is_file()) > config.MAX_JOB_DISK_BYTES:
+            raise ValueError('Generated publication exceeds the configured disk allowance.')
+        for path in staging.rglob('*'):
+            if path.is_file():
+                path.chmod(0o600)
+                with path.open('rb') as stream:
+                    os.fsync(stream.fileno())
+        if not _stage(ident, token, 'publication'):
+            return
+        final.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.replace(staging, final)
+        fd = os.open(final.parent, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        _publish(ident, token, final, manifest)
     except Exception as exc:
-        message=str(exc) if isinstance(exc,PackageError) else 'O processamento não foi concluído. Os ficheiros foram conservados; pode voltar a tentar.'
-        log.error('Installation %s failed: %s',ident,type(exc).__name__)
-        db.update(ident,state='error',error=message)
+        log.error('Installation %s failed (%s)', ident, type(exc).__name__)
+        # Parser exceptions may contain raw confidential input. Persist no raw exception.
+        message = ('A validação ou geração falhou. Os originais e as respostas foram conservados. '
+                   'Confirme a plataforma, a integridade e o cliente/ambiente das recolhas; pode corrigir as fontes e repetir.')
+        with db.connect() as conn:
+            if final and (final / 'manifest.json').is_file():
+                # Keep the fence until the parent/restart reconciles the fully
+                # written publication. Clearing it would orphan a valid report.
+                conn.execute("UPDATE installations SET state='generating',stage='publication_recovery',error=?,heartbeat=? WHERE id=? AND job_token=? AND lifecycle='active'", (message, db.now(), ident, token))
+            else:
+                failed = conn.execute("UPDATE installations SET state='error',stage='failed',error=?,heartbeat=?,job_token=NULL WHERE id=? AND job_token=? AND lifecycle='active'", (message, db.now(), ident, token))
+                if failed.rowcount:
+                    db.audit('report.failed', actor=job['owner_id'], installation_id=ident,
+                             details={'reason_code':'validation_or_generation'}, conn=conn)
+
+
+def recover_publications():
+    """Reconcile crash between directory rename and database publication."""
+    with db.connect() as conn:
+        jobs = [dict(row) for row in conn.execute("SELECT id,job_token FROM installations WHERE state IN ('extracting','generating') AND lifecycle='active'")]
+    for job in jobs:
+        if not job['job_token']:
+            continue
+        for path in (DATA_DIR / job['id'] / 'reports').glob('v*-' + job['job_token'] + '/manifest.json'):
+            try:
+                manifest = json.loads(path.read_text(encoding='utf-8'))
+                if manifest['installation_id'] != job['id'] or manifest['job_token'] != job['job_token']:
+                    continue
+                root = path.parent
+                if any(not (root / row['path']).resolve().is_relative_to(root.resolve()) or digest(root / row['path']) != row['sha256'] for row in manifest['files']):
+                    continue
+                from .documents.confidentiality import validate_docx_confidentiality
+                validate_docx_confidentiality(root / 'report.docx')
+                _publish(job['id'], job['job_token'], root, manifest)
+            except (OSError, ValueError, KeyError, TypeError):
+                log.error('Publication recovery validation failed for %s', job['id'])
 
 
 def cleanup():
+    """Claim expiry atomically; edits and jobs require active lifecycle."""
     with db.connect() as conn:
-        rows=conn.execute("SELECT id FROM installations WHERE expires_at < ? AND state IN ('ready','error')",(db.now(),)).fetchall()
-        for row in rows:
-            folder=DATA_DIR/row['id']
-            if folder.exists():
-                shutil.rmtree(folder)
-            conn.execute('DELETE FROM installations WHERE id=?',(row['id'],))
+        conn.execute('BEGIN IMMEDIATE')
+        claimed = conn.execute("UPDATE installations SET lifecycle='deleting',job_token=NULL WHERE expires_at<? AND state IN ('ready','error') AND lifecycle='active' AND owner_id IS NOT NULL AND retention_hold=0 RETURNING id,owner_id", (db.now(),)).fetchall()
+        for row in claimed:
+            db.audit('retention.claimed', actor=row['owner_id'], installation_id=row['id'],
+                     details={'reason_code':'expired'}, conn=conn)
+        pending = [row['id'] for row in conn.execute("SELECT id FROM installations WHERE lifecycle='deleting'")]
+    # Interrupted deletion resumes from the tombstone, outside the DB lock.
+    for ident in pending:
+        folder, trash = DATA_DIR / ident, DATA_DIR / '.trash' / ident
+        trash.parent.mkdir(mode=0o700, exist_ok=True)
+        if folder.exists() and not trash.exists():
+            os.replace(folder, trash)
+        if trash.exists():
+            shutil.rmtree(trash)
+        with db.connect() as conn:
+            conn.execute("DELETE FROM installations WHERE id=? AND lifecycle='deleting'", (ident,))
 
 
 class Worker:
     def __init__(self):
-        self.stop=threading.Event()
-        self.thread=None
+        self.stop = threading.Event()
+        self.thread = None
+        self.child = None
+        self.owner_lock = None
 
     def start(self):
+        if self.thread and self.thread.is_alive():
+            return
+        self.owner_lock = (DATA_DIR / '.worker.lock').open('a+')
+        try:
+            fcntl.flock(self.owner_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self.owner_lock.close()
+            self.owner_lock = None
+            raise RuntimeError('Outro processo já controla a fila deste volume.')
         self.stop.clear()
-        # One application process owns this durable queue (see deployment configuration).
+        recover_publications()
         with db.connect() as conn:
-            conn.execute("UPDATE installations SET state=CASE WHEN extracted IS NULL THEN 'queued' ELSE 'regenerate' END WHERE state IN ('extracting','generating')")
-            conn.execute("UPDATE installations SET state='error',error='O envio foi interrompido. Volte a carregar os ficheiros.' WHERE state IN ('receiving','editing')")
-        self.thread=threading.Thread(target=self.run,name='report-worker',daemon=True)
+            conn.execute("UPDATE installations SET state='queued',job_token=NULL,stage='queued' WHERE state IN ('extracting','generating') AND lifecycle='active'")
+            conn.execute("UPDATE installations SET state='error',job_token=NULL,error='O envio foi interrompido. Os dados anteriores foram conservados.' WHERE state IN ('receiving','editing') AND lifecycle='active'")
+        self.thread = threading.Thread(target=self.run, name='report-worker', daemon=True)
         self.thread.start()
 
+    def _run_child(self, ident, token):
+        env = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'TZ',
+            'MAX_UPLOAD_MB', 'MAX_EXPANDED_MB', 'REPORT_TEMPLATE', 'JOB_MEMORY_MB', 'JOB_TIMEOUT_SECONDS', 'MAX_JOB_DISK_MB') if key in os.environ}
+        env.update(DATA_DIR=str(DATA_DIR), PYTHONDONTWRITEBYTECODE='1', PYTHONUNBUFFERED='1')
+        self.child = subprocess.Popen([sys.executable, '-m', 'app.job_runner', ident, token, str(os.getpid())], cwd=ROOT,
+            env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        deadline = time.monotonic() + int(os.environ.get('JOB_TIMEOUT_SECONDS', '600'))
+        while self.child.poll() is None:
+            stopped = self.stop.wait(.25)
+            attempt = DATA_DIR / ident / 'attempts' / token
+            used = 0
+            for path in attempt.rglob('*'):
+                try:
+                    if path.is_file() and not path.is_symlink():
+                        used += path.stat().st_size
+                except FileNotFoundError:
+                    continue  # Publication may atomically rename the attempt.
+            storage_full = (used > config.MAX_JOB_DISK_BYTES or
+                shutil.disk_usage(DATA_DIR).free < int(os.environ.get('MIN_FREE_SPACE_MB','256')) * 1024**2)
+            if stopped or time.monotonic() >= deadline or storage_full:
+                os.killpg(self.child.pid, signal.SIGTERM)
+                try:
+                    self.child.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    os.killpg(self.child.pid, signal.SIGKILL)
+                    self.child.wait(timeout=3)
+                recover_publications()
+                with db.connect() as conn:
+                    changed = conn.execute("UPDATE installations SET state=?,stage=?,error=?,job_token=NULL WHERE id=? AND job_token=?",
+                        ('queued' if self.stop.is_set() else 'error', 'queued' if self.stop.is_set() else ('resource_limit' if storage_full else 'timeout'),
+                         'O processamento foi interrompido; as fontes e versões anteriores foram conservadas.', ident, token))
+                    if changed.rowcount and not self.stop.is_set():
+                        owner = conn.execute('SELECT owner_id FROM installations WHERE id=?',(ident,)).fetchone()
+                        db.audit('report.failed',actor=owner['owner_id'],installation_id=ident,
+                            details={'reason_code':'resource_limit' if storage_full else 'timeout'},conn=conn)
+                break
+            with db.connect() as conn:
+                conn.execute('UPDATE installations SET heartbeat=? WHERE id=? AND job_token=?', (db.now(), ident, token))
+        code = self.child.returncode
+        self.child = None
+        recover_publications()
+        if code:
+            with db.connect() as conn:
+                changed = conn.execute("UPDATE installations SET state='error',stage='failed',error='O processo terminou inesperadamente; pode repetir sem perder as versões anteriores.',job_token=NULL WHERE id=? AND job_token=?", (ident, token))
+                if changed.rowcount:
+                    owner = conn.execute('SELECT owner_id FROM installations WHERE id=?',(ident,)).fetchone()
+                    db.audit('report.failed',actor=owner['owner_id'],installation_id=ident,
+                             details={'reason_code':'unexpected_exit'},conn=conn)
+
     def run(self):
-        next_cleanup=0
+        next_cleanup = 0
         while not self.stop.is_set():
             try:
                 with db.connect() as conn:
                     conn.execute('BEGIN IMMEDIATE')
-                    row=conn.execute("SELECT id,extracted FROM installations WHERE state IN ('queued','regenerate') ORDER BY updated_at LIMIT 1").fetchone()
+                    row = conn.execute("SELECT id FROM installations WHERE state IN ('queued','regenerate') AND lifecycle='active' ORDER BY updated_at LIMIT 1").fetchone()
+                    token = secrets.token_hex(16)
                     if row:
-                        conn.execute('UPDATE installations SET state=? WHERE id=?',('extracting' if row['extracted'] is None else 'generating',row['id']))
+                        conn.execute("UPDATE installations SET state='extracting',stage='validation',job_token=?,heartbeat=? WHERE id=?", (token, db.now(), row['id']))
                 if row:
-                    process(row['id'])
-                if time.monotonic()>=next_cleanup:
+                    self._run_child(row['id'], token)
+                if time.monotonic() >= next_cleanup:
                     cleanup()
-                    next_cleanup=time.monotonic()+3600
+                    next_cleanup = time.monotonic() + 3600
             except Exception as exc:
-                log.error('Queue maintenance failed: %s',type(exc).__name__)
-            self.stop.wait(1)
+                log.error('Queue maintenance failed (%s)', type(exc).__name__)
+            self.stop.wait(.25)
 
     def close(self):
         self.stop.set()
         if self.thread:
-            self.thread.join(timeout=15)
+            self.thread.join(timeout=10)
+        if self.thread and self.thread.is_alive():
+            raise RuntimeError('Não foi possível terminar o controlador da fila em segurança.')
+        if self.owner_lock:
+            fcntl.flock(self.owner_lock, fcntl.LOCK_UN)
+            self.owner_lock.close()
+            self.owner_lock = None

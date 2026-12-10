@@ -1,6 +1,7 @@
 """Questionnaire contracts and incremental answer merging."""
 from dataclasses import dataclass, field
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 
 
 @dataclass(frozen=True)
@@ -38,17 +39,30 @@ class WorkbookAnswers(dict):
 
 
 def merge_answers(existing, incoming, *, table_fields):
-    result = dict(existing)
+    result = deepcopy(existing)
     for key, value in incoming.items():
+        value = {'value': value} if isinstance(value, str) else deepcopy(value)
+        if not isinstance(value, Mapping):
+            raise ValueError('An answer must be text or an answer record.')
+        if getattr(incoming, 'incremental', False) and value.get('note') == '':
+            value = {k: v for k, v in value.items() if k != 'note'}
+        previous = result.get(key, {})
+        previous = {'value': previous} if isinstance(previous, str) else previous
         if getattr(incoming, 'incremental', False) and key in table_fields and key in result:
-            previous = result[key]
-            previous = {'value': previous} if isinstance(previous, str) else previous
             lines = previous.get('value', '').splitlines()
             lines += [line for line in value.get('value', '').splitlines() if line not in lines]
-            result[key] = {**previous, 'value': '\n'.join(lines),
+            result[key] = {**previous, **value, 'value': '\n'.join(lines),
                            'source': '; '.join(dict.fromkeys([previous.get('source', 'Provided by technician'),
                                                              value.get('source', 'Provided by technician (questionnaire additions)')])),
                            'additions': [*previous.get('additions', []), value]}
         else:
-            result[key] = value
+            # Missing keys are not a deletion. An explicit empty string clears
+            # a value/note, while unrelated imported metadata stays intact.
+            result[key] = {**previous, **value}
+            if 'value' in value and value['value'] != previous.get('value') and previous:
+                history = list(previous.get('response_history', []))
+                history.append({k: deepcopy(v) for k, v in previous.items() if k != 'response_history'})
+                result[key]['response_history'] = history
+                if 'source' not in value:
+                    result[key]['source'] = 'Provided by technician'
     return result

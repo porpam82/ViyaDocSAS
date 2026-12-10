@@ -1,2 +1,2 @@
-{% extends 'base.html' %}
-{% block content %}<section class="error-page panel"><span class="eyebrow">{{ status }}</span><h1>Não foi possível concluir.</h1><p data-error-message>{{ message }}</p><a class="button primary" href="/">Voltar às instalações →</a></section>{% endblock %}
+{% extends 'base.html' %}{% block title %}Pedido não concluído · ViyaDocSAS{% endblock %}{% block breadcrumb %}Pedido não concluído{% endblock %}
+{% block content %}<section class="panel error-page" aria-labelledby="error-title"><p class="eyebrow">PEDIDO {{ status }}</p><h1 id="error-title">Não foi possível concluir este pedido.</h1><p class="lead" data-error-message>{{ message }}</p><div class="button-group"><a class="button primary" href="{{ '/installations' if user else '/login' }}">{{ 'Voltar às instalações' if user else 'Iniciar sessão' }}</a>{% if user %}<a class="button secondary" href="/help#recovery-help">Consultar ajuda</a>{% endif %}</div></section>{% endblock %}

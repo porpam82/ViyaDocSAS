@@ -38,12 +38,14 @@ FIELD_NAMES={
        'visual_analytics.product_repository','visual_analytics.services_version','visual_analytics.data_builder_version']}
 
 
-def mapped_record(model,key,index,column,record,host=None):
+def mapped_record(model,key,index,column,record,host=None,row_identity=None):
     field=FIELD_NAMES[key][column]
     if host:field='servers['+host+'].'+field
-    answer_key=field+('@row:'+str(index) if catalog()['sections'][key]['columns'] else '')
-    if answer_key in model.r.manual:
-        record=model.r.resolve(answer_key,{})
+    legacy_key=field+('@row:'+str(index) if catalog()['sections'][key]['columns'] else '')
+    from .report import scoped_answer_key
+    answer_key=(field+'@row:'+record['manual_row_id'] if record.get('manual_row_id') else
+                scoped_answer_key(field,row_identity) if row_identity is not None else legacy_key)
+    record=model.r.manual_record(answer_key,record,field=field,aliases=(legacy_key,))
     return {'field':field,'answer_key':answer_key,**record}
 
 
@@ -131,7 +133,7 @@ def render(key,model,host=None):
                 'locator':'word/document.xml: Additional Support / SAS Technical Support / introductory paragraph'}],
             'recorded_entitlement':entitlement,'contract_validation_performed':False,
             'reason':'Preserve the original sentence without highlighting by default in every report.'})
-        site=model.support_sites()
+        site=model.r.manual_record('support.sites[].number',model.support_sites())
         for node in nodes:
             for p in node.findall('.//w:p',NS):
                 if '{{support.sites}}' in text_of(p):
@@ -145,6 +147,17 @@ def render(key,model,host=None):
                        statuses=dict(Counter(c['status'] for c in mapping['cells'])))
         return nodes,mapping
     rows=getattr(model,key)(host) if key in {'ports','webapps','custom','services'} else getattr(model,key)()
+    if spec['columns'] is not None:
+        from .web_editing import appended_rows
+        extra=appended_rows(model.r,key,host)
+        if extra:
+            prefixes=[('servers['+host+'].' if host else '')+field+'@row:' for field in FIELD_NAMES[key].values()]
+            has_existing_answers=any(any(answer.startswith(prefix) for prefix in prefixes) and '@row:manual-' not in answer
+                                     for answer in model.r.manual)
+            if not has_existing_answers:
+                rows=[row for row in rows if any(record.get('value') not in (None,'') or record.get('sources') or record.get('fact_ids')
+                                                for record in row.values())]
+        rows=[*rows,*[row['cells'] for row in extra]]
     if key=='urls':
         from .url_audience import select_web_interfaces
         rows,mapping['url_selection']=select_web_interfaces(rows)
@@ -162,8 +175,10 @@ def render(key,model,host=None):
         if not rows:rows=[{c:missing('No source-backed row is available for this section.') for c in columns}]
         for index,row in enumerate(rows):
             clone=deepcopy(prototype)
+            identity={column:{'value':value.get('value'),'fact_ids':sorted(value.get('fact_ids',[])),
+                              'sources':value.get('sources',[])} for column,value in row.items()}
             for column,cell in zip(columns,clone.findall('w:tc',NS)):
-                record=mapped_record(model,key,index,column,row[column],host)
+                record=mapped_record(model,key,index,column,row[column],host,row_identity=identity)
                 if key=='services':
                     record['display_value']=str(record.get('display_value',record.get('value')) or '')
                     fill_cell(cell,record,missing_text='',clear_highlight=True)

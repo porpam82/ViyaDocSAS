@@ -1,25 +1,42 @@
+{% set workspace_access = user and not user.must_change_password %}
 <!doctype html>
-<html lang="pt-PT">
+<html lang="pt-PT" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <title>{% block title %}Viya · Relatórios de instalação{% endblock %}</title>
+  <meta name="color-scheme" content="light dark">
+  <title>{% block title %}ViyaDocSAS · Documentação de instalações{% endblock %}</title>
+  <script src="/static/theme.js"></script>
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 </head>
-<body>
-  <aside class="sidebar">
-    <a href="/" class="brand" aria-label="Viya Reports — início"><span class="brand-mark">v<span>·</span></span><span>viya<span class="brand-sub">installation reports</span></span></a>
-    <div class="nav-label">ESPAÇO DE TRABALHO</div>
-    <nav><a class="nav-item active" href="/"><span aria-hidden="true">▤</span> Relatórios <span class="nav-arrow">↗</span></a><a class="nav-item" href="/modelo.xlsx"><span aria-hidden="true">⊞</span> Modelo Excel</a></nav>
-    <div class="sidebar-bottom"><span class="status-dot"></span> Ferramenta para técnicos SAS<p>Da recolha do cluster<br>ao relatório de instalação.</p><div class="sidebar-tag">OPENSHIFT · AKS · GKE · EKS</div></div>
-  </aside>
-  <div class="workspace">
-    <header class="topbar"><span>Instalações <span class="slash">/</span> <strong>{% block breadcrumb %}Relatórios{% endblock %}</strong></span><span class="topbar-right"><span class="status-dot"></span> Área técnica <span class="avatar">S</span></span></header>
-    <main>{% block content %}{% endblock %}</main>
-    <footer><span>Viya Installation Reports</span><span>Conservação de ficheiros durante seis meses</span></footer>
-  </div>
+<body class="{% if not workspace_access %}public-page{% endif %}">
+<a class="skip-link" href="#main-content">Saltar para o conteúdo</a>
+{% if workspace_access %}
+<aside class="sidebar" id="main-navigation" data-navigation>
+  <a class="brand" href="/" aria-label="ViyaDocSAS — início"><span class="brand-mark" aria-hidden="true">V<span>·</span></span><span>ViyaDocSAS<small>Documentação de instalações</small></span></a>
+  <p class="nav-label">ESPAÇO DE TRABALHO</p>
+  <nav aria-label="Navegação principal">
+  {% set navigation = [('/', 'Início', 'home'), ('/installations', 'Instalações', 'installation'), ('/reports', 'Relatórios', 'report'), ('/collectors', 'Coletores', 'collection'), ('/help', 'Ajuda', 'help'), ('/settings', 'Definições', 'settings')] %}
+  {% for href,label,icon in navigation %}{% set selected = request.url.path == href or (href != '/' and request.url.path.startswith(href + '/')) %}
+    <a class="nav-item{% if selected %} active{% endif %}" href="{{ href }}"{% if selected %} aria-current="page"{% endif %}><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#{{ icon }}"></use></svg>{{ label }}</a>
+  {% endfor %}
+  </nav>
+  <div class="sidebar-bottom"><strong>Viya 4 · SAS 9.4 Linux</strong><p>Recolher, rever e documentar<br>com origem verificável.</p></div>
+</aside>
+{% endif %}
+<div class="workspace">
+  <header class="topbar">
+    {% if workspace_access %}<button type="button" class="icon-button menu-toggle" aria-label="Abrir navegação" aria-controls="main-navigation" aria-expanded="false" data-menu-toggle><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#menu"></use></svg></button>{% else %}<a class="public-brand" href="/">ViyaDocSAS</a>{% endif %}
+    <div class="breadcrumb">{% block breadcrumb %}Documentação de instalações{% endblock %}</div>
+    <div class="topbar-actions">
+      <label class="theme-control"><span>Tema</span><select aria-label="Tema da interface" data-theme-select><option value="light">Claro</option><option value="dark">Escuro</option><option value="system">Sistema</option></select></label>
+      {% if user %}<span class="operator"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg><span>{{ user.username }}</span></span><form method="post" action="/logout" class="logout-form"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button" type="submit">Sair</button></form>{% endif %}
+    </div>
+  </header>
+  <main id="main-content" tabindex="-1">{% block content %}{% endblock %}</main>
+  <footer><span>ViyaDocSAS</span><span>Documentação baseada nas recolhas e na revisão do técnico.</span></footer>
+</div>
 </body>
 </html>

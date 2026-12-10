@@ -46,3 +46,20 @@ def test_large_inventory_and_long_identifier_are_retained_inside_host():
     font = ImageFont.load_default(size=28)
     assert all(label['x'] + probe.textlength(label['text'], font=font) <= 1580
                for label in card['labels'])
+
+
+def test_paginated_vector_retains_a_wrapped_fqdn_as_one_identity():
+    from lxml import etree
+    from app.platforms.sas94.physical_diagram import render_pages, combined_svg
+    mapping = ArchitectureData(Resolver(example(), {})).mapping()
+    name = '.'.join(['long-' + 'a' * 55] * 3 + ['example', 'test'])
+    mapping['hosts'][0]['hostname']['value'] = name
+    pages = render_pages(mapping)
+    root = etree.fromstring(combined_svg(pages))
+    texts = [''.join(node.itertext()) for node in root.iter() if etree.QName(node).localname == 'text']
+    assert 'Host: ' + name in texts
+    assert all(page['plan']['size'][1] <= 1050 for page in pages)
+    probe = ImageDraw.Draw(Image.new('RGB', (1, 1)))
+    font = ImageFont.load_default(size=32)
+    assert all(item['x'] + probe.textlength(item['text'], font=font) <= 1580
+               for page in pages for item in page['plan']['labels'])

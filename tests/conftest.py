@@ -62,9 +62,19 @@ def package(tmp_path):
 
 @pytest.fixture
 def isolated_data(tmp_path,monkeypatch):
-    from app import db, jobs, config
+    import secrets
+    from app import db, jobs, config, auth
     data=tmp_path/'data'
     for module in (db,jobs,config):
         monkeypatch.setattr(module,'DATA_DIR',data)
+    monkeypatch.setattr(config, 'REQUIRE_EXISTING_DATA', False)
+    bootstrap = 'synthetic-bootstrap-' + secrets.token_urlsafe(16)
+    password = 'synthetic-changed-' + secrets.token_urlsafe(16)
+    monkeypatch.setenv('AUTH_BOOTSTRAP_PASSWORD', bootstrap)
+    monkeypatch.setenv('VIYADOCSAS_TEST_PASSWORD', password)
     db.init()
+    auth.bootstrap()
+    with db.connect() as conn:
+        user = conn.execute('SELECT id FROM users WHERE username=?', (config.AUTH_BOOTSTRAP_USERNAME,)).fetchone()
+    assert auth.change_password(user['id'], bootstrap, password)
     return data

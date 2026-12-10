@@ -42,7 +42,6 @@ class SoftwareOrderData:
         self.sources = {row['id']: row for row in resolver.bundle.get('sources', [])}
 
     def resolve(self, key):
-        from .report import ACCEPTED, _source_record
         from .parsers import safe_value
         rule = self.rules.get(key)
         if rule is None:
@@ -50,28 +49,40 @@ class SoftwareOrderData:
         if key == 'software_order.installation_key':
             return {'value': 'Withheld — confidential', 'status': 'withheld',
                     'sources': [], 'fact_ids': [], 'method': 'policy', 'reason': rule['rule']}
+        observed = self._observed(key)
         answer = self.resolver.manual.get(key)
-        if answer is not None:
-            if safe_value(answer) != answer:
-                return missing('The answer or its attribution contains unsupported or sensitive content.')
-            answer = answer if isinstance(answer, dict) else {'value': answer}
-            if key == 'software_order.depot_space_required' and answer.get('provisional') is True:
-                measured = self.commercial_record(key) or self.depot_usage()
-                if measured is not None:
-                    return dict(measured, provisional_answer_superseded=True)
-            value = answer.get('value')
-            if value not in (None, ''):
-                if key.endswith(('site_number', 'order_date')):
-                    if str(value).strip() in {'0', '00', '000'}:
-                        return missing('A placeholder is not a confirmed commercial identifier.')
-                return {'value': value, 'status': 'provided', 'fact_ids': [], 'method': 'manual',
-                        'highlight': answer.get('provisional') is True,
-                        'validation_status': 'pending_visual_review' if answer.get('provisional') is True else 'operator_provided',
-                        'sources': [{'type': 'manual_answer', 'field': key,
-                            'provided_by': answer.get('provided_by', 'operator'),
-                            'provided_at': answer.get('provided_at', self.resolver.now),
-                            **answer.get('source', {})}],
-                        'reason': answer.get('reason') or answer.get('note') or 'Explicit operator answer.'}
+        if answer is None:
+            return observed
+        if safe_value(answer) != answer:
+            return missing('The answer or its attribution contains unsupported or sensitive content.')
+        answer = answer if isinstance(answer, dict) else {'value': answer}
+        decision = answer.get('decision')
+        # Old provisional depot estimates yield to collected measurements. An
+        # explicit review decision still uses the shared resolution/audit rules.
+        if (key == 'software_order.depot_space_required' and answer.get('provisional') is True
+                and decision not in {'observed', 'manual', 'unresolved'}):
+            measured = self.commercial_record(key) or self.depot_usage()
+            if measured is not None:
+                return dict(measured, provisional_answer_superseded=True,
+                            resolution={'type': 'provisional_answer_superseded',
+                                        'rejected_manual': deepcopy(answer), 'answer_key': key})
+        value = answer.get('value')
+        if (decision not in {'observed', 'unresolved'} and value not in (None, '')
+                and key.endswith(('site_number', 'order_date'))
+                and str(value).strip() in {'0', '00', '000'}):
+            return missing('A placeholder is not a confirmed commercial identifier.')
+        result = self.resolver.manual_record(key, observed)
+        if (decision not in {'observed', 'unresolved'} and value not in (None, '')
+                and result.get('method') == 'manual' and result.get('status') == 'provided'):
+            result.update(highlight=answer.get('provisional') is True,
+                          validation_status='pending_visual_review' if answer.get('provisional') is True else 'operator_provided',
+                          reason=answer.get('reason') or answer.get('note') or 'Explicit operator answer.')
+        return result
+
+    def _observed(self, key):
+        """Resolve original evidence without applying or mutating manual answers."""
+        from .report import ACCEPTED, _source_record
+        rule = self.rules[key]
         if key == 'software_order.customer_representative':
             # This template slot now uses the collector's customer answer by
             # explicit report-owner instruction. A licence site name is not it.

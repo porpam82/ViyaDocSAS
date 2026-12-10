@@ -86,25 +86,25 @@ def test_no_hosts_and_capacity_are_explicit_without_silent_truncation():
     blob=diagram_png(mapping);assert blob==diagram_png(mapping)
     assert Image.open(BytesIO(blob)).size==(3200,1432)
     mapping['hosts']=model(example())['hosts']*5
-    with pytest.raises(ValueError,match='at most four'): diagram_png(mapping)
+    assert Image.open(BytesIO(diagram_png(mapping))).height > 1432
 
 
-def test_targeted_change_preserves_all_other_parts_and_original_anchor(tmp_path):
+def test_targeted_change_preserves_controlled_styles_and_other_document_sections(tmp_path):
     bundle=example();out=tmp_path/'architecture.docx'
     result=revise_architecture(bundle,DEFAULT_TEMPLATE,out)
     assert result['validation']['evidence_coverage']=='partial'
     with ZipFile(DEFAULT_TEMPLATE) as z: old={n:z.read(n) for n in z.namelist()}
     with ZipFile(out) as z: new={n:z.read(n) for n in z.namelist()}
-    assert {n for n in old if old[n]!=new[n]}=={'word/document.xml','word/media/template-architecture.png'}
+    for name in ['word/styles.xml', 'word/numbering.xml', 'word/theme/theme1.xml']:
+        assert old[name] == new[name]
+    assert not any('embeddings/' in name or name.startswith('customXml/') for name in new)
     a,b=etree.fromstring(old['word/document.xml']),etree.fromstring(new['word/document.xml'])
-    start,end=architecture_bounds(a);s1=body_child_spans(old['word/document.xml']);s2=body_child_spans(new['word/document.xml'])
+    start,end=architecture_bounds(a);new_start,new_end=architecture_bounds(b)
+    s1=body_child_spans(old['word/document.xml']);s2=body_child_spans(new['word/document.xml'])
     assert old['word/document.xml'][:s1[start][0]]==new['word/document.xml'][:s2[start][0]]
-    assert old['word/document.xml'][s1[end-1][1]:]==new['word/document.xml'][s2[end-1][1]:]
-    def anchor(tree):
-        n=list(tree.find('w:body',NS))[start+1].find('.//wp:anchor',NS)
-        for p in n.xpath('.//*[local-name()="docPr" or local-name()="cNvPr"]'): p.attrib.pop('descr',None)
-        return etree.tostring(n,method='c14n')
-    assert anchor(a)==anchor(b)
+    assert old['word/document.xml'][s1[end-1][1]:]==new['word/document.xml'][s2[new_end-1][1]:]
+    assert len(b.findall('.//wp:inline', NS)) >= 2
+    assert result['validation']['architecture']['embedded_png_hashes_verified']
     assert _format_audit([a],[b])['status']=='passed'
     # The exception must not admit an unrelated layout change.
     p=b.find('w:body/w:p/w:pPr',NS);etree.SubElement(p,'{'+NS['w']+'}pageBreakBefore')
@@ -117,4 +117,5 @@ def test_full_generation_and_targeted_revision_share_diagram(tmp_path):
     revise_architecture(bundle,DEFAULT_TEMPLATE,target)
     assert result['architecture_mapping']['hosts'][0]['hostname']['value']=='node-a.example.org'
     with ZipFile(full) as a,ZipFile(target) as b:
-        assert a.read('word/media/template-architecture.png')==b.read('word/media/template-architecture.png')
+        assert a.read('word/media/architecture-panel-1.png')==b.read('word/media/architecture-panel-1.png')
+        assert a.read('word/media/architecture-panel-2.png')==b.read('word/media/architecture-panel-2.png')

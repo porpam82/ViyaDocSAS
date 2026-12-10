@@ -6,10 +6,41 @@
 /app-state/
 /diagnostics/
 
+# Persistent snapshots and private material outside the standard state folders.
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+/backup/
+/backups/
+/private/
+/secrets/
+/tmp/
+
+# Uploaded collections and generated deliveries are not application source.
+# Preserve the approved Word templates; already tracked releases stay tracked.
+*.zip
+*.tgz
+*.tar
+*.tar.gz
+*.7z
+*.docx
+*.xlsx
+*.pdf
+!report-templates/**/*.docx
+
 # Local configuration and Python tooling.
 .env
 .env.*
+*.env
+*.env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
 .venv/
 __pycache__/
 *.py[cod]
@@ -20,3 +51,5 @@ htmlcov/
 build/
 dist/
 *.egg-info/
+test-results/
+playwright-report/

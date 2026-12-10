@@ -1,5 +1,6 @@
 """Software Order evidence semantics; synthetic sources, no live SAS."""
 from copy import deepcopy
+import hashlib
 import json
 from zipfile import ZipFile
 
@@ -207,6 +208,60 @@ def test_real_measurement_replaces_only_a_provisional_manual_size(tmp_path):
     assert not measured.get('highlight')
     answer['software_order.depot_space_required']['provisional'] = False
     assert SoftwareOrderData(Resolver(data, answer)).resolve('software_order.depot_space_required')['value'] == '20GB'
+
+
+@pytest.mark.parametrize('decision,value,status,highlight,resolution', [
+    (None, '19G (occupied)', 'confirmed', False, 'provisional_answer_superseded'),
+    ('observed', '19G (occupied)', 'confirmed', False, 'explicit_observed_resolution'),
+    ('manual', '20GB', 'provided', True, 'explicit_manual_resolution'),
+    ('unresolved', '19G (occupied)', 'conflict', True, 'unresolved_manual_difference'),
+])
+def test_provisional_depot_decisions_are_consistent_in_both_word_paths(
+        tmp_path, decision, value, status, highlight, resolution):
+    from app.platforms.sas94.evidence import _Output, validate_bundle
+    data = bundle(tmp_path / 'inputs')
+    capture = tmp_path / 'depot-usage.txt'
+    capture.write_text('19G\t/sas/depot\n')
+    source = {'id': 'synthetic-depot-measurement', 'path': str(capture),
+              'relative_path': capture.name, 'source_group': 'synthetic-depot',
+              'sha256': hashlib.sha256(capture.read_bytes()).hexdigest(),
+              'command': ['du -sh /sas/depot']}
+    data['sources'].append(source)
+    _Output(data, source).fact('sas.paths.depot_size_human', '19G', host='depot.example',
+                               line=1, evidence_class='live_system')
+    assert validate_bundle(data)['passed']
+    key = 'software_order.depot_space_required'
+    answer = {'value': '20GB', 'provisional': True, 'note': 'Estimate awaiting review.',
+              'provided_by': 'synthetic reviewer', 'source': 'Web · Software Order'}
+    if decision is not None:
+        answer['decision'] = decision
+    answers = {key: answer}
+    original = deepcopy(answers)
+    base, revised = tmp_path / 'base.docx', tmp_path / 'revised.docx'
+    generated = generate_report(data, base, manual_answers=answers)
+    result = revise_software_order(data, base, revised, manual_answers=answers)
+    records = [next(row for row in generated['coverage']['fields'] if row['field'] == key),
+               next(row['record'] for row in result['page_mapping']['fields'] if row['field'] == key)]
+    for row in records:
+        assert row['value'] == value and row['status'] == status
+        assert bool(row.get('highlight')) == highlight
+        assert row['resolution']['type'] == resolution
+        if decision == 'manual':
+            assert row['resolution']['previous']['value'] == '19G (occupied)'
+            assert row['sources'][0]['previous_answer_source'] == answer['source']
+            assert row['reason'] == answer['note']
+        else:
+            audit = row['resolution'].get('rejected_manual') or row['resolution']['manual']
+            assert audit == answer
+            assert row['sources'][0]['command'] == ['du -sh /sas/depot']
+    for path in (base, revised):
+        with ZipFile(path) as archive:
+            table = _order_table(etree.fromstring(archive.read('word/document.xml')))
+        paragraphs = [p for p in table.findall('.//w:p', NS) if value in text_of(p)]
+        assert len(paragraphs) == 1
+        assert bool(paragraphs[0].xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == highlight
+        assert ('20GB' in text_of(table)) is (decision == 'manual')
+    assert answers == original
 
 
 @pytest.mark.parametrize('engine', [['awk'], ['busybox', 'awk']])

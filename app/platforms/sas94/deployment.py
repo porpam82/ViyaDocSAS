@@ -60,6 +60,25 @@ class DeploymentData:
                               'Metadata names/endpoints can be aliases or remote/client objects, so they are not physical machine counts.'}
 
     def resolve(self, field):
+        observed = self._resolve(field)
+        if field != 'deployment.topology' or field not in self.resolver.manual:
+            return observed
+        answer = self.resolver.manual[field]
+        supplied = answer if isinstance(answer, dict) else {'value': answer}
+        value = supplied.get('value')
+        if supplied.get('decision') in {'observed', 'unresolved'} or not value:
+            return self.resolver.manual_record(field, observed)
+        if value not in DEPLOYMENT_TYPES:
+            return dict(self.missing('Use Single Machine Deployment or Multi-Machine Deployment; roles and tiers are recorded separately.'),
+                        status='conflict', highlight=True, resolution={'type':'unsupported_topology','manual':supplied,'previous':observed})
+        automatic = self.deployment_evidence()
+        if value == 'Single Machine Deployment' and len(automatic['observed_sas_machines']) > 1:
+            return dict(self.missing('A single-machine declaration conflicts with multiple independently observed SAS machines.'),
+                        status='conflict', highlight=True, resolution={'type':'topology_contradiction','manual':supplied,'previous':observed},
+                        automatic_evidence=automatic)
+        return self.resolver.manual_record(field, observed)
+
+    def _resolve(self, field):
         r = self.resolver
         if field == 'deployment.topology':
             automatic = self.deployment_evidence()

@@ -1,3 +1,4 @@
+from .support import authenticate
 import json
 from io import BytesIO
 from zipfile import ZipFile
@@ -43,14 +44,15 @@ def test_ark_summarises_allowlisted_fields_and_preserves_source_layout(package, 
         assert '[DEPLOYMENT REPORT NOT PROVIDED]' not in text_of(root)
         assert 'DO-NOT-COPY' not in text_of(root)
         paragraphs = root.findall('w:body/w:p', NS)
-        attachment = next(p for p in paragraphs if text_of(p) == 'HTML attachment: deployment.html')
+        attachment = next(p for p in paragraphs if text_of(p).startswith('Evidence reference:'))
         assert str(h.resolve()) not in text_of(root)
         assert not attachment.findall('.//w:highlight', NS)
         assert 'could not be embedded' not in text_of(root)
-        from app.documents.ole import validate_html_object
-        assert validate_html_object(report, root, extracted['embedded_attachments'][0]) == h.read_bytes()
-        assert extracted['report_validation']['artifacts'][0]['inclusion_verified']
-        assert extracted['report_validation']['artifacts'][0]['embedded']
+        assert extracted['embedded_attachments'] == []
+        assert not any('/embeddings/' in name for name in report.namelist())
+        assert b'DO-NOT-COPY' not in b''.join(report.read(name) for name in report.namelist())
+        assert extracted['report_validation']['artifacts'][0]['summary_verified']
+        assert not extracted['report_validation']['artifacts'][0]['embedded']
 
 
 
@@ -100,6 +102,7 @@ def test_data_only_flags_unhealthy_or_unavailable_nodes(package, tmp_path):
 
 def test_four_file_upload_keeps_ark_originals_and_replaces_warnings(isolated_data):
     with TestClient(app) as client:
+        authenticate(client)
         token = csrf(client.get('/'))
         html, data = ark_files(namespace='wrong-installation')
         response = client.post('/installations', data={'csrf': token}, files=[
@@ -118,7 +121,7 @@ def test_four_file_upload_keeps_ark_originals_and_replaces_warnings(isolated_dat
             assert response.content == original
             assert response.headers['content-disposition'].startswith('attachment;')
         html, data = ark_files()
-        response = client.post(f'/installations/{ident}/generate', data={'csrf': token}, files=[
+        response = client.post(f'/installations/{ident}/generate', data={'csrf': token, 'revision': db.get(ident)['revision']}, files=[
             ('deployment', ('deployment.html', html)), ('deployment', ('data.json', data)),
         ])
         assert response.status_code == 200
@@ -133,6 +136,7 @@ def test_four_file_upload_keeps_ark_originals_and_replaces_warnings(isolated_dat
 
 def test_duplicate_deployment_files_are_not_silently_replaced(isolated_data):
     with TestClient(app) as client:
+        authenticate(client)
         token = csrf(client.get('/'))
         html, _ = ark_files()
         response = client.post('/installations', data={'csrf': token}, files=[

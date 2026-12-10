@@ -41,7 +41,21 @@ class DistributionData:
         valid=[f for f in candidates if f.get('status') in self.accepted and f.get('value') not in (None,'',[])]
         values={json.dumps(f['value'],sort_keys=True) for f in valid}
         if len(values)>1 or any(f.get('status')=='conflict' for f in candidates):
-            return missing('Conflicting host-bound observations require source/context selection.','conflict')
+            from ...redaction import sanitize_value
+            # Preserve the exact host/class-scoped observations. A disagreement
+            # does not select a winner or turn a candidate into a confirmed fact.
+            alternatives=[]
+            for fact in candidates:
+                if fact.get('status') not in self.accepted|{'conflict'} or fact.get('value') in (None,'',[]):
+                    continue
+                alternatives.append(sanitize_value({'value':fact['value'],
+                    'source':fact.get('source') or {},'fact_id':fact.get('id'),
+                    'status':fact.get('status'),'evidence_class':fact.get('evidence_class')}))
+            record=missing('Conflicting host-bound observations require source/context selection.','conflict')
+            record.update(candidates=alternatives,
+                sources=[row['source'] for row in alternatives if row['source']],
+                fact_ids=[row['fact_id'] for row in alternatives if row.get('fact_id')])
+            return record
         return self.record(valid[0]['value'],valid) if valid else missing('No accepted host-bound source supplied for this field.')
 
     def hostname(self,host):
@@ -50,6 +64,14 @@ class DistributionData:
         return record if record['status']=='conflict' or record.get('value') else self.pick('system.hostname',host,classes)
 
     def role(self,host):
+        explicit=self.pick('web.roles',host,{'manual_user','operator_assertion'})
+        if explicit.get('value'):
+            from .architecture import ROLE_NAMES
+            names=explicit['value']
+            if not isinstance(names,list) or any(name not in ROLE_NAMES for name in names):
+                return missing('Unsupported explicit host role declaration.','conflict')
+            return dict(explicit,value=' / '.join(dict.fromkeys(ROLES.get(name,ROLE_NAMES[name]) for name in names)),
+                        method='derived',derivation='Explicit operator role declaration; no running-service claim.')
         deployment=DeploymentData(self.r).resolve('deployment.topology')
         if len(self.r.hosts)==1 and deployment.get('value')=='Single Machine Deployment':
             return dict(deployment,derivation='Single-machine scope explicitly confirmed for this sole report host; not proof of running roles.')
@@ -114,8 +136,10 @@ class DistributionData:
     def path(self,field,host):
         answer_key=f'servers[{host}].installation.{field}'
         if answer_key in self.r.manual:
-            from .document_history import explicit_record
-            return explicit_record(self.r,answer_key)
+            supplied=self.r.manual.pop(answer_key)
+            try:observed=self.path(field,host)
+            finally:self.r.manual[answer_key]=supplied
+            return self.r.manual_record(answer_key,observed)
         if field=='plan_file':
             keys={'sas.plan_file','sas.paths.plan'};classes={'manual_user','operator_assertion'}
             record=self.pick(keys,host,classes)
@@ -162,8 +186,7 @@ class DistributionData:
                                       derivation='Hostname recorded with the installer startup location, associated with this report host by exact identity or an explicit operator alias declaration.')
         answer_key=f'servers[{host}].installation.media_host'
         if answer_key in self.r.manual:
-            from .document_history import explicit_record
-            values['media_host']=explicit_record(self.r,answer_key)
+            values['media_host']=self.r.manual_record(answer_key,values['media_host'])
         return {'host':host,'values':values,'products':self.products(host)}
 
     def mapping(self):

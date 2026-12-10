@@ -226,7 +226,22 @@ class RepositoryData:
                 unique[signature]['path']['sources'].extend(row['path'].get('sources', []))
             else:
                 unique[signature if row['path'].get('value') else (*signature, len(unique))] = row
-        return list(unique.values())
+        rows = list(unique.values())
+        from .report import scoped_answer_key
+        field = 'servers[' + host + '].repositories.item.path'
+        for row in rows:
+            row['answer_key'] = scoped_answer_key(field, [host,row['product'],row.get('product_id'),row.get('property'),row.get('component_id')])
+            row['path'] = self.r.manual_record(row['answer_key'], row['path'], field=field,
+                                             aliases=(field,) if len(rows) == 1 else ())
+        from .web_editing import appended_rows
+        extras = appended_rows(self.r,'repositories',host)
+        if extras and len(rows)==1 and rows[0]['product']==MISSING:
+            rows=[]
+        for added in extras:
+            product,path = added['cells']['product'],added['cells']['path']
+            rows.append({'product':product.get('value') or MISSING,'product_record':product,'property':None,
+                         'path':path,'answer_key':path['answer_key'],'evidence':[]})
+        return rows
 
     def mapping(self):
         hosts = []

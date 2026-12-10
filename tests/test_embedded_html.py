@@ -68,68 +68,58 @@ def attached_report(package, tmp_path):
     return path, original, payload, data
 
 
-def test_attachment_is_internal_visible_and_survives_removing_original(package, tmp_path):
+def test_new_report_keeps_evidence_reference_without_embedding_original(package, tmp_path):
     path, original, payload, data = attached_report(package, tmp_path)
-    original.unlink()
+    assert original.read_bytes() == payload
     assert validate_report(path, data)['passed']
     with ZipFile(path) as archive:
         root = etree.fromstring(archive.read('word/document.xml'))
-        attachment = data['embedded_attachments'][0]
-        assert validate_html_object(archive, root, attachment) == payload
-        section = next(p for p in root.find(W+'body') if text_of(p) == 'Deployment Report')
-        paragraph = section.getnext().getnext()
-        assert 'HTML attachment: original-deployment.html' == text_of(paragraph)
-        assert paragraph.find('.//'+O+'OLEObject') is not None
-        assert not paragraph.findall('.//'+W+'highlight')
+        assert data['embedded_attachments'] == []
+        assert not any('/embeddings/' in name for name in archive.namelist())
+        assert not root.findall('.//'+O+'OLEObject')
         assert 'EXACT_ATTACHMENT_CONTENT' not in text_of(root)
+        assert b'EXACT_ATTACHMENT_CONTENT' not in b''.join(archive.read(n) for n in archive.namelist())
         assert str(original) not in text_of(root)
         assert '[INSERT https://github.com/sassoftware/viya4-ark.git REPORT HERE]' not in text_of(root)
-        assert 'could not be embedded' not in text_of(root)
-        assert attachment['sha256'] == hashlib.sha256(payload).hexdigest()
+        digest = hashlib.sha256(payload).hexdigest()
+        assert digest in text_of(root)
+        assert data['report_evidence'][0]['sha256'] == digest
+        assert 'Original file retained separately; not embedded.' in text_of(root)
+    # References remain valid independently of source availability, but this
+    # operation never deletes or overwrites the source itself.
+    assert original.read_bytes() == payload
 
 
-@pytest.mark.parametrize('corruption', ['payload', 'external-link', 'filename-length'])
-def test_validator_rejects_changed_payload_or_external_relationship(package, tmp_path, corruption):
-    path, _, _, data = attached_report(package, tmp_path)
-    entry = data['embedded_attachments'][0]
+@pytest.mark.parametrize('corruption', ['payload', 'external-link', 'comment'])
+def test_validator_rejects_original_payload_or_unsafe_relationship(package, tmp_path, corruption):
+    path, _, payload, data = attached_report(package, tmp_path)
     with ZipFile(path) as archive:
         members = {n: archive.read(n) for n in archive.namelist()}
-    if corruption in {'payload', 'filename-length'}:
-        packed = tmp_path/'tampered.bin'
-        packed.write_bytes(members[entry['part']])
-        with olefile.OleFileIO(packed, write_mode=True) as container:
-            native = container.openstream('\1Ole10Native').read()
-            if corruption == 'payload':
-                changed = native.replace(b'</html>', b'</htmX>')
-                assert changed != native
-            else:
-                changed = bytearray(native)
-                offset = native.index(0, 6) + 1
-                offset = native.index(0, offset) + 1
-                struct.pack_into('<I', changed, offset + 4, 0)
-                changed = bytes(changed)
-            container.write_stream('\1Ole10Native', changed)
-        members[entry['part']] = packed.read_bytes()
+    if corruption == 'payload':
+        members['word/embeddings/undeclared.bin'] = ole_package(payload, 'raw.html')
+    elif corruption == 'comment':
+        members['word/comments.xml'] = b'<comments>private review notes</comments>'
     else:
         rels = etree.fromstring(members['word/_rels/document.xml.rels'])
-        relation = next(r for r in rels if r.get('Id') == entry['relationship_id'])
-        relation.set('TargetMode', 'External')
+        etree.SubElement(rels, '{http://schemas.openxmlformats.org/package/2006/relationships}Relationship',
+                         Id='injected', Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject',
+                         Target='file:///private/raw.html', TargetMode='External')
         members['word/_rels/document.xml.rels'] = etree.tostring(rels)
     changed = tmp_path/'changed.docx'
     with ZipFile(changed, 'w') as archive:
         for name, value in members.items():
             archive.writestr(name, value)
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError, match='confidentiality policy'):
         validate_report(changed, data)
 
 
-def test_changed_source_hash_does_not_produce_a_claimed_attachment(package, tmp_path):
+def test_changed_source_hash_does_not_produce_a_false_evidence_reference(package, tmp_path):
     original = tmp_path/'changed.html'
     original.write_bytes(b'<html>before</html>')
     data = extract(package())
     data['deployment'] = compile_deployment(data, original)
     original.write_bytes(b'<html>after</html>')
     output = tmp_path/'new.docx'
-    with pytest.raises(ValueError, match='HTML mudou'):
+    with pytest.raises(ValueError, match='original mudou'):
         generate(data, {}, output)
     assert not output.exists()

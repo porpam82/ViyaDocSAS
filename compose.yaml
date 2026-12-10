@@ -5,14 +5,25 @@ services:
     expose: ["8000"]
     environment:
       DATA_DIR: /data
+      REQUIRE_EXISTING_DATA: "true"
+      AUTH_BOOTSTRAP_USERNAME: ${AUTH_BOOTSTRAP_USERNAME:-sas}
+      AUTH_BOOTSTRAP_PASSWORD: ${AUTH_BOOTSTRAP_PASSWORD:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-250}
       MAX_EXPANDED_MB: ${MAX_EXPANDED_MB:-2048}
       # Trust all peers only on a network restricted to trusted reverse proxies.
       # Set explicit proxy IPs/CIDRs if the network has other, untrusted peers.
-      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-*}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
+      JOB_TIMEOUT_SECONDS: ${JOB_TIMEOUT_SECONDS:-600}
+      MAX_QUEUED_JOBS: ${MAX_QUEUED_JOBS:-20}
+      MIN_FREE_SPACE_MB: ${MIN_FREE_SPACE_MB:-256}
+      MAX_STORAGE_MB: ${MAX_STORAGE_MB:-20480}
+      MAX_JOB_DISK_MB: ${MAX_JOB_DISK_MB:-512}
+      JOB_MEMORY_MB: ${JOB_MEMORY_MB:-2048}
     volumes:
       - viya-reports-data:/data
     stop_grace_period: 30s
 volumes:
   viya-reports-data:
+    external: true
+    name: ${DATA_VOLUME_NAME:?Set the exact existing persistent volume name; never create a replacement for an upgrade}

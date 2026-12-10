@@ -51,6 +51,8 @@ def evidence_value(record, base):
     value = record['value']
     source = record['source']
     path = (base / source['path']).resolve()
+    if not path.is_relative_to(base.resolve()) or Path(source['path']).is_absolute():
+        raise ValueError('Identity evidence must remain within the manifest directory.')
     if fingerprint(path) != source['sha256']:
         raise ValueError('Identity source changed: ' + source['path'])
     lines = path.read_text(encoding='utf-8-sig').splitlines()
@@ -79,23 +81,135 @@ def evidence_value(record, base):
 def load_identities(manifest):
     manifest = Path(manifest)
     data = json.loads(manifest.read_text())
-    if data.get('schema') != 'sas94-host-identity-v1' or not data.get('environments'):
+    schema = data.get('schema')
+    if schema not in {'sas94-host-identity-v1', 'sas94-host-identity-v2'} or not data.get('environments'):
         raise ValueError('A reviewed host identity manifest is required.')
     identities = {}
     for item in data['environments']:
         name = item['environment']
-        if name in identities or not item.get('classification_reason'):
+        if name in identities:
             raise ValueError('Duplicate environment or missing identity classification reason.')
-        short = evidence_value(item['machine_short_name'], manifest.parent)
-        fqdn = evidence_value(item['machine_fqdn'], manifest.parent)
-        dns_name(fqdn, fqdn=True)
-        if '.' in short or fqdn.split('.', 1)[0] != short:
-            raise ValueError('Machine FQDN does not match its evidenced short hostname.')
-        aliases = [evidence_value(alias, manifest.parent) for alias in item['sas_aliases']]
-        if set(aliases) & {short, fqdn}:
-            raise ValueError('Machine and service alias identities must be distinguished.')
-        identities[name] = {'short_name': short, 'fqdn': fqdn, 'sas_aliases': aliases}
+        records = [item] if schema.endswith('-v1') else item.get('hosts', [])
+        if not records:
+            raise ValueError('An environment requires at least one evidenced machine.')
+        hosts = []
+        for record in records:
+            if not record.get('classification_reason'):
+                raise ValueError('Duplicate environment or missing identity classification reason.')
+            short = evidence_value(record['machine_short_name'], manifest.parent)
+            fqdn = evidence_value(record['machine_fqdn'], manifest.parent)
+            dns_name(fqdn, fqdn=True)
+            if '.' in short or fqdn.split('.', 1)[0] != short:
+                raise ValueError('Machine FQDN does not match its evidenced short hostname.')
+            aliases = [evidence_value(alias, manifest.parent) for alias in record['sas_aliases']]
+            if set(aliases) & {short, fqdn}:
+                raise ValueError('Machine and service alias identities must be distinguished.')
+            if any(host['fqdn'] == fqdn for host in hosts):
+                raise ValueError('Duplicate machine identity in environment.')
+            hosts.append({'short_name': short, 'fqdn': fqdn, 'sas_aliases': aliases})
+        if any(alias == other['fqdn'] for host in hosts for alias in host['sas_aliases'] for other in hosts):
+            raise ValueError('Service alias collides with a physical machine identity.')
+        identities[name] = hosts[0] if schema.endswith('-v1') else {'hosts': hosts}
     return identities
+
+
+def build_identity_manifest(bundle, evidence_files, destination):
+    """Build v2 only from verified original captures supplied by the caller.
+
+    ``evidence_files`` maps original SHA-256 or source ID to a safely extracted
+    file. Never open the server-side path stored in an untrusted collection.
+    Missing originals/lines/conflicts return gaps, not invented evidence.
+    """
+    from .report import Resolver, ACCEPTED
+    from .evidence import validate_bundle
+    if not validate_bundle(bundle)['passed']:
+        raise ValueError('Invalid evidence bundle for machine identity.')
+    resolver = Resolver(bundle, {})
+    identities, sources, gaps = [], {}, []
+
+    def original_record(fact):
+        source = fact.get('source', {})
+        digest = source.get('sha256')
+        path = evidence_files.get(source.get('source_id')) or evidence_files.get(digest)
+        if not path or not digest:
+            return None
+        path = Path(path)
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 16 * 1024 * 1024:
+            return None
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != digest:
+            return None
+        try:
+            lines = raw.decode('utf-8-sig').splitlines()
+        except UnicodeDecodeError:
+            return None
+        value = str(fact['value'])
+        matches = []
+        for number, line in enumerate(lines, 1):
+            line = line.strip()
+            if canonical(line) == canonical(value):
+                matches.append((number, None))
+            else:
+                match = re.fullmatch(r'([A-Za-z0-9_.-]+)\s*=\s*(.*?)\s*', line)
+                if match and canonical(match[2]) == canonical(value):
+                    matches.append((number, match[1]))
+        if source.get('line'):
+            matches = [item for item in matches if item[0] == source['line']]
+        if len(matches) != 1:
+            return None
+        number, prop = matches[0]
+        record = {'value': value, 'source': {'path': 'sources/' + digest + '.txt', 'sha256': digest, 'line': number}}
+        if prop:
+            # A selected line must not hide conflicting repeats of a property.
+            values = [match[1] for line in lines if (match := re.fullmatch(re.escape(prop) + r'\s*=\s*(.*?)\s*', line.strip()))]
+            if any(canonical(candidate) != canonical(value) for candidate in values):
+                return None
+            record['source']['property'] = prop
+        sources[digest] = raw
+        return record
+
+    for host in bundle.get('hosts', []):
+        name = host.get('hostname') or host.get('fqdn')
+        selected = {}
+        for key, target in [('system.hostname', 'machine_short_name'), ('system.fqdn', 'machine_fqdn')]:
+            candidates = [f for f in bundle.get('facts', []) if f.get('key') == key
+                          and resolver.same_host(f.get('scope', {}).get('host'), name)
+                          and f.get('evidence_class') in {'live_system', 'supplied_linux_capture'}]
+            valid = [f for f in candidates if f.get('status') in ACCEPTED and isinstance(f.get('value'), str) and f['value']]
+            if any(f.get('status') == 'conflict' for f in candidates) or len({canonical(f['value']) for f in valid}) != 1:
+                gaps.append({'host': name, 'field': key, 'reason': 'Missing or conflicting original machine identity.'}); continue
+            record = next((record for f in valid if (record := original_record(f))), None)
+            if record is None:
+                gaps.append({'host': name, 'field': key, 'reason': 'Matching original hash and exact identity line unavailable.'}); continue
+            selected[target] = record
+        if len(selected) == 2:
+            short, fqdn = (canonical(selected[key]['value']) for key in ('machine_short_name', 'machine_fqdn'))
+            from .installation_distribution import DistributionData
+            associated = DistributionData(resolver).recorded_media(name).get('recorded_hostname')
+            if associated and canonical(associated) != short:
+                gaps.append({'host': name, 'reason': 'An explicit owner association identifies a different physical hostname; resolve its FQDN from original evidence.'}); continue
+            try:
+                dns_name(short); dns_name(fqdn, fqdn=True)
+                if '.' in short or fqdn.split('.', 1)[0] != short:
+                    raise ValueError('Unpaired hostname/FQDN.')
+            except ValueError:
+                gaps.append({'host': name, 'reason': 'The original short name and FQDN do not establish one machine.'}); continue
+            identities.append({**selected, 'sas_aliases': [],
+                               'classification_reason': 'Unambiguous host-scoped Linux identity captures with matching original hashes and exact lines; no service alias inferred.'})
+    if gaps or not identities:
+        return {'status': 'incomplete', 'manifest': None, 'gaps': gaps or [{'reason': 'No original machine identity.'}]}
+    destination = Path(destination)
+    destination.mkdir(parents=True, exist_ok=False, mode=0o700)
+    (destination / 'sources').mkdir(mode=0o700)
+    for digest, raw in sources.items():
+        capture = destination / 'sources' / (digest + '.txt')
+        capture.write_bytes(raw); capture.chmod(0o600)
+    path = destination / 'host-identity.json'
+    path.write_text(json.dumps({'schema': 'sas94-host-identity-v2', 'environments': [
+        {'environment': bundle.get('environment'), 'hosts': identities}]}, indent=2), encoding='utf-8')
+    path.chmod(0o600)
+    load_identities(path)
+    return {'status': 'ready', 'manifest': str(path), 'gaps': []}
 
 
 def xml_text(node):
@@ -108,63 +222,78 @@ def review(manifest, environment, document, diagram):
     if environment not in identities:
         raise ValueError('Environment absent from identity manifest.')
     identity = identities[environment]
-    expected = identity['fqdn']
-    stems = {name.split('.', 1)[0] for item in identities.values()
-             for name in [item['short_name'], *item['sas_aliases']]}
-    pattern = re.compile(r'(?<![\w.-])(?:' + '|'.join(re.escape(s) for s in sorted(stems))
-                         + r')(?:\.[a-z0-9-]+)*(?![\w.-])', re.I)
+    hosts = identity.get('hosts', [identity])
+    expected = {item['fqdn'] for item in hosts}
+    all_hosts = [host for item in identities.values() for host in item.get('hosts', [item])]
+    stems = {name.split('.', 1)[0] for item in all_hosts for name in [item['short_name'], *item['sas_aliases']]}
+    pattern = re.compile(r'(?<![\w.-])(?:' + '|'.join(re.escape(s) for s in sorted(stems)) +
+                         r')(?:\.[a-z0-9-]+)*(?![\w.-])', re.I)
     errors, checked = [], Counter()
+    per_host = {name: Counter() for name in expected}
 
-    def check(text, kind, locator, exact=False):
-        names = pattern.findall(text)
-        if exact:
-            names = [text.strip()]
+    def check(text, kind, locator, exact=False, context=None):
+        names = [text.strip()] if exact else pattern.findall(text)
         for name in names:
             checked[kind] += 1
-            if canonical(name) != expected:
+            value = canonical(name)
+            if value not in expected or (context and value != context):
                 errors.append({'location': locator, 'kind': kind, 'actual': name,
-                               'expected': expected})
+                               'expected': context or sorted(expected)})
+            else:
+                per_host[value][kind] += 1
+        return canonical(names[0]) if len(names) == 1 and canonical(names[0]) in expected else None
 
     parser = etree.XMLParser(resolve_entities=False, no_network=True)
     with ZipFile(document) as archive:
         if archive.testzip() is not None:
             raise ValueError('Damaged Word package.')
         root = etree.fromstring(archive.read('word/document.xml'), parser)
-    for index, paragraph in enumerate(root.iter(W + 'p')):
-        # Technical table cells retain literal configuration values. The
-        # Machine Name row is checked separately below.
-        if any(parent.tag == W + 'tbl' for parent in paragraph.iterancestors()):
+    context, pending_name = None, None
+    for index, node in enumerate(root.find(W + 'body')):
+        if node.tag == W + 'tbl':
+            for row in node.iter(W + 'tr'):
+                cells = row.findall(W + 'tc')
+                if len(cells) >= 2 and xml_text(cells[0]).strip().casefold() == 'machine name':
+                    check(xml_text(cells[1]), 'machine_name', f'table:{index}', exact=True, context=context)
             continue
-        text = xml_text(paragraph)
-        style = paragraph.find(W + 'pPr/' + W + 'pStyle')
+        if node.tag != W + 'p':
+            continue
+        text = xml_text(node)
+        style = node.find(W + 'pPr/' + W + 'pStyle')
         style = style.get(W + 'val', '') if style is not None else ''
         kind = 'toc' if style.upper().startswith('TOC') else 'heading' if style.startswith('Heading') else None
         if kind:
             label = SERVER_LABEL.search(text)
-            check(label[1] if label else text, kind, f'paragraph:{index}', exact=label is not None)
+            expected_context = pending_name if kind == 'heading' and text.strip().startswith('General Summary') else None
+            found = check(label[1] if label else text, kind, f'paragraph:{index}', exact=label is not None, context=expected_context)
+            if kind == 'heading' and label:
+                context = found
+                pending_name = None
+            elif kind == 'heading' and text.strip().startswith('Installation and Configuration Summary'):
+                context = None
         elif re.match(r'^\s*Name\s*:', text, re.I):
-            check(text.split(':', 1)[1], 'name', f'paragraph:{index}', exact=True)
+            context = check(text.split(':', 1)[1], 'name', f'paragraph:{index}', exact=True)
+            pending_name = context
         elif re.search(r'installation occurred on', text, re.I):
             label = re.search(r'installation occurred on\s+the\s+(.+?)\s+server\b', text, re.I)
-            check(label[1] if label else text, 'narrative', f'paragraph:{index}', exact=label is not None)
-    for index, row in enumerate(root.iter(W + 'tr')):
-        cells = row.findall(W + 'tc')
-        if len(cells) >= 2 and xml_text(cells[0]).strip().casefold() == 'machine name':
-            check(xml_text(cells[1]), 'machine_name', f'table-row:{index}', exact=True)
+            check(label[1] if label else text, 'narrative', f'paragraph:{index}', exact=label is not None, context=context)
     svg = etree.fromstring(diagram.read_bytes(), parser)
     if etree.QName(svg).localname != 'svg':
         raise ValueError('An SVG diagram source is required.')
     for index, node in enumerate(svg.iter()):
         if isinstance(node.tag, str) and etree.QName(node).localname == 'text':
-            check(xml_text(node), 'diagram', f'svg-text:{index}')
-    for required in ['heading', 'toc', 'name', 'machine_name', 'narrative', 'diagram']:
-        if not checked[required]:
-            errors.append({'kind': required, 'reason': 'No machine identity was checked; review the document structure.'})
+            value = xml_text(node)
+            explicit = value.removeprefix('Host: ') if value.startswith('Host: ') else None
+            check(explicit or value, 'diagram', f'svg-text:{index}', exact=explicit is not None)
+    for host, counts in per_host.items():
+        for required in ['heading', 'toc', 'name', 'machine_name', 'narrative', 'diagram']:
+            if not counts[required]:
+                errors.append({'kind': required, 'host': host, 'reason': 'No machine identity was checked; review the document structure.'})
     return {'status': 'failed' if errors else 'passed', 'environment': environment,
-            'identity': identity, 'checked': dict(checked), 'errors': errors,
-            'manifest_sha256': fingerprint(manifest), 'docx_sha256': fingerprint(document),
+            'identity': identity, 'checked': dict(checked), 'checked_per_host': {k: dict(v) for k, v in per_host.items()},
+            'errors': errors, 'manifest_sha256': fingerprint(manifest), 'docx_sha256': fingerprint(document),
             'diagram_svg_sha256': fingerprint(diagram),
-            'scope': 'Original source values and Word/SVG identity text; embedded bitmap and PDF require visual review.'}
+            'scope': 'Original source values and final Word/SVG identity text; final embedded panel hashes are checked by architecture validation. PDF/visual review is separate.'}
 
 
 def main(argv=None):

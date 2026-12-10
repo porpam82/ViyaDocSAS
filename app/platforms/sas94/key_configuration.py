@@ -282,6 +282,27 @@ class ConfigurationData:
                 'required_file': None, 'component': None, 'origin_table': 455}]
         for rows in groups.values():
             rows.sort(key=lambda r: (r['product'].casefold(), r['path'].get('value') or r['required_file'] or ''))
+        from .report import scoped_answer_key
+        field = 'servers[' + host + '].configuration_files.item.path'
+        for group, rows in groups.items():
+            for index, row in enumerate(rows):
+                component = row.get('component') or {}
+                identity = [host,group,row['product'],row.get('required_file'),component.get('kind'),component.get('root'),component.get('name')]
+                row['answer_key'] = scoped_answer_key(field, identity)
+                old_key = field + '@row:' + hashlib.sha256((host+group+str(index)).encode()).hexdigest()[:20]
+                row['path'] = self.r.manual_record(row['answer_key'], row['path'], field=field, aliases=(old_key,))
+        from .web_editing import appended_rows
+        extra = appended_rows(self.r,'configuration',host)
+        if extra:
+            group = 'Additional Configuration files'
+            # An empty prototype is replaced by explicit rows, never interpreted
+            # as a source-observed configuration component.
+            if groups.get(group) and len(groups[group]) == 1 and groups[group][0]['product'] == MISSING:
+                groups[group] = []
+            for row in extra:
+                product,path = row['cells']['product'],row['cells']['path']
+                groups.setdefault(group,[]).append({'product':product.get('value') or MISSING,'product_record':product,
+                    'path':path,'answer_key':path['answer_key'],'component':None,'required_file':None,'origin_table':455})
         return [(name, groups[name]) for name in data['group_order'] if name in groups]
 
     def mapping(self):

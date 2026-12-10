@@ -33,15 +33,12 @@ def explicit_record(resolver, field):
               'sources': [], 'fact_ids': [], 'reason': rule}
     answer = resolver.manual.get(field)
     if answer is not None:
-        if safe_value(answer) != answer:
-            return dict(absent, reason='The answer or its attribution contains unsupported or sensitive content.')
-        answer = answer if isinstance(answer, dict) else {'value': answer}
-        if answer.get('value') not in (None, ''):
-            return {'value': answer['value'], 'status': 'provided', 'method': 'manual', 'fact_ids': [],
-                    'sources': [{'type': 'manual_answer', 'field': field,
-                                 'provided_by': answer.get('provided_by', 'operator'),
-                                 'provided_at': answer.get('provided_at', resolver.now),
-                                 **answer.get('source', {})}], 'reason': rule}
+        supplied = resolver.manual.pop(field)
+        try:
+            observed = explicit_record(resolver, field)
+        finally:
+            resolver.manual[field] = supplied
+        return dict(resolver.manual_record(field, observed), reason=rule)
     candidates = [f for f in resolver.facts if f.get('key') == field and f.get('status') in ACCEPTED
                   and f.get('evidence_class') in {'document_control', 'operator_assertion', 'manual_user', 'collection_execution'}
                   and f.get('value') not in (None, '')]

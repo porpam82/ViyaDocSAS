@@ -70,6 +70,18 @@ def csrf(response):
     return re.search(r'name="csrf" value="([^"]+)"',response.text).group(1)
 
 
+def authenticate(client):
+    """Use the actual login endpoint with an isolated, randomly provisioned user."""
+    import os
+    from app import config
+    page = client.get('/login')
+    response = client.post('/login', data={'csrf': csrf(page),
+        'username': config.AUTH_BOOTSTRAP_USERNAME,
+        'password': os.environ['VIYADOCSAS_TEST_PASSWORD']})
+    assert response.status_code in {200, 303}, response.text
+    return client
+
+
 def wait_ready(client,ident):
     deadline=time.monotonic()+20
     while time.monotonic()<deadline:
