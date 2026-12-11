@@ -3,6 +3,7 @@
 These mechanics are shared; field interpretation belongs to the report profile.
 """
 from copy import deepcopy
+from bisect import bisect_right
 import re
 
 from lxml import etree
@@ -68,12 +69,111 @@ def replace_paragraph(paragraph, value):
     replace_range(paragraph, 0, len(text_of(paragraph)), value)
 
 
-def highlight_phrases(root, phrase='Por confirmar'):
+def shift_bound_ranges(records, start, end, value):
+    """Move previously bound fields when an earlier text replacement resizes."""
+    delta = len(value.replace('\n', '')) - (end - start)
+    for record in records:
+        for span in record['rendered_character_ranges']:
+            if span[0] >= end:
+                span[0] += delta
+                span[1] += delta
+            elif span[1] > start:
+                raise ValueError('Overlapping source-bound template replacements.')
+
+
+def _highlight_segments(run, segments, *, preserve_existing):
+    parent, index, properties = run.getparent(), run.getparent().index(run), run.find('w:rPr', NS)
+    replacements, boundaries, total = [], [], 0
+    for offset, (value, marked) in enumerate(segments):
+        new = etree.Element(f'{{{W}}}r', attrib=dict(run.attrib))
+        props = deepcopy(properties) if properties is not None else etree.Element(f'{{{W}}}rPr')
+        for item in list(props):
+            shading = item.tag == f'{{{W}}}shd' and item.get(f'{{{W}}}fill', '').upper() in {'FFFF00', 'YELLOW'}
+            if ((marked or not preserve_existing) and (item.tag == f'{{{W}}}highlight' or shading)
+                    or marked and item.tag == f'{{{W}}}color'):
+                props.remove(item)
+        if marked:
+            etree.SubElement(props, f'{{{W}}}color').set(f'{{{W}}}val', '000000')
+            etree.SubElement(props, f'{{{W}}}highlight').set(f'{{{W}}}val', 'yellow')
+        if len(props):
+            new.append(props)
+        replacements.append(new)
+        total += len(value)
+        boundaries.append(total)
+    # Split text nodes, not a flattened reconstruction of Word controls.
+    # Preserve tabs, typed/clear breaks and zero-width pagination cache markers.
+    cursor = 0
+    for child in run:
+        if child.tag == f'{{{W}}}rPr':
+            continue
+        owner = min(bisect_right(boundaries, cursor), len(replacements)-1)
+        if child.tag == f'{{{W}}}t':
+            text = child.text or ''
+            start = 0
+            while start < len(text):
+                owner = min(bisect_right(boundaries, cursor), len(replacements)-1)
+                size = min(len(text)-start, boundaries[owner]-cursor)
+                if size <= 0:
+                    raise ValueError('Highlight segments do not match the original Word text.')
+                node = deepcopy(child)
+                node.set(SPACE, 'preserve')
+                node.text = text[start:start+size]
+                replacements[owner].append(node)
+                start += size
+                cursor += size
+        else:
+            replacements[owner].append(deepcopy(child))
+            if child.tag == f'{{{W}}}br':
+                cursor += 1
+    if cursor != total:
+        raise ValueError('Highlight segments do not match the original Word text.')
+    for offset, new in enumerate(replacements):
+        parent.insert(index + offset, new)
+    parent.remove(run)
+
+
+def highlight_range(paragraph, start, end):
+    """Mark one source-bound text occurrence, retaining other deliberate marks.
+
+    Coordinates use text_of/replace_range semantics: line breaks do not consume
+    character positions. A value repeated elsewhere is a different occurrence.
+    """
+    if not 0 <= start <= end <= len(text_of(paragraph)):
+        raise ValueError('Highlight range lies outside its paragraph.')
+    position = 0
+    for run in list(paragraph.findall('.//w:r', NS)):
+        length = len(text_of(run))
+        left, right = max(start, position), min(end, position + length)
+        if left < right:
+            if any(c.tag not in {f'{{{W}}}rPr', f'{{{W}}}t', f'{{{W}}}br', f'{{{W}}}tab',
+                                f'{{{W}}}lastRenderedPageBreak'} for c in run):
+                raise ValueError('The bound highlight range contains unsupported Word controls.')
+            segments = []
+            cursor = position
+            for child in run:
+                if child.tag == f'{{{W}}}br':
+                    if segments:
+                        segments[-1] = (segments[-1][0] + '\n', segments[-1][1])
+                    else:
+                        segments.append(('\n', False))
+                elif child.tag == f'{{{W}}}t':
+                    for character in child.text or '':
+                        marked = start <= cursor < end
+                        if segments and segments[-1][1] == marked:
+                            segments[-1] = (segments[-1][0] + character, marked)
+                        else:
+                            segments.append((character, marked))
+                        cursor += 1
+            _highlight_segments(run, segments, preserve_existing=True)
+        position += length
+
+
+def highlight_phrases(root, phrase='Por confirmar', *, preserve_existing=False):
     """Highlight only matching text, splitting mixed known/unknown runs."""
     count = 0
     pattern = re.compile(re.escape(phrase), re.IGNORECASE)
     for run in list(root.findall('.//w:r', NS)):
-        if any(c.tag not in {f'{{{W}}}rPr', f'{{{W}}}t', f'{{{W}}}br',
+        if any(c.tag not in {f'{{{W}}}rPr', f'{{{W}}}t', f'{{{W}}}br', f'{{{W}}}tab',
                              f'{{{W}}}lastRenderedPageBreak'} for c in run):
             continue
         text = ''.join((c.text or '') if c.tag == f'{{{W}}}t' else '\n'
@@ -90,24 +190,5 @@ def highlight_phrases(root, phrase='Por confirmar'):
             cursor = match.end()
         if cursor < len(text):
             segments.append((text[cursor:], False))
-        parent, index, properties = run.getparent(), run.getparent().index(run), run.find('w:rPr', NS)
-        for offset, (value, marked) in enumerate(segments):
-            new = etree.Element(f'{{{W}}}r')
-            props = deepcopy(properties) if properties is not None else etree.Element(f'{{{W}}}rPr')
-            for item in list(props):
-                if item.tag == f'{{{W}}}highlight' or (item.tag == f'{{{W}}}shd' and item.get(f'{{{W}}}fill', '').upper() in {'FFFF00', 'YELLOW'}) or (marked and item.tag == f'{{{W}}}color'):
-                    props.remove(item)
-            if marked:
-                etree.SubElement(props, f'{{{W}}}color').set(f'{{{W}}}val', '000000')
-                etree.SubElement(props, f'{{{W}}}highlight').set(f'{{{W}}}val', 'yellow')
-            if len(props):
-                new.append(props)
-            for i, line in enumerate(value.split('\n')):
-                if i:
-                    etree.SubElement(new, f'{{{W}}}br')
-                node = etree.SubElement(new, f'{{{W}}}t')
-                node.set(SPACE, 'preserve')
-                node.text = line
-            parent.insert(index + offset, new)
-        parent.remove(run)
+        _highlight_segments(run, segments, preserve_existing=preserve_existing)
     return count

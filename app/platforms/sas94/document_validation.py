@@ -121,8 +121,79 @@ def _location_valid(family, text):
     return report_location(text)
 
 
+def validate_cover_products(document_root, source_bundle, *, raise_on_error=True):
+    """Check the actual cover against the complete supplied-licence inventory.
+
+    This deliberately derives the expected names from source rows, independently
+    of CoverData, page mappings and emitted field provenance. A renderer cannot
+    make a truncated cover pass by emitting an equally truncated mapping. Only
+    the paragraphs before the first body table belong to this check; occurrences
+    in the licence chapter cannot compensate for an omitted cover product.
+    """
+    from .cover import COVER_END, PRODUCT_START, PRODUCT_END
+    from .report import ACCEPTED
+
+    expected = {}
+    supplied = False
+    unresolved = False
+    inventory = (source_bundle or {}).get('inventories',
+        (source_bundle or {}).get('inventory', {}))
+    for row in inventory.get('licensed_products', ()):
+        # Older normalized licence rows can predate evidence_class. An explicit
+        # registry/session/manual class never establishes a supplied SID name.
+        if row.get('evidence_class') not in (None, '', 'supplied_license'):
+            continue
+        supplied = True
+        name = ' '.join(row['name'].split()) if isinstance(row.get('name'), str) else ''
+        if row.get('status', 'confirmed') not in ACCEPTED or not name:
+            unresolved = True
+            continue
+        expected.setdefault(name.casefold(), name)
+
+    findings = []
+    actual = []
+    if supplied:
+        body = document_root.find('w:body', NS)
+        nodes = list(body) if body is not None else []
+        boundary = next((i for i, node in enumerate(nodes) if node.tag == '{'+W+'}tbl'), None)
+        if (boundary is None or boundary < COVER_END
+                or any(node.tag != '{'+W+'}p' for node in nodes[:boundary])):
+            findings.append({'code': 'COVER_PRODUCT_STRUCTURE_INVALID', 'severity': 'critical'})
+        else:
+            product_end = PRODUCT_END + boundary - COVER_END
+            paragraphs = [node for node in nodes[PRODUCT_START:product_end] if text_of(node).strip()]
+            actual = [text_of(node) for node in paragraphs]
+            expected_display = list(expected.values()) + ([MISSING] if unresolved else [])
+            if product_end - PRODUCT_START != max(PRODUCT_END - PRODUCT_START, len(expected_display)):
+                findings.append({'code': 'COVER_PRODUCT_STRUCTURE_INVALID', 'severity': 'critical'})
+            counts = Counter(' '.join(name.split()).casefold() for name in actual)
+            if any(count > 1 for count in counts.values()):
+                findings.append({'code': 'COVER_PRODUCT_DUPLICATE', 'severity': 'critical'})
+            if actual != expected_display:
+                findings.append({'code': 'COVER_LICENCE_PRODUCTS_MISMATCH', 'severity': 'critical'})
+            else:
+                for index, paragraph in enumerate(paragraphs):
+                    marked, black = _yellow_mask(paragraph)
+                    missing = unresolved and index == len(expected)
+                    if (any(mark != missing for mark in marked)
+                            or any(mark and not colour for mark, colour in zip(marked, black))):
+                        findings.append({'code': 'COVER_PRODUCT_HIGHLIGHT_MISMATCH', 'severity': 'critical'})
+                        break
+
+    report = {'schema': 'sas94-cover-products-validation-v1',
+              'status': 'blocked' if findings else 'passed',
+              'checked': supplied, 'expected_products': len(expected),
+              'actual_products': len(actual) - int(unresolved and actual[-1:] == [MISSING]),
+              'unresolved_product_names': unresolved, 'findings': findings,
+              'download_allowed': not findings}
+    if findings and raise_on_error:
+        raise DocumentValidationError(report)
+    return report
+
+
 def validate_document(document, *, fields=None, expected_hosts=None, identity=None,
-                      architecture_mapping=None, sections=(), raise_on_error=True):
+                      architecture_mapping=None, sections=(), source_bundle=None,
+                      raise_on_error=True):
     """Inspect final bytes; return an audit or raise a safe publication error.
 
     Source records are the generator's final field provenance, not input answers.
@@ -174,6 +245,10 @@ def validate_document(document, *, fields=None, expected_hosts=None, identity=No
                 _check_structure(document_root, body, expected_hosts, finding, checks)
                 _check_technical_tables(document_root, fields, expected_hosts, finding, checks)
                 _check_fields(roots, fields, finding, checks)
+                cover = validate_cover_products(document_root, source_bundle, raise_on_error=False)
+                checks['cover_licence_products'] = cover['expected_products']
+                for item in cover['findings']:
+                    finding(item['code'], item['severity'])
             except (ValueError, KeyError, TypeError, IndexError, etree.XMLSyntaxError, etree.XPathError):
                 finding('DOCX_INVALID_STRUCTURE')
             try:
@@ -386,10 +461,13 @@ def _check_fields(roots, fields, finding, checks):
     for record in fields or ():
         if record.get('paragraph_xpath'):
             grouped[(record.get('document_part', 'word/document.xml'), record['paragraph_xpath'])].append(record)
+        elif any(key in record for key in ('document_part', 'rendered_character_ranges', 'matching_character_offsets')):
+            finding('FIELD_COORDINATE_MISSING')
     for (part, xpath), records in grouped.items():
         root = roots.get(part)
         matches = root.xpath(xpath, namespaces=NS) if root is not None else []
-        if len(matches) != 1:
+        if (not isinstance(matches, list) or len(matches) != 1
+                or not isinstance(matches[0], etree._Element) or matches[0].tag != '{'+W+'}p'):
             finding('FIELD_COORDINATE_MISSING')
             continue
         paragraph = matches[0]
@@ -397,18 +475,50 @@ def _check_fields(roots, fields, finding, checks):
         marked, black = _yellow_mask(paragraph)
         reviewed = [False] * len(text)
         expected = [False] * len(text)
+        assigned = [None] * len(text)
         for record in records:
             value = _record_text(record)
             if record.get('whole_cell') and text != value:
                 finding('FIELD_VALUE_PROVENANCE_MISMATCH')
                 continue
-            offsets = [match.start() for match in re.finditer(re.escape(value), text)] if value else []
+            spans = record.get('rendered_character_ranges')
+            offsets = record.get('matching_character_offsets')
+            if spans is not None:
+                if (not isinstance(spans, list) or any(not isinstance(span, (list, tuple)) or len(span) != 2
+                        or any(type(position) is not int for position in span)
+                        or not 0 <= span[0] <= span[1] <= len(text)
+                        or span[1] - span[0] != len(value) for span in spans)):
+                    finding('FIELD_RANGE_INVALID')
+                    continue
+                bound_offsets = [span[0] for span in spans]
+                if offsets is not None and offsets != bound_offsets:
+                    finding('FIELD_RANGE_INVALID')
+                    continue
+                offsets = bound_offsets
+            if offsets is None:
+                # A legacy whole-cell record has one unambiguous bound value.
+                # Mixed prose requires source coordinates: another occurrence
+                # cannot compensate for a missing/changed intended field.
+                if record.get('whole_cell') and text == value:
+                    offsets = [0] if value else []
+                else:
+                    finding('FIELD_RANGE_UNAVAILABLE')
+                    continue
+            if (not isinstance(offsets, list) or any(type(offset) is not int or offset < 0
+                    or offset + len(value) > len(text) or text[offset:offset+len(value)] != value for offset in offsets)
+                    or len(offsets) != len(set(offsets))):
+                finding('FIELD_RANGE_INVALID')
+                continue
             if value and not offsets:
                 finding('FIELD_VALUE_PROVENANCE_MISMATCH')
                 continue
             for offset in offsets:
                 reviewed[offset:offset+len(value)] = [True] * len(value)
-                if record.get('expected_highlight', record.get('highlight')):
+                highlight = bool(record.get('expected_highlight', record.get('highlight')))
+                if any(previous is not None and previous != highlight for previous in assigned[offset:offset+len(value)]):
+                    finding('FIELD_RANGE_CONFLICT')
+                assigned[offset:offset+len(value)] = [highlight] * len(value)
+                if highlight:
                     expected[offset:offset+len(value)] = [True] * len(value)
             checks['mapped_fields'] += 1
         for match in re.finditer(re.escape(MISSING), text, re.I):

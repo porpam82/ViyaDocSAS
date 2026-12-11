@@ -164,9 +164,9 @@ def test_no_evidence_and_conflicting_product_rows_are_not_promoted(tmp_path):
     assert cover.products[0]['status'] == 'not_found'
 
 
-def test_overflow_does_not_silently_truncate_products_or_generate_another_page(tmp_path):
-    with pytest.raises(CoverCapacityError, match='14 products'):
-        model(tmp_path, tuple('Product ' + str(i) for i in range(14)))
+def test_original_line_capacity_does_not_truncate_or_block_the_catalogue(tmp_path):
+    _, cover = model(tmp_path, tuple('Product ' + str(i) for i in range(14)))
+    assert [row['value'] for row in cover.products] == ['Product ' + str(i) for i in range(14)]
 
 
 def test_full_generation_uses_existing_product_paragraphs_and_original_properties(tmp_path):

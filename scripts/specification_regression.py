@@ -22,6 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MATRIX = ROOT / 'docs/sas94/SPECIFICATION_TRACEABILITY.json'
 OFFLINE_TEST = 'tests/test_ai_runtime_independence.py::test_cli_and_authenticated_web_workflows_run_without_external_network'
 REQUIRED_SCENARIOS = {
+    'cover.complete_catalogue', 'cover.original_boundary', 'cover.automatic_pagination',
+    'cover.supplied_licence_precedence', 'cover.source_separation', 'cover.targeted_revision',
     'inventory.verified', 'inventory.no_independent_directory', 'inventory.optional_missing',
     'inventory.mandatory_missing', 'inventory.duplicate', 'inventory.different_paths', 'inventory.different_hosts',
     'configuration.exists', 'configuration.empty', 'configuration.contents_excluded',
@@ -38,7 +40,8 @@ REQUIRED_SCENARIOS = {
     'runtime.web_no_agents', 'runtime.cli_no_agents', 'runtime.repeatability', 'runtime.cli_web_equivalence',
     'runtime.native_archives', 'runtime.multiple_uploads', 'runtime.viya_preserved',
     'topology.single', 'topology.multitier', 'topology.grid', 'identity.original_sources',
-    'docx.structure', 'docx.order', 'docx.provenance', 'docx.automatic_gate', 'manual.optional_review',
+    'docx.structure', 'docx.order', 'docx.provenance', 'docx.automatic_gate',
+    'docx.review_highlight_preservation', 'docx.exact_field_occurrence', 'manual.optional_review',
 }
 
 

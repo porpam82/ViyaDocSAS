@@ -251,6 +251,7 @@ class DistributionData:
 def render_host(model,host,heading):
     """Return original paragraph prototypes filled with this host's records."""
     from .report import NS
+    from ...documents.text_ranges import shift_bound_ranges
     data=model.host(host);result=[]
     for spec in catalog()['paragraphs']:
         index=spec['original_body_index']
@@ -259,7 +260,9 @@ def render_host(model,host,heading):
             entries=[]
             for m in reversed(list(re.finditer(r'\{\{([^{}]+)\}\}',text_of(node)))):
                 rec=records[m[1]];value=str(rec.get('value') or MISSING).replace('{{','{ {').replace('}}','} }')
-                replace_range(node,m.start(),m.end(),value);entries.append((m[1],value,rec))
+                shift_bound_ranges([record for _, _, record in entries],m.start(),m.end(),value)
+                replace_range(node,m.start(),m.end(),value)
+                entries.append((m[1],value,dict(rec,rendered_character_ranges=[[m.start(),m.start()+len(value.replace('\n',''))]])))
             highlight_phrases(node,MISSING)
             if index==179:
                 # Keep the existing heading bookmark/ID and its navigation target.

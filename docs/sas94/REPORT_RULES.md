@@ -1,3 +1,39 @@
+## Cover catalogue amendment — 11 December 2026
+
+The report owner explicitly requires **every product from the supplied licence
+files to appear on the cover**, with automatic continuation onto as many pages as
+needed. This is the owner's decision for the existing report specification; no
+additional layout approval is required to implement it.
+
+- Include the complete supplied-SID product catalogue for the installation's
+  customer and environment, consolidated across its collected tiers. Preserve
+  full names, deterministic source order and the existing equivalent-name
+  deduplication, retaining every contributing source and locator.
+- The original 13 product paragraphs are template prototypes, **not a product
+  limit**. Never truncate, summarize, replace the list with `SAS 9.4`, omit names
+  to fit, or reject an otherwise valid catalogue because it exceeds 13 entries.
+  A shorter manually supplied catalogue cannot suppress known supplied-licence
+  products.
+- Expand and paginate the cover automatically through the shared generation
+  engine. Preserve the existing template's typography, static content and
+  subsequent report structure. Cover-only revision and normal CLI/web generation
+  must retain the same complete technical catalogue.
+- Supplied-SID products remain licence evidence. Keep recorded query-session
+  `PROC SETINIT` products, registry installation inventory and planned products
+  in their respective evidence classes; none may silently replace or contaminate
+  a supplied-SID cover catalogue. Existing missing/conflicting-source policies
+  still apply; this change does not invent missing product names.
+- Regression acceptance must inspect the actual generated DOCX for small,
+  original-boundary and larger catalogues, including every source name and
+  continuation behavior. Verify supplied-SID/session separation, provenance,
+  deduplication and preservation of following sections. Test fixtures remain
+  synthetic and CI must not require customer collections.
+
+This amendment supersedes the previous 13-line rejection/no-extra-page rule in
+[COVER.md](COVER.md), the page-01 mapping catalogue and historical notes below.
+It changes cover capacity and pagination without reopening unrelated approved
+section rules.
+
 ## Product correction amendment — 11 December 2026
 
 This amendment records the report owner's explicit product requirements of
@@ -40,6 +76,13 @@ controls, and enforce this specification before publication. A valid draft with
 legitimate gaps can be downloaded; confidentiality or structural integrity failures
 cannot be presented as successful validation. Real customer inputs/reports stay
 private; committed fixtures are synthetic.
+
+Validation binds each dynamic field to its actual rendered occurrence. Equal
+text elsewhere in the paragraph cannot substitute for that field or inherit its
+evidence status. Missing-value styling must preserve other explicitly approved
+review highlights, including multiline Custom Configuration values. These are
+enforcement rules for the existing evidence and formatting requirements, not a
+change to which values the owner requires to be highlighted.
 
 The historical index explicitly describes some later-section work as drafts
 awaiting owner review. Recovering those drafts does not establish approval; retain
@@ -205,7 +248,7 @@ resolver coverage; the current 4.1.4 tests do not certify all report chapters.
 | Provenance | Retain the field, value, source file or command, source host when established, hash, line/XML locator, status and transformation. Distinguish manual assertions, planned values, installed components and observed operation. | `collection.json` and per-delivery `Page_*_Mapping.json/md` |
 | Customer and environment | Use the collector/project answers. A licence site name, hostname or example customer cannot substitute the report customer. | [Cover](COVER.md), [Document History](PAGE_06.md) |
 | Deployment type | Only `Single Machine Deployment` or `Multi-Machine Deployment`. Consolidated observed hosts may prove multiple machines. A single sample or local role selection alone cannot prove complete single-machine scope. Explicit All-in-One selection declares that scope. | `deployment.py`, `cover.py`; [cover mapping](../../app/platforms/sas94/assets/page-01-mapping.json) |
-| Cover products | Combine evidenced product names from all supplied tiers, remove duplicate names and retain source order/provenance. Do not reduce a known product list to `SAS 9.4`. | `cover.py`; cover mapping |
+| Cover products | Include all products from supplied licence files across the installation's tiers, remove equivalent duplicate names and retain full names/source order/provenance. Automatically continue the cover across pages; no 13-product cap, summary or omission. Keep session SETINIT products separate. | Cover catalogue amendment above; `cover.py`; cover mapping |
 | Licence tables | Preserve order/site/platform context. Deduplicate within the same group; do not combine conflicting renewals or fill one tier from another tier's licence. | [Licensed Software Components](PAGE_09.md), `licensing.py` |
 | Customer logo | Ask for the official customer website in the collector. Obtain the logo on the report workstation with source attribution; preserve its original report position. Missing logos remain explicit. | `branding.py`; cover mapping |
 | Document name | `SAS® 9.4 CustomerName - Environment - Post-Engagement Implementation Report v1.00`; the Document Name equals the published filename stem. | `document_history.py`; [Document History](PAGE_06.md) |
@@ -292,12 +335,14 @@ alias declaration. Never infer a Depot from a SID parent path or bind unrelated
 files globally. Production v24 applies this rule using the owner's confirmation
 that `appluva860` is the hostname and `trnvaprd` its alias.
 
-The entire remaining report has not yet completed this page-by-page review.
+Historical review status: the entire remaining report had not yet completed this page-by-page review.
 Legacy paragraphs, headings and mappings outside the reviewed scope may still
 need correction. The architecture renderer is explicitly partial: it does not
-yet render the entire discovered-component graph. Current layout limits include
-the original cover's 13 product lines and the diagram's four host cards; excess
-content requires layout review and is not silently truncated.
+yet render the entire discovered-component graph. At that review stage, layout
+limits included the original cover's 13 product lines and the diagram's four
+host cards. The cover limit and its approval prerequisite are superseded by the
+explicit cover catalogue amendment above; this historical note must not block
+automatic cover continuation.
 
 Preserving the template is the general rule. The previously documented page
 break before 3.4 is a specific layout correction to prevent the original-sized

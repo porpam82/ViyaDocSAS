@@ -138,8 +138,9 @@ def render(key,model,host=None):
             for p in node.findall('.//w:p',NS):
                 if '{{support.sites}}' in text_of(p):
                     text=text_of(p);start=text.index('{{support.sites}}')
-                    value=site.get('value') or MISSING
+                    value=str(site.get('value') or MISSING)
                     replace_range(p,start,start+len('{{support.sites}}'),value)
+                    site = dict(site, rendered_character_ranges=[[start, start+len(value.replace('\n',''))]])
                     if not site.get('value') or site.get('highlight'):highlight_phrases(p,value)
         mapping['cells'].append({'field':'support.sites[].number',**site})
         pending=int(not site.get('value') or bool(site.get('highlight')))

@@ -1,7 +1,7 @@
 {
   "schema": "sas94-specification-traceability-v1",
   "template_field_count": 307,
-  "specification_source": "Recovered existing docs/sas94/REPORT_RULES.md index, its section documents, original executable template contract, and explicit owner amendment dated 2026-12-11.",
+  "specification_source": "Recovered existing docs/sas94/REPORT_RULES.md index, its section documents, original executable template contract, and explicit owner correction and complete-cover-catalogue amendments dated 2026-12-11.",
   "approval_gaps": [
     "REMAINING_SECTIONS.md records source-backed later-section drafts; complete historical owner approval is not recoverable. Specific later owner amendments remain authoritative.",
     "A synthetic passing gate does not approve real environment completeness, final PDF appearance, or host-image identity; those acceptance records remain private."
@@ -15,8 +15,8 @@
         "docs/sas94/REPORT_RULES.md",
         "docs/sas94/COVER.md"
       ],
-      "expected_information": "Customer, logo, declared environment, licensed product names and operating systems; scope declarations stay distinct from observed hosts.",
-      "authoritative_source": "Operator context, authorized logo, SID/registry and original host observations.",
+      "expected_information": "Customer, logo, declared environment, operating systems and every product name from supplied licence files for the installation, consolidated across tiers without a 13-product cap, omission or summary; scope declarations stay distinct from observed hosts.",
+      "authoritative_source": "Operator context, authorized logo, complete supplied-SID/tletter product catalogue and original host observations. Supplied licence evidence takes precedence over a shorter manual catalogue; recorded query-session SETINIT, registry and planned products retain their separate evidence classes.",
       "collector_implementation": [
         "collectors/sas94/collect_sas94.sh",
         "collectors/sas94/file_catalog.tsv",
@@ -25,16 +25,18 @@
       "parser_implementation": [
         "app/platforms/sas94/cover.py",
         "app/platforms/sas94/evidence.py",
-        "app/platforms/sas94/parsers.py"
+        "app/platforms/sas94/parsers.py",
+        "app/platforms/sas94/document_validation.py"
       ],
-      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Deduplicate licensed names without claiming installation or execution.",
+      "normalization_rule": "Preserve source host where evidenced, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Deduplicate equivalent supplied licence names in deterministic first-occurrence order, preserving every contributing source without claiming installation or execution. A manual subset cannot suppress supplied-licence names.",
       "word_mapping": [
         "app/platforms/sas94/cover.py",
         "app/platforms/sas94/report.py",
-        "app/platforms/sas94/assets/template-contract.json"
+        "app/platforms/sas94/assets/template-contract.json",
+        "app/platforms/sas94/assets/page-01-mapping.json"
       ],
-      "expected_formatting": "Preserve original template structure, labels, static prose and geometry; highlight only gaps and explicitly documented review states.",
-      "approval_status": "recovered_rule; retain later documented owner amendments",
+      "expected_formatting": "Reuse original product paragraph typography, static cover content and following report structure. Automatically continue the complete catalogue onto additional cover pages as needed; the original 13 paragraphs are prototypes, not a limit. Preserve complete names in normal generation and targeted cover revision; highlight only genuine gaps and explicitly documented review states.",
+      "approval_status": "explicit_owner_cover_catalogue_amendment_2026_12_11; complete supplied-licence catalogue and automatic extra cover pages authorized without further layout approval",
       "validation_status": "behavior_tests_linked; execution_status_is_supplied_by_specification_regression_not_assumed",
       "fields": [
         "deployment.environment",
@@ -47,11 +49,11 @@
         "cover.products[].name": {
           "normalized_field": "cover.products[].name",
           "section": "3 Engagement Summary / cover",
-          "information": "cover.products[].name",
-          "origin": "SASHome/deploymntreg/registry.xml, DeploymentRegistry.txt, SDW*.response, sasv9.cfg, PROC PRODUCT_STATUS.",
-          "collection_method": "Deteção de caminhos, parsing e consulta SAS",
-          "validation": "Separar planeado/configurado/registado/em execução; verificar origem de ficheiros, versões e manutenção sem adivinhar hostname.",
-          "state": "Por recolher ou validar",
+          "information": "Every product name from the installation supplied-licence catalogue, without truncation or summary.",
+          "origin": "Supplied SID/tletter product names and collected sas.supplied_license products, with individual source locators; recorded query-session SETINIT remains distinct. Existing explicit-catalogue/registry fallback applies only when supplied names are unavailable.",
+          "collection_method": "Existing SID selected-field projection and supplied-licence adapter; no runtime AI or manual injection.",
+          "validation": "Complete source-backed catalogue in the actual DOCX for small, original-boundary and larger lists; deterministic equivalent-name deduplication retaining all sources; automatic cover pagination; no supplied names suppressed by a manual subset; preserve following report sections.",
+          "state": "Source-backed values; missing/conflicting-source policy remains explicit.",
           "class": "installation_field",
           "required": true
         },
@@ -100,7 +102,14 @@
           "required": true
         }
       },
-      "scenarios": [],
+      "scenarios": [
+        "cover.complete_catalogue",
+        "cover.original_boundary",
+        "cover.automatic_pagination",
+        "cover.supplied_licence_precedence",
+        "cover.source_separation",
+        "cover.targeted_revision"
+      ],
       "tests": [
         "tests/test_sas94_branding_deployment.py::test_automatic_multi_uses_consolidated_observed_sas_machines",
         "tests/test_sas94_branding_deployment.py::test_linux_only_samples_and_explicit_aliases_never_prove_multi",
@@ -121,9 +130,71 @@
         "tests/test_sas94_cover.py::test_licence_catalogue_names_are_ordered_deduplicated_and_not_claimed_running",
         "tests/test_sas94_cover.py::test_no_evidence_and_conflicting_product_rows_are_not_promoted",
         "tests/test_sas94_cover.py::test_operating_system_does_not_use_sas_platform_code",
-        "tests/test_sas94_cover.py::test_overflow_does_not_silently_truncate_products_or_generate_another_page",
+        "tests/test_sas94_cover.py::test_original_line_capacity_does_not_truncate_or_block_the_catalogue",
         "tests/test_sas94_cover.py::test_registry_fallback_and_missing_detail_are_explicit",
-        "tests/test_sas94_cover.py::test_supplied_host_count_never_proves_complete_deployment"
+        "tests/test_sas94_cover.py::test_supplied_host_count_never_proves_complete_deployment",
+        "tests/test_sas94_cover_catalogue.py::test_cover_deduplicates_spelling_variants_but_retains_every_licence_source",
+        "tests/test_sas94_cover_catalogue.py::test_every_supplied_name_reaches_actual_cover_and_licence_section",
+        "tests/test_sas94_cover_catalogue.py::test_legacy_targeted_settings_change_is_explicit_and_body_fields_unchanged",
+        "tests/test_sas94_cover_catalogue.py::test_mapping_fact_host_lookup_is_one_pass_for_large_catalogues",
+        "tests/test_sas94_cover_catalogue.py::test_no_licence_session_fallback_is_not_mislabelled_as_registry_or_entitlement",
+        "tests/test_sas94_cover_catalogue.py::test_runtime_setinit_and_registry_components_do_not_extend_supplied_cover",
+        "tests/test_sas94_cover_catalogue.py::test_supplied_catalogue_overrides_legacy_explicit_and_manual_subsets",
+        "tests/test_sas94_cover_catalogue.py::test_targeted_cover_can_grow_shrink_and_grow_without_changing_body_tail",
+        "tests/test_sas94_cover_catalogue.py::test_targeted_static_check_still_rejects_unrelated_prose_changes",
+        "tests/test_sas94_cover_independent_review.py::test_cover_gate_detects_unjustified_yellow_even_without_emitted_field_records",
+        "tests/test_sas94_cover_independent_review.py::test_expansion_preserves_all_names_typography_and_unique_word_identifiers",
+        "tests/test_sas94_cover_independent_review.py::test_normal_generation_blocks_self_consistent_renderer_and_mapping_subset",
+        "tests/test_sas94_cover_independent_review.py::test_source_gate_accepts_legacy_licence_rows_but_never_promotes_explicit_other_classes",
+        "tests/test_sas94_cover_independent_review.py::test_source_gate_rejects_actual_cover_corruption_independently_of_field_mapping",
+        "tests/test_sas94_cover_independent_review.py::test_supplied_licence_names_cannot_be_replaced_by_manual_or_catalogue_summary",
+        "tests/test_sas94_cover_independent_review.py::test_targeted_cover_can_expand_shrink_and_expand_again_without_touching_body",
+        "tests/test_sas94_cover_independent_review.py::test_unresolved_supplied_licence_keeps_explicit_draft_marker_instead_of_manual_fallback",
+        "tests/test_sas94_setinit_products.py::test_same_site_platform_expiry_does_not_merge_supplied_and_runtime_products",
+        "tests/test_sas94_supplied_license_adapter.py::test_supplied_license_preserves_selected_fields_without_physical_host_binding"
+      ],
+      "must_execute_without_skip": [
+        "tests/test_sas94_branding_deployment.py::test_automatic_multi_uses_consolidated_observed_sas_machines",
+        "tests/test_sas94_branding_deployment.py::test_linux_only_samples_and_explicit_aliases_never_prove_multi",
+        "tests/test_sas94_branding_deployment.py::test_logo_cannot_cross_customers_or_ignore_hash_failure",
+        "tests/test_sas94_branding_deployment.py::test_manual_single_conflicts_with_two_observed_sas_hosts",
+        "tests/test_sas94_branding_deployment.py::test_one_observed_sas_machine_is_a_suggestion_not_exhaustive_proof",
+        "tests/test_sas94_branding_deployment.py::test_plan_suggestion_excludes_client_workstations_and_conflicts",
+        "tests/test_sas94_branding_deployment.py::test_shell_stores_website_for_later_lookup_with_manual_provenance",
+        "tests/test_sas94_branding_deployment.py::test_sourced_logo_has_hash_provenance_and_preserves_all_other_content",
+        "tests/test_sas94_branding_deployment.py::test_website_rejects_credentials_and_non_website_values",
+        "tests/test_sas94_cover.py::test_cover_revision_keeps_every_non_cover_byte_and_reports_missing_logo",
+        "tests/test_sas94_cover.py::test_cover_unions_three_tier_licenses_and_preserves_all_duplicate_sources",
+        "tests/test_sas94_cover.py::test_deployment_uses_only_attributed_environment_declaration",
+        "tests/test_sas94_cover.py::test_environment_is_project_data_with_original_cover_suffix",
+        "tests/test_sas94_cover.py::test_free_form_deployment_labels_are_not_rendered",
+        "tests/test_sas94_cover.py::test_full_generation_uses_existing_product_paragraphs_and_original_properties",
+        "tests/test_sas94_cover.py::test_legacy_missing_logo_translation_changes_only_cover_resource",
+        "tests/test_sas94_cover.py::test_licence_catalogue_names_are_ordered_deduplicated_and_not_claimed_running",
+        "tests/test_sas94_cover.py::test_no_evidence_and_conflicting_product_rows_are_not_promoted",
+        "tests/test_sas94_cover.py::test_operating_system_does_not_use_sas_platform_code",
+        "tests/test_sas94_cover.py::test_original_line_capacity_does_not_truncate_or_block_the_catalogue",
+        "tests/test_sas94_cover.py::test_registry_fallback_and_missing_detail_are_explicit",
+        "tests/test_sas94_cover.py::test_supplied_host_count_never_proves_complete_deployment",
+        "tests/test_sas94_cover_catalogue.py::test_cover_deduplicates_spelling_variants_but_retains_every_licence_source",
+        "tests/test_sas94_cover_catalogue.py::test_every_supplied_name_reaches_actual_cover_and_licence_section",
+        "tests/test_sas94_cover_catalogue.py::test_legacy_targeted_settings_change_is_explicit_and_body_fields_unchanged",
+        "tests/test_sas94_cover_catalogue.py::test_mapping_fact_host_lookup_is_one_pass_for_large_catalogues",
+        "tests/test_sas94_cover_catalogue.py::test_no_licence_session_fallback_is_not_mislabelled_as_registry_or_entitlement",
+        "tests/test_sas94_cover_catalogue.py::test_runtime_setinit_and_registry_components_do_not_extend_supplied_cover",
+        "tests/test_sas94_cover_catalogue.py::test_supplied_catalogue_overrides_legacy_explicit_and_manual_subsets",
+        "tests/test_sas94_cover_catalogue.py::test_targeted_cover_can_grow_shrink_and_grow_without_changing_body_tail",
+        "tests/test_sas94_cover_catalogue.py::test_targeted_static_check_still_rejects_unrelated_prose_changes",
+        "tests/test_sas94_cover_independent_review.py::test_cover_gate_detects_unjustified_yellow_even_without_emitted_field_records",
+        "tests/test_sas94_cover_independent_review.py::test_expansion_preserves_all_names_typography_and_unique_word_identifiers",
+        "tests/test_sas94_cover_independent_review.py::test_normal_generation_blocks_self_consistent_renderer_and_mapping_subset",
+        "tests/test_sas94_cover_independent_review.py::test_source_gate_accepts_legacy_licence_rows_but_never_promotes_explicit_other_classes",
+        "tests/test_sas94_cover_independent_review.py::test_source_gate_rejects_actual_cover_corruption_independently_of_field_mapping",
+        "tests/test_sas94_cover_independent_review.py::test_supplied_licence_names_cannot_be_replaced_by_manual_or_catalogue_summary",
+        "tests/test_sas94_cover_independent_review.py::test_targeted_cover_can_expand_shrink_and_expand_again_without_touching_body",
+        "tests/test_sas94_cover_independent_review.py::test_unresolved_supplied_licence_keeps_explicit_draft_marker_instead_of_manual_fallback",
+        "tests/test_sas94_setinit_products.py::test_same_site_platform_expiry_does_not_merge_supplied_and_runtime_products",
+        "tests/test_sas94_supplied_license_adapter.py::test_supplied_license_preserves_selected_fields_without_physical_host_binding"
       ]
     },
     {
@@ -906,7 +977,11 @@
         "tests/test_sas94_licensing.py::test_licences_for_different_tiers_are_not_merged_or_cross_populated",
         "tests/test_sas94_licensing.py::test_no_licence_does_not_borrow_products_or_platform_from_template",
         "tests/test_sas94_licensing.py::test_targeted_and_full_generation_share_rules_and_preserve_other_pages",
-        "tests/test_sas94_licensing.py::test_targeted_revision_can_add_a_tier_without_changing_following_xml"
+        "tests/test_sas94_licensing.py::test_targeted_revision_can_add_a_tier_without_changing_following_xml",
+        "tests/test_sas94_setinit_products.py::test_ambiguous_or_incomplete_sections_never_publish_earlier_products"
+      ],
+      "must_execute_without_skip": [
+        "tests/test_sas94_setinit_products.py::test_ambiguous_or_incomplete_sections_never_publish_earlier_products"
       ]
     },
     {
@@ -1303,6 +1378,7 @@
       },
       "scenarios": [],
       "tests": [
+        "tests/test_sas94_highlight_range_review.py::test_specialized_installation_fields_bind_hostname_occurrence_separately_from_depot_path",
         "tests/test_sas94_installation_distribution.py::test_attributed_resource_answer_is_scoped_to_its_host",
         "tests/test_sas94_installation_distribution.py::test_explicit_depot_selection_has_priority_over_recorded_installer_location",
         "tests/test_sas94_installation_distribution.py::test_full_and_targeted_paths_share_rules_and_preserve_other_sections",
@@ -1316,6 +1392,9 @@
         "tests/test_sas94_installation_distribution.py::test_product_sources_deduplicate_only_within_host_and_reject_plans",
         "tests/test_sas94_installation_distribution.py::test_recorded_plan_conflicts_and_unbound_paths_remain_unresolved",
         "tests/test_sas94_installation_distribution.py::test_unbound_depot_and_sid_parent_cannot_fill_actual_media"
+      ],
+      "must_execute_without_skip": [
+        "tests/test_sas94_highlight_range_review.py::test_specialized_installation_fields_bind_hostname_occurrence_separately_from_depot_path"
       ]
     },
     {
@@ -3070,6 +3149,7 @@
         "tests/test_sas94_configuration_evidence_contract.py::test_generated_docx_clears_only_the_two_observed_file_highlights",
         "tests/test_sas94_configuration_evidence_contract.py::test_observed_file_is_confirmed_despite_empty_excluded_or_unparsed_content",
         "tests/test_sas94_configuration_evidence_contract.py::test_unverified_missing_remote_or_reference_observation_does_not_clear_highlight",
+        "tests/test_sas94_generation_indexes.py::test_generation_reuses_section_models_without_changing_complete_mappings",
         "tests/test_sas94_key_configuration.py::test_ambiguous_or_executable_shell_is_not_path_evidence",
         "tests/test_sas94_key_configuration.py::test_derived_paths_are_visible_yellow_and_keep_their_source",
         "tests/test_sas94_key_configuration.py::test_explicit_case_roles_seed_expected_files_without_proving_paths",
@@ -3083,6 +3163,9 @@
         "tests/test_sas94_key_configuration.py::test_single_machine_uses_all_core_tier_specs_but_does_not_invent_paths",
         "tests/test_sas94_key_configuration.py::test_unknown_local_components_remain_explicit_in_diagnostics",
         "tests/test_sas94_key_configuration.py::test_web_instances_follow_collected_roots_without_a_fixed_number_list"
+      ],
+      "must_execute_without_skip": [
+        "tests/test_sas94_generation_indexes.py::test_generation_reuses_section_models_without_changing_complete_mappings"
       ]
     },
     {
@@ -3193,6 +3276,7 @@
       },
       "scenarios": [],
       "tests": [
+        "tests/test_sas94_generation_indexes.py::test_generation_reuses_section_models_without_changing_complete_mappings",
         "tests/test_sas94_product_repositories.py::test_actual_posix_shell_local_properties_feed_repository_resolver",
         "tests/test_sas94_product_repositories.py::test_collector_sas_projection_import_and_unapproved_fields",
         "tests/test_sas94_product_repositories.py::test_conflicting_duplicates_are_not_silently_selected",
@@ -3217,6 +3301,9 @@
         "tests/test_sas94_repository_location_contract.py::test_relative_policy_is_not_a_location_without_proven_base",
         "tests/test_sas94_repository_location_contract.py::test_sensitive_or_expression_values_cannot_be_repository_locations",
         "tests/test_sas94_repository_location_contract.py::test_unproven_manifest_cannot_resolve_a_policy"
+      ],
+      "must_execute_without_skip": [
+        "tests/test_sas94_generation_indexes.py::test_generation_reuses_section_models_without_changing_complete_mappings"
       ]
     },
     {
@@ -3362,6 +3449,7 @@
         "tests/test_sas94_data_server_reporting.py::test_same_named_instances_keep_separate_sources_even_with_shared_log_destination",
         "tests/test_sas94_data_server_reporting.py::test_unqualified_component_label_cannot_assign_postgresql_files",
         "tests/test_sas94_data_server_reporting.py::test_wip_keeps_its_original_table_label_and_standard_file_specifications",
+        "tests/test_sas94_generation_indexes.py::test_generation_reuses_section_models_without_changing_complete_mappings",
         "tests/test_sas94_log_destination_contract.py::test_absolute_locations_and_dynamic_filename_patterns",
         "tests/test_sas94_log_destination_contract.py::test_alternative_logging_file_requires_explicit_selection",
         "tests/test_sas94_log_destination_contract.py::test_foreign_or_conflicting_variables_never_fill_the_directory",
@@ -3394,7 +3482,8 @@
         "tests/test_sas94_data_server_reporting.py::test_postgresql_logs_keep_instance_ownership_and_relative_runtime_limitations",
         "tests/test_sas94_data_server_reporting.py::test_same_named_instances_keep_separate_sources_even_with_shared_log_destination",
         "tests/test_sas94_data_server_reporting.py::test_unqualified_component_label_cannot_assign_postgresql_files",
-        "tests/test_sas94_data_server_reporting.py::test_wip_keeps_its_original_table_label_and_standard_file_specifications"
+        "tests/test_sas94_data_server_reporting.py::test_wip_keeps_its_original_table_label_and_standard_file_specifications",
+        "tests/test_sas94_generation_indexes.py::test_generation_reuses_section_models_without_changing_complete_mappings"
       ]
     },
     {
@@ -3682,9 +3771,11 @@
       "word_mapping": [
         "app/platforms/sas94/custom_configuration.py",
         "app/platforms/sas94/report.py",
-        "app/platforms/sas94/assets/template-contract.json"
+        "app/platforms/sas94/assets/template-contract.json",
+        "app/documents/text_ranges.py",
+        "app/platforms/sas94/document_validation.py"
       ],
-      "expected_formatting": "Preserve original template structure, labels, static prose and geometry; highlight only gaps and explicitly documented review states. Preserve approved column widths and specifically requested review highlights.",
+      "expected_formatting": "Preserve original template structure, labels, static prose and geometry; highlight only gaps and explicitly documented review states. Preserve approved column widths and specifically requested review highlights. Preserve prescribed review highlighting across multiline Change Text and later formatting of missing-value fragments; equal text elsewhere cannot substitute for this field occurrence.",
       "approval_status": "recovered_source_backed_draft; specific documented owner amendments apply; full historical approval not established",
       "validation_status": "behavior_tests_linked; execution_status_is_supplied_by_specification_regression_not_assumed",
       "fields": [
@@ -3931,7 +4022,9 @@
           "required": true
         }
       },
-      "scenarios": [],
+      "scenarios": [
+        "docx.review_highlight_preservation"
+      ],
       "tests": [
         "tests/test_sas94_custom_configuration.py::test_actual_word_cell_highlights_both_heap_lines_without_changing_text",
         "tests/test_sas94_custom_configuration.py::test_banner_removal_never_discards_inline_options_or_quoted_markers",
@@ -3958,7 +4051,39 @@
         "tests/test_sas94_custom_configuration_snapshot_scope.py::test_parent_runtime_process_does_not_promote_retained_descendants",
         "tests/test_sas94_custom_configuration_snapshot_scope.py::test_retained_settings_leave_current_table_but_keep_exact_source_in_mapping",
         "tests/test_sas94_custom_configuration_snapshot_scope.py::test_unqualified_runtime_evidence_cannot_activate_a_snapshot",
-        "tests/test_sas94_custom_configuration_snapshot_scope.py::test_vault_timestamp_process_does_not_activate_a_different_snapshot"
+        "tests/test_sas94_custom_configuration_snapshot_scope.py::test_vault_timestamp_process_does_not_activate_a_different_snapshot",
+        "tests/test_sas94_highlight_range_review.py::test_generated_jvm_review_cell_stays_yellow_when_another_heap_value_is_missing",
+        "tests/test_sas94_highlight_range_review.py::test_missing_marker_pass_preserves_deliberate_review_without_changing_initial_template_rule"
+      ],
+      "must_execute_without_skip": [
+        "tests/test_sas94_custom_configuration.py::test_actual_word_cell_highlights_both_heap_lines_without_changing_text",
+        "tests/test_sas94_custom_configuration.py::test_banner_removal_never_discards_inline_options_or_quoted_markers",
+        "tests/test_sas94_custom_configuration.py::test_binding_requires_matching_snapshot_and_host",
+        "tests/test_sas94_custom_configuration.py::test_environment_expressions_keep_order_without_becoming_resolved_paths",
+        "tests/test_sas94_custom_configuration.py::test_explicit_owner_change_takes_precedence_and_remains_manual",
+        "tests/test_sas94_custom_configuration.py::test_metadata_directory_requires_own_trusted_peer_reference_and_inventory",
+        "tests/test_sas94_custom_configuration.py::test_metadata_display_omits_banner_but_preserves_options_and_full_evidence",
+        "tests/test_sas94_custom_configuration.py::test_new_pam_projection_replaces_only_compatible_old_argument_omissions",
+        "tests/test_sas94_custom_configuration.py::test_original_names_and_directories_are_mapped_without_claiming_changes",
+        "tests/test_sas94_custom_configuration.py::test_pam_extended_controls_and_arguments_survive_import",
+        "tests/test_sas94_custom_configuration.py::test_root_or_remote_inventory_alone_does_not_supply_original_file_location",
+        "tests/test_sas94_custom_configuration.py::test_sas_cfg_values_are_candidates_not_proof_of_modification",
+        "tests/test_sas94_custom_configuration.py::test_setenv_reason_default_is_not_applied_to_other_jvm_configuration",
+        "tests/test_sas94_custom_configuration.py::test_setenv_values_retain_original_units_and_require_review",
+        "tests/test_sas94_custom_configuration.py::test_source_snapshot_conflict_does_not_pick_an_arbitrary_instance",
+        "tests/test_sas94_custom_configuration.py::test_targeted_custom_revision_preserves_other_sections",
+        "tests/test_sas94_custom_configuration.py::test_width_exception_is_limited_to_custom_configuration_table",
+        "tests/test_sas94_custom_configuration_snapshot_scope.py::test_configuration_and_runtime_evidence_stay_on_their_recorded_host",
+        "tests/test_sas94_custom_configuration_snapshot_scope.py::test_exact_snapshot_runtime_binding_is_preserved_in_current_word_mapping",
+        "tests/test_sas94_custom_configuration_snapshot_scope.py::test_explicit_manual_history_keeps_precedence_without_automatic_reclassification",
+        "tests/test_sas94_custom_configuration_snapshot_scope.py::test_offline_copy_bound_to_a_snapshot_is_not_promoted_by_its_staging_name",
+        "tests/test_sas94_custom_configuration_snapshot_scope.py::test_ordinary_active_configuration_and_ambiguous_folder_names_are_retained",
+        "tests/test_sas94_custom_configuration_snapshot_scope.py::test_parent_runtime_process_does_not_promote_retained_descendants",
+        "tests/test_sas94_custom_configuration_snapshot_scope.py::test_retained_settings_leave_current_table_but_keep_exact_source_in_mapping",
+        "tests/test_sas94_custom_configuration_snapshot_scope.py::test_unqualified_runtime_evidence_cannot_activate_a_snapshot",
+        "tests/test_sas94_custom_configuration_snapshot_scope.py::test_vault_timestamp_process_does_not_activate_a_different_snapshot",
+        "tests/test_sas94_highlight_range_review.py::test_generated_jvm_review_cell_stays_yellow_when_another_heap_value_is_missing",
+        "tests/test_sas94_highlight_range_review.py::test_missing_marker_pass_preserves_deliberate_review_without_changing_initial_template_rule"
       ]
     },
     {
@@ -5054,6 +5179,7 @@
       },
       "scenarios": [],
       "tests": [
+        "tests/test_sas94_highlight_range_review.py::test_numeric_manual_support_site_remains_supported_with_exact_binding",
         "tests/test_sas94_remaining_sections.py::test_client_library_remote_address_is_sourced_without_cross_library_fallback",
         "tests/test_sas94_remaining_sections.py::test_contextroot_maps_custom_url_only_on_evidenced_host",
         "tests/test_sas94_remaining_sections.py::test_full_and_targeted_render_identical_remaining_cells",
@@ -5065,6 +5191,9 @@
         "tests/test_sas94_remaining_sections.py::test_portable_metadata_report_properties_and_edges_feed_report",
         "tests/test_sas94_remaining_sections.py::test_ports_urls_and_library_ownership_use_relationships",
         "tests/test_sas94_remaining_sections.py::test_rendered_support_is_standard_without_entitlement_question"
+      ],
+      "must_execute_without_skip": [
+        "tests/test_sas94_highlight_range_review.py::test_numeric_manual_support_site_remains_supported_with_exact_binding"
       ]
     },
     {
@@ -6180,8 +6309,8 @@
         "docs/sas94/REPORT_RULES.md",
         "docs/sas94/DOCUMENT_VALIDATION.md"
       ],
-      "expected_information": "Actual DOCX structure, rows, order, paths, component attribution, highlights and final provenance must pass automatic validation.",
-      "authoritative_source": "Generated final package and evidence mappings; exact final identity and architecture artifacts.",
+      "expected_information": "Actual DOCX structure, complete supplied-licence cover catalogue, rows, order, paths, component attribution, highlights and final provenance must pass automatic validation.",
+      "authoritative_source": "Generated final package and evidence mappings; original supplied-licence product inventory independently of cover mapping; exact final identity and architecture artifacts.",
       "collector_implementation": [
         "collectors/sas94/collect_sas94.sh",
         "collectors/sas94/file_catalog.tsv",
@@ -6193,11 +6322,12 @@
         "app/platforms/sas94/evidence.py",
         "app/platforms/sas94/parsers.py"
       ],
-      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Semantically compare cells against mapping; duplicates and invalid data are critical, legitimate gaps remain drafts. Public failures use typed static categories and safe document rule codes; arbitrary exception text cannot leak values or impersonate a rule code.",
+      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Semantically compare cells against mapping; duplicates and invalid data are critical, legitimate gaps remain drafts. Public failures use typed static categories and safe document rule codes; arbitrary exception text cannot leak values or impersonate a rule code. Compare the actual cover names and order against supplied-licence inventory, independently of renderer/mapping agreement, so coordinated omission or summarization still fails. Bind each field to its exact rendered occurrence and retain that binding through later formatting. Repeated equal text cannot inherit another field evidence state or conceal a changed intended occurrence. Preserve approved review highlights while styling missing fragments.",
       "word_mapping": [
         "app/platforms/sas94/document_validation.py",
         "app/platforms/sas94/report.py",
-        "app/platforms/sas94/assets/template-contract.json"
+        "app/platforms/sas94/assets/template-contract.json",
+        "app/documents/text_ranges.py"
       ],
       "expected_formatting": "Preserve original template structure, labels, static prose and geometry; highlight only gaps and explicitly documented review states. Validate XML/relationships, required chapters/tables, exact diagram association and confidentiality.",
       "approval_status": "recovered_rule; retain later documented owner amendments",
@@ -6205,14 +6335,23 @@
       "fields": [],
       "field_requirements": {},
       "scenarios": [
-        "docx.structure",
+        "docx.automatic_gate",
+        "docx.exact_field_occurrence",
         "docx.order",
         "docx.provenance",
-        "docx.automatic_gate"
+        "docx.review_highlight_preservation",
+        "docx.structure"
       ],
       "tests": [
         "tests/test_job_failure_codes.py::test_exception_message_cannot_impersonate_a_document_validation_code",
         "tests/test_job_failure_codes.py::test_failure_audit_distinguishes_known_types_without_exception_text",
+        "tests/test_sas94_cover_catalogue.py::test_legacy_targeted_settings_change_is_explicit_and_body_fields_unchanged",
+        "tests/test_sas94_cover_catalogue.py::test_targeted_static_check_still_rejects_unrelated_prose_changes",
+        "tests/test_sas94_cover_independent_review.py::test_cover_gate_detects_unjustified_yellow_even_without_emitted_field_records",
+        "tests/test_sas94_cover_independent_review.py::test_normal_generation_blocks_self_consistent_renderer_and_mapping_subset",
+        "tests/test_sas94_cover_independent_review.py::test_source_gate_accepts_legacy_licence_rows_but_never_promotes_explicit_other_classes",
+        "tests/test_sas94_cover_independent_review.py::test_source_gate_rejects_actual_cover_corruption_independently_of_field_mapping",
+        "tests/test_sas94_cover_independent_review.py::test_unresolved_supplied_licence_keeps_explicit_draft_marker_instead_of_manual_fallback",
         "tests/test_sas94_document_validation.py::test_architecture_image_cannot_be_replaced_by_other_valid_png",
         "tests/test_sas94_document_validation.py::test_broken_relationship_is_rejected",
         "tests/test_sas94_document_validation.py::test_chapter_order_cannot_change_while_retaining_every_title",
@@ -6233,6 +6372,13 @@
         "tests/test_sas94_document_validation.py::test_valid_but_changed_path_and_component_attribution_do_not_match_provenance",
         "tests/test_sas94_document_validation.py::test_valid_draft_is_available_with_genuine_missing_optional_and_review_values",
         "tests/test_sas94_document_validation.py::test_yellow_cell_shading_cannot_bypass_highlight_checks",
+        "tests/test_sas94_highlight_range_review.py::test_bound_highlight_preserves_word_controls_and_break_attributes",
+        "tests/test_sas94_highlight_range_review.py::test_generated_fields_bind_equal_or_overlapping_text_to_their_own_occurrence",
+        "tests/test_sas94_highlight_range_review.py::test_generated_jvm_review_cell_stays_yellow_when_another_heap_value_is_missing",
+        "tests/test_sas94_highlight_range_review.py::test_missing_marker_pass_preserves_deliberate_review_without_changing_initial_template_rule",
+        "tests/test_sas94_highlight_range_review.py::test_numeric_manual_support_site_remains_supported_with_exact_binding",
+        "tests/test_sas94_highlight_range_review.py::test_occurrence_gate_checks_exact_ranges_and_rejects_corrupt_bindings",
+        "tests/test_sas94_highlight_range_review.py::test_specialized_installation_fields_bind_hostname_occurrence_separately_from_depot_path",
         "tests/test_sas94_word_integrity.py::test_cloned_paragraph_ids_are_reassigned_without_changing_content",
         "tests/test_sas94_word_integrity.py::test_cloned_table_row_marks_share_the_paragraph_id_namespace",
         "tests/test_sas94_word_integrity.py::test_comment_anchor_ambiguity_is_not_silently_retargeted",
@@ -6242,6 +6388,13 @@
       "must_execute_without_skip": [
         "tests/test_job_failure_codes.py::test_exception_message_cannot_impersonate_a_document_validation_code",
         "tests/test_job_failure_codes.py::test_failure_audit_distinguishes_known_types_without_exception_text",
+        "tests/test_sas94_cover_catalogue.py::test_legacy_targeted_settings_change_is_explicit_and_body_fields_unchanged",
+        "tests/test_sas94_cover_catalogue.py::test_targeted_static_check_still_rejects_unrelated_prose_changes",
+        "tests/test_sas94_cover_independent_review.py::test_cover_gate_detects_unjustified_yellow_even_without_emitted_field_records",
+        "tests/test_sas94_cover_independent_review.py::test_normal_generation_blocks_self_consistent_renderer_and_mapping_subset",
+        "tests/test_sas94_cover_independent_review.py::test_source_gate_accepts_legacy_licence_rows_but_never_promotes_explicit_other_classes",
+        "tests/test_sas94_cover_independent_review.py::test_source_gate_rejects_actual_cover_corruption_independently_of_field_mapping",
+        "tests/test_sas94_cover_independent_review.py::test_unresolved_supplied_licence_keeps_explicit_draft_marker_instead_of_manual_fallback",
         "tests/test_sas94_document_validation.py::test_architecture_image_cannot_be_replaced_by_other_valid_png",
         "tests/test_sas94_document_validation.py::test_broken_relationship_is_rejected",
         "tests/test_sas94_document_validation.py::test_chapter_order_cannot_change_while_retaining_every_title",
@@ -6262,6 +6415,13 @@
         "tests/test_sas94_document_validation.py::test_valid_but_changed_path_and_component_attribution_do_not_match_provenance",
         "tests/test_sas94_document_validation.py::test_valid_draft_is_available_with_genuine_missing_optional_and_review_values",
         "tests/test_sas94_document_validation.py::test_yellow_cell_shading_cannot_bypass_highlight_checks",
+        "tests/test_sas94_highlight_range_review.py::test_bound_highlight_preserves_word_controls_and_break_attributes",
+        "tests/test_sas94_highlight_range_review.py::test_generated_fields_bind_equal_or_overlapping_text_to_their_own_occurrence",
+        "tests/test_sas94_highlight_range_review.py::test_generated_jvm_review_cell_stays_yellow_when_another_heap_value_is_missing",
+        "tests/test_sas94_highlight_range_review.py::test_missing_marker_pass_preserves_deliberate_review_without_changing_initial_template_rule",
+        "tests/test_sas94_highlight_range_review.py::test_numeric_manual_support_site_remains_supported_with_exact_binding",
+        "tests/test_sas94_highlight_range_review.py::test_occurrence_gate_checks_exact_ranges_and_rejects_corrupt_bindings",
+        "tests/test_sas94_highlight_range_review.py::test_specialized_installation_fields_bind_hostname_occurrence_separately_from_depot_path",
         "tests/test_sas94_word_integrity.py::test_cloned_paragraph_ids_are_reassigned_without_changing_content",
         "tests/test_sas94_word_integrity.py::test_cloned_table_row_marks_share_the_paragraph_id_namespace",
         "tests/test_sas94_word_integrity.py::test_comment_anchor_ambiguity_is_not_silently_retargeted",
@@ -6403,9 +6563,11 @@
         "app/platforms/sas94/capture_scope.py",
         "app/platforms/sas94/evidence.py",
         "app/platforms/sas94/parsers.py",
-        "app/platforms/sas94/processing.py"
+        "app/platforms/sas94/processing.py",
+        "app/platforms/sas94/report.py",
+        "app/platforms/sas94/report_metadata.py"
       ],
-      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Shared pipeline and host-safe consolidation; timestamps/metadata may differ.",
+      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Shared pipeline and host-safe consolidation; timestamps/metadata may differ. Generation-local indexes and section-model reuse preserve source order, duplicate evidence, host/capture boundaries, missing values, conflicts and live manual decisions. Replacing a scoped Resolver fact list must not reuse foreign positions. Indexed lookups avoid repeated global scans without changing complete multi-host mappings.",
       "word_mapping": [
         "app/platforms/sas94/processing.py",
         "app/platforms/sas94/report.py",
@@ -6459,6 +6621,17 @@
         "tests/test_sas94_capture_scope.py::test_query_scope_does_not_require_equal_per_row_query_timestamps",
         "tests/test_sas94_capture_scope.py::test_reused_collection_id_and_identical_source_content_do_not_collide_across_packages",
         "tests/test_sas94_capture_scope.py::test_shared_capture_identity_handles_legacy_sources_without_rewriting_claimed_groups",
+        "tests/test_sas94_generation_indexes.py::test_default_review_resolver_observes_structural_fact_edits",
+        "tests/test_sas94_generation_indexes.py::test_empty_class_query_preserves_missing_and_conflicting_classification",
+        "tests/test_sas94_generation_indexes.py::test_equal_presentation_keys_keep_node_order_and_raw_refs_keep_interleaved_evidence",
+        "tests/test_sas94_generation_indexes.py::test_fact_selection_preserves_order_multiplicity_unknown_ids_and_host",
+        "tests/test_sas94_generation_indexes.py::test_generation_reuses_section_models_without_changing_complete_mappings",
+        "tests/test_sas94_generation_indexes.py::test_graph_lookup_keeps_duplicate_edge_evidence_and_self_references",
+        "tests/test_sas94_generation_indexes.py::test_graph_queries_do_not_repeat_global_node_or_edge_scans",
+        "tests/test_sas94_generation_indexes.py::test_indexed_fact_queries_do_not_rescan_unrelated_observations",
+        "tests/test_sas94_generation_indexes.py::test_indexed_resolver_copy_with_replaced_fact_list_does_not_reuse_foreign_positions",
+        "tests/test_sas94_generation_indexes.py::test_status_value_scope_and_manual_decisions_are_not_cached",
+        "tests/test_sas94_generation_indexes.py::test_three_capture_scalars_keep_conflicts_without_filling_a_missing_local_value",
         "tests/test_sas94_normalized_storage.py::test_cli_consolidate_and_cli_collection_writer_roundtrip",
         "tests/test_sas94_normalized_storage.py::test_compressed_encoding_only_accepts_normalized_collection_schema",
         "tests/test_sas94_normalized_storage.py::test_envelope_support_does_not_increase_untrusted_raw_member_cap",
@@ -6517,6 +6690,17 @@
         "tests/test_sas94_capture_scope.py::test_query_scope_does_not_require_equal_per_row_query_timestamps",
         "tests/test_sas94_capture_scope.py::test_reused_collection_id_and_identical_source_content_do_not_collide_across_packages",
         "tests/test_sas94_capture_scope.py::test_shared_capture_identity_handles_legacy_sources_without_rewriting_claimed_groups",
+        "tests/test_sas94_generation_indexes.py::test_default_review_resolver_observes_structural_fact_edits",
+        "tests/test_sas94_generation_indexes.py::test_empty_class_query_preserves_missing_and_conflicting_classification",
+        "tests/test_sas94_generation_indexes.py::test_equal_presentation_keys_keep_node_order_and_raw_refs_keep_interleaved_evidence",
+        "tests/test_sas94_generation_indexes.py::test_fact_selection_preserves_order_multiplicity_unknown_ids_and_host",
+        "tests/test_sas94_generation_indexes.py::test_generation_reuses_section_models_without_changing_complete_mappings",
+        "tests/test_sas94_generation_indexes.py::test_graph_lookup_keeps_duplicate_edge_evidence_and_self_references",
+        "tests/test_sas94_generation_indexes.py::test_graph_queries_do_not_repeat_global_node_or_edge_scans",
+        "tests/test_sas94_generation_indexes.py::test_indexed_fact_queries_do_not_rescan_unrelated_observations",
+        "tests/test_sas94_generation_indexes.py::test_indexed_resolver_copy_with_replaced_fact_list_does_not_reuse_foreign_positions",
+        "tests/test_sas94_generation_indexes.py::test_status_value_scope_and_manual_decisions_are_not_cached",
+        "tests/test_sas94_generation_indexes.py::test_three_capture_scalars_keep_conflicts_without_filling_a_missing_local_value",
         "tests/test_sas94_normalized_storage.py::test_cli_consolidate_and_cli_collection_writer_roundtrip",
         "tests/test_sas94_normalized_storage.py::test_compressed_encoding_only_accepts_normalized_collection_schema",
         "tests/test_sas94_normalized_storage.py::test_envelope_support_does_not_increase_untrusted_raw_member_cap",
@@ -6750,29 +6934,35 @@
       "field_requirements": {},
       "scenarios": [],
       "tests": [
+        "tests/test_specification_traceability.py::test_ci_executes_full_release_gate_with_required_offline_prerequisite",
+        "tests/test_specification_traceability.py::test_complete_passing_behavior_execution_satisfies_every_linked_requirement",
+        "tests/test_specification_traceability.py::test_confirmed_highlight_defect_scenarios_cannot_be_removed_or_made_optional",
+        "tests/test_specification_traceability.py::test_cover_catalogue_acceptance_cannot_skip_any_linked_case",
         "tests/test_specification_traceability.py::test_every_original_template_field_and_mandatory_scenario_has_live_behavior_links",
-        "tests/test_specification_traceability.py::test_negative_traceability_changes_block_release",
         "tests/test_specification_traceability.py::test_junit_uses_executed_parameter_cases_not_exit_code_or_claimed_totals",
         "tests/test_specification_traceability.py::test_missing_skipped_or_failed_behavior_cannot_prove_requirement",
-        "tests/test_specification_traceability.py::test_optional_executable_parameter_may_skip_only_when_another_case_passed",
+        "tests/test_specification_traceability.py::test_negative_traceability_changes_block_release",
         "tests/test_specification_traceability.py::test_offline_acceptance_must_execute_without_skip",
-        "tests/test_specification_traceability.py::test_complete_passing_behavior_execution_satisfies_every_linked_requirement",
         "tests/test_specification_traceability.py::test_one_passed_parameter_cannot_hide_a_skipped_mandatory_inventory_scenario",
+        "tests/test_specification_traceability.py::test_optional_executable_parameter_may_skip_only_when_another_case_passed",
+        "tests/test_specification_traceability.py::test_owner_required_cover_scenarios_cannot_be_removed_from_release_gate",
         "tests/test_specification_traceability.py::test_recovered_drafts_are_not_relabelled_as_owner_approval",
-        "tests/test_specification_traceability.py::test_ci_executes_full_release_gate_with_required_offline_prerequisite",
         "tests/test_specification_traceability.py::test_release_command_rejects_skips_missing_results_and_unlinked_suite_failure"
       ],
       "must_execute_without_skip": [
+        "tests/test_specification_traceability.py::test_ci_executes_full_release_gate_with_required_offline_prerequisite",
+        "tests/test_specification_traceability.py::test_complete_passing_behavior_execution_satisfies_every_linked_requirement",
+        "tests/test_specification_traceability.py::test_confirmed_highlight_defect_scenarios_cannot_be_removed_or_made_optional",
+        "tests/test_specification_traceability.py::test_cover_catalogue_acceptance_cannot_skip_any_linked_case",
         "tests/test_specification_traceability.py::test_every_original_template_field_and_mandatory_scenario_has_live_behavior_links",
-        "tests/test_specification_traceability.py::test_negative_traceability_changes_block_release",
         "tests/test_specification_traceability.py::test_junit_uses_executed_parameter_cases_not_exit_code_or_claimed_totals",
         "tests/test_specification_traceability.py::test_missing_skipped_or_failed_behavior_cannot_prove_requirement",
-        "tests/test_specification_traceability.py::test_optional_executable_parameter_may_skip_only_when_another_case_passed",
+        "tests/test_specification_traceability.py::test_negative_traceability_changes_block_release",
         "tests/test_specification_traceability.py::test_offline_acceptance_must_execute_without_skip",
-        "tests/test_specification_traceability.py::test_complete_passing_behavior_execution_satisfies_every_linked_requirement",
         "tests/test_specification_traceability.py::test_one_passed_parameter_cannot_hide_a_skipped_mandatory_inventory_scenario",
+        "tests/test_specification_traceability.py::test_optional_executable_parameter_may_skip_only_when_another_case_passed",
+        "tests/test_specification_traceability.py::test_owner_required_cover_scenarios_cannot_be_removed_from_release_gate",
         "tests/test_specification_traceability.py::test_recovered_drafts_are_not_relabelled_as_owner_approval",
-        "tests/test_specification_traceability.py::test_ci_executes_full_release_gate_with_required_offline_prerequisite",
         "tests/test_specification_traceability.py::test_release_command_rejects_skips_missing_results_and_unlinked_suite_failure"
       ]
     }

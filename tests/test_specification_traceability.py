@@ -109,6 +109,44 @@ def test_one_passed_parameter_cannot_hide_a_skipped_mandatory_inventory_scenario
     assert next(row for row in records if row['id']==requirement['id'])['status'] == 'failed'
 
 
+@pytest.mark.parametrize('scenario', [
+    'cover.complete_catalogue', 'cover.original_boundary', 'cover.automatic_pagination',
+    'cover.supplied_licence_precedence', 'cover.source_separation', 'cover.targeted_revision',
+])
+def test_owner_required_cover_scenarios_cannot_be_removed_from_release_gate(matrix, scenario):
+    cover = next(row for row in matrix['requirements'] if row['id']=='S94-COVER')
+    assert scenario in cover['scenarios']
+    assert set(cover['must_execute_without_skip']) == set(cover['tests'])
+    for row in matrix['requirements']:
+        row['scenarios'] = [value for value in row['scenarios'] if value != scenario]
+    assert any('Missing mandatory scenarios' in error and scenario in error
+               for error in validate_traceability(matrix))
+
+
+@pytest.mark.parametrize('states', [[], ['skipped'], ['passed', 'skipped'], ['failed']])
+def test_cover_catalogue_acceptance_cannot_skip_any_linked_case(matrix, states):
+    results = {node:['passed'] for row in matrix['requirements'] for node in row['tests']}
+    requirement = next(row for row in matrix['requirements'] if row['id']=='S94-COVER')
+    for selector in requirement['tests']:
+        changed = {**results, selector:states}
+        records = evaluate_results(matrix, changed)
+        assert next(row for row in records if row['id']==requirement['id'])['status']=='failed', selector
+
+
+@pytest.mark.parametrize('scenario', [
+    'docx.review_highlight_preservation', 'docx.exact_field_occurrence',
+])
+def test_confirmed_highlight_defect_scenarios_cannot_be_removed_or_made_optional(matrix, scenario):
+    gate = next(row for row in matrix['requirements'] if row['id']=='S94-DOCX-GATE')
+    assert scenario in gate['scenarios']
+    for row in matrix['requirements']:
+        if scenario in row['scenarios']:
+            assert set(row['must_execute_without_skip']) == set(row['tests'])
+        row['scenarios'] = [value for value in row['scenarios'] if value != scenario]
+    assert any('Missing mandatory scenarios' in error and scenario in error
+               for error in validate_traceability(matrix))
+
+
 def test_recovered_drafts_are_not_relabelled_as_owner_approval(matrix):
     assert matrix['approval_gaps']
     for ident in ['S94-04-PORTS', 'S94-05', 'S94-07', 'S94-10']:

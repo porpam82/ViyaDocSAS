@@ -1,7 +1,8 @@
 """Evidence-backed filling of the existing SAS94 cover, without a new design.
 
-The controlled template retains thirteen original product paragraphs. Product
-catalogues describe named solutions; registry entries describe components.
+The controlled template supplies thirteen product paragraph prototypes. The
+complete supplied-licence catalogue continues naturally over as many pages as
+needed; product count is not a layout limit. Registry entries describe components.
 Neither licensing nor registry presence certifies a running installation.
 """
 from copy import deepcopy
@@ -51,7 +52,7 @@ def missing(reason='No sufficient evidence was supplied for this field.'):
 
 
 class CoverCapacityError(ValueError):
-    """Do not silently truncate a catalogue or spill into the next page."""
+    """Historical import compatibility; product counts no longer raise this error."""
 
 
 class CoverData:
@@ -64,36 +65,41 @@ class CoverData:
         self.logo = logo
         self.notes = []
         self.products, self.product_basis = self._products()
-        if len(self.products) > PRODUCT_END - PRODUCT_START:
-            raise CoverCapacityError(
-                f'The source {self.product_basis} identifies {len(self.products)} products; '
-                f'the original cover has {PRODUCT_END - PRODUCT_START} lines. '
-                'No product was truncated and no additional page was created. '
-                'An evidenced cover catalogue or an explicit review of the space limit is required.')
 
     def _products(self):
-        # An explicit, attributed cover catalogue can be collected upstream.
+        # The report owner requires every supplied-licence product. A historical
+        # umbrella/manual cover catalogue cannot suppress that source inventory.
+        supplied = [r for r in self.resolver.rows('licensed_products')
+                    if r.get('evidence_class') in (None, '', 'supplied_license')]
+        self.has_supplied_products = bool(supplied)
+        licensed = [r for r in supplied if r.get('status', 'confirmed') in self.accepted
+                    and isinstance(r.get('name'), str) and r['name'].strip()]
         explicit = [f for f in self.resolver.facts if f.get('key') == 'cover.products[].name'
                     and f.get('status') in self.accepted and f.get('value')]
-        if explicit:
+        if supplied:
+            rows = [(r['name'], r) for r in licensed]
+            basis = 'products/solutions declared in supplied licence files'
+            self.notes.append('Licensing identifies products/solutions; it does not prove activation, execution or installation success. '
+                              'Registry components and SAS-session SETINIT products remain separate inventories.')
+            if explicit or 'cover.products[].name' in self.resolver.manual:
+                self.notes.append('A supplied-licence catalogue takes precedence over a manual or historical cover subset; '
+                                  'all source names and their provenance are retained.')
+        elif explicit:
             rows = []
             for fact in explicit:
                 values = fact['value'] if isinstance(fact['value'], list) else [fact['value']]
                 rows.extend((str(value), fact) for value in values if isinstance(value, str) and value.strip())
             basis = 'explicit attributed cover product catalogue'
         else:
-            licensed = [r for r in self.resolver.rows('licensed_products')
-                        if r.get('status', 'confirmed') in self.accepted and r.get('name')]
             registered = [r for r in self.resolver.rows('products')
                           if r.get('status', 'confirmed') in self.accepted and r.get('name')]
-            if licensed:
-                rows = [(r['name'], r) for r in licensed]
-                basis = 'products/solutions declared in supplied licence files'
-                self.notes.append('Licensing identifies products/solutions; it does not prove activation, execution or installation success. '
-                                  'Registry components remain in the technical inventory; they are not automatically solution names.')
-            else:
-                rows = [(r['name'], r) for r in registered]
-                basis = 'products/components named in the installation registry'
+            rows = [(r['name'], r) for r in registered]
+            session_names = any(r.get('evidence_class') == 'sas_session' for r in registered)
+            basis = ('products/components named in supplied technical inventories' if session_names
+                     else 'products/components named in the installation registry')
+            if session_names:
+                self.notes.append('Session product observations in the no-licence fallback are not supplied licence entitlements; '
+                                  'their SAS-session evidence class remains attached to each name.')
         unique = {}
         for name, row in rows:
             if row.get('field_sources', {}).get('name'):
@@ -106,6 +112,12 @@ class CoverData:
         records = [self.record(name, items, derivation='Full source name; first-occurrence order, exact duplicates consolidated.')
                    for name, items in unique.values()]
         records = [r for r in records if r.get('value')]
+        if supplied:
+            for record in records:
+                record.update(editable=False, edit_reason='The complete supplied-licence product catalogue is source-controlled; update the licence evidence.')
+            if len(licensed) != len(supplied):
+                records.append(self.missing('Some supplied-licence product names are unvalidated; a manual cover subset cannot replace them.'))
+            return records, basis
         if not records:
             evidence = [f for f in self.resolver.facts if f.get('key') in {'sas.version', 'sas.release'}
                         and f.get('status') in self.accepted and re.search(r'9[.]?4', str(f.get('value', '')))]
@@ -158,6 +170,8 @@ class CoverData:
         sources = self.resolver.bundle.get('sources', [])
         return {'schema': 'sas94-cover-review-v1', 'product_basis': self.product_basis,
                 'product_count': len(self.products), 'products': self.products,
+                'additional_product_paragraphs': max(0, len(self.products) - (PRODUCT_END - PRODUCT_START)),
+                'pagination_policy': 'Complete catalogue with original paragraph styles and automatic page continuation; no product-count limit.',
                 'inventory_counts': {name: {'rows': len(self.resolver.rows(name)),
                     'distinct_names': len({r.get('name') for r in self.resolver.rows(name) if r.get('name')})}
                     for name in ('licensed_products', 'products', 'planned_components')},
@@ -181,6 +195,8 @@ class CoverData:
         """Resolve the page catalogue using the same rules as the rendered cover."""
         mapping = json.loads((ASSETS / 'page-01-mapping.json').read_text(encoding='utf-8'))
         contract = load_contract()
+        # One pass over facts, not one full scan per product/source record.
+        fact_hosts = {f['id']: f.get('scope', {}).get('host') for f in self.resolver.facts if f.get('id')}
         for field in mapping['fields']:
             if field.get('static'):
                 records = [{'value': field['value'], 'status': 'template_static', 'method': 'preserved',
@@ -195,8 +211,8 @@ class CoverData:
                 records = [deepcopy(self.resolve(field['field'], field['index']))]
             for record in records:
                 record['display'] = cover_printable(record.get('value'))
-                record['source_hosts'] = sorted({f['scope']['host'] for f in self.resolver.facts
-                    if f.get('id') in record.get('fact_ids', []) and f.get('scope', {}).get('host')})
+                record['source_hosts'] = sorted({fact_hosts[ident] for ident in record.get('fact_ids', [])
+                                                if fact_hosts.get(ident)})
             field['records'] = records
         mapping['generated_at'] = self.resolver.now
         mapping['customer_website'] = self.resolver.pick('identity.customer_website')
@@ -236,15 +252,55 @@ def mapping_markdown(mapping):
 
 
 
+def cover_boundary(nodes):
+    """Return the original first table after a possibly expanded cover."""
+    boundary = next((i for i, n in enumerate(nodes) if n.tag == f'{{{W}}}tbl'), None)
+    if boundary is None or boundary < COVER_END or any(n.tag != f'{{{W}}}p' for n in nodes[:boundary]):
+        raise ValueError('Cover boundary not recognised; no changes made.')
+    return boundary
+
+
 def prepare_cover(nodes, resolver, *, version=None, logo=None):
-    """Reuse every original product line and leave unused lines in place."""
+    """Reuse original lines and append unlimited same-style product paragraphs.
+
+    ``nodes`` is the original logical template sequence. One slice insertion
+    preserves linear growth; node origins remain independent from physical XML
+    positions so the rest of the report retains its template contract.
+    """
     if len(nodes) < COVER_END or any(n.tag != f'{{{W}}}p' for n in nodes[:COVER_END]):
         raise ValueError('The cover does not match the supported template contract.')
     model = CoverData(resolver, version=version, logo=logo)
-    for offset, paragraph in enumerate(nodes[PRODUCT_START:PRODUCT_END]):
+    model.node_origins = {node: index for index, node in enumerate(nodes[:COVER_END])}
+    model.product_indices = {}
+    products = list(nodes[PRODUCT_START:PRODUCT_END])
+    additions = []
+    for _ in range(max(0, len(model.products) - len(products))):
+        clone = deepcopy(products[0])
+        # A paragraph clone must not duplicate Word navigation/comment identities.
+        for element in clone.iter():
+            for key in list(element.attrib):
+                if etree.QName(key).localname in {'paraId', 'textId'}:
+                    del element.attrib[key]
+        for mark in list(clone.xpath('.//w:bookmarkStart | .//w:bookmarkEnd', namespaces=NS)):
+            mark.getparent().remove(mark)
+        model.node_origins[clone] = PRODUCT_START
+        additions.append(clone)
+    products.extend(additions)
+    nodes[PRODUCT_END:PRODUCT_END] = additions
+    for offset, paragraph in enumerate(products):
         replace_paragraph(paragraph, '{{cover.products[].name}}' if offset < len(model.products) else '')
+        model.product_indices[paragraph] = offset
+    model.cover_end = COVER_END + len(additions)
     resolver.cover_data = model
     return model
+
+
+def cover_context(model, node):
+    origin = model.node_origins.get(node)
+    if origin is None:
+        return {}
+    return {'cover': True, 'cover_origin': origin,
+            'cover_index': PRODUCT_START + model.product_indices[node] if node in model.product_indices else origin}
 
 
 def restore_cover_typography(paragraph, index):
@@ -307,14 +363,15 @@ def translate_missing_logo(parts, tree, logo=None):
         raise ValueError('The customer image differs from the known placeholder; supply its provenance before revising the cover.')
     ids = {r.get('Id') for r in rels if r.get('Target') == target}
     body = tree.find('w:body', NS)
-    for node in list(body)[COVER_END:]:
+    boundary = cover_boundary(list(body))
+    for node in list(body)[boundary:]:
         if any(value in ids for element in node.iter() for value in element.attrib.values()):
             raise ValueError('The missing-logo image is also used beyond the cover.')
     for relname, data in parts.items():
         if relname.endswith('.rels') and relname != 'word/_rels/document.xml.rels':
             if any(r.get('Target', '').endswith('image4.png') for r in etree.fromstring(data)):
                 raise ValueError('The customer-logo resource is shared with another DOCX part.')
-    for node in list(body)[:COVER_END]:
+    for node in list(body)[:boundary]:
         for element in node.iter():
             if element.get('name') == 'customer.logo':
                 element.set('descr', logo['record']['value'] if logo else 'To be confirmed — Approved customer logo not supplied.')
@@ -350,15 +407,42 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
     tree = etree.fromstring(original_xml)
     body, template_body = tree.find('w:body', NS), neutral.find('w:body', NS)
     nodes = list(body)
-    if nodes[COVER_END].tag != f'{{{W}}}tbl' or b'<w:tbl>' not in original_xml:
+    boundary = cover_boundary(nodes)
+    if b'<w:tbl>' not in original_xml:
         raise ValueError('Cover boundary not recognised; no changes made.')
+    extra = boundary - COVER_END
+    # Restore the logical template sequence before re-expanding the product
+    # list. An existing expanded cover can therefore grow or shrink repeatedly.
+    cover_nodes = nodes[:PRODUCT_END] + nodes[PRODUCT_END + extra:boundary]
+    def static_xml(paragraph):
+        snapshot = deepcopy(paragraph)
+        # The sourced cover-logo replacement deliberately updates its accessible
+        # description. Its geometry and every other static property stay exact.
+        for element in snapshot.iter():
+            if element.get('name') == 'customer.logo' and 'descr' in element.attrib:
+                element.set('descr', 'cover-owned customer-logo description')
+        return etree.tostring(snapshot)
+    static_before = {i: static_xml(cover_nodes[i]) for i in range(COVER_END) if i not in DYNAMIC}
     for i in DYNAMIC:
-        body.replace(nodes[i], deepcopy(template_body[i]))
+        replacement = deepcopy(template_body[i])
+        # Retain the current paragraph identity; reintroducing a template ID
+        # could collide with a repaired/cloned paragraph in the unchanged tail.
+        for name in ('paraId', 'textId'):
+            key = '{http://schemas.microsoft.com/office/word/2010/wordml}' + name
+            if key in cover_nodes[i].attrib:
+                replacement.set(key, cover_nodes[i].get(key))
+            else:
+                replacement.attrib.pop(key, None)
+        cover_nodes[i] = replacement
     resolver = Resolver(bundle, {})
-    model = prepare_cover(list(body), resolver, version=version, logo=logo)
+    model = prepare_cover(cover_nodes, resolver, version=version, logo=logo)
+    body[:] = cover_nodes + nodes[boundary:]
     changed_media = translate_missing_logo(parts, tree, logo)
     entries = []
-    for index, paragraph in enumerate(list(body)[:COVER_END]):
+    for physical_index, paragraph in enumerate(cover_nodes):
+        context = cover_context(model, paragraph)
+        index = context['cover_index']
+        origin = context['cover_origin']
         before = text_of(paragraph)
         for match in reversed(list(TAG.finditer(before))):
             field = match.group(1)
@@ -368,9 +452,11 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
             value = cover_printable(record.get('value')).replace('{{', '{ {').replace('}}', '} }')
             replace_range(paragraph, match.start(), match.end(), value)
             entries.append({'field': field, 'normalized_field': normalize_field(field),
-                'section': section_for(field), 'location': f'body-origin-{index}',
+                'section': section_for(field), 'location': f'body-origin-{origin}',
+                'document_part': 'word/document.xml', 'paragraph_xpath': paragraph.getroottree().getpath(paragraph),
+                'cover_product_index': model.product_indices.get(paragraph),
                 'rendered': value, 'required': requirement(field)['required'], **record})
-        restore_cover_typography(paragraph, index)
+        restore_cover_typography(paragraph, origin)
         highlight_phrases(paragraph, MISSING)
     format_result = _format_audit([neutral], [tree])
     after = _xml(tree)
@@ -378,9 +464,11 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
     new_prefix = after.split(b'<w:tbl>', 1)[0]
     result_xml = new_prefix + b'<w:tbl>' + original_tail
     result_tree = etree.fromstring(result_xml)
-    for i in range(COVER_END):
-        if i not in DYNAMIC and etree.tostring(nodes[i]) != etree.tostring(result_tree.find('w:body', NS)[i]):
+    for paragraph, origin in model.node_origins.items():
+        if origin in static_before and static_xml(paragraph) != static_before[origin]:
             raise ValueError('A static cover element was changed.')
+    from .document_validation import validate_cover_products
+    cover_validation = validate_cover_products(result_tree, bundle)
     source_map = {s['id']: s for s in bundle['sources']}
     for entry in entries:
         for source in entry.get('sources', []):
@@ -389,19 +477,31 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
                         or not (source.get('locator') or source.get('line') or source.get('command'))):
                     raise ValueError('Invalid source for a populated cover field.')
     parts['word/document.xml'] = result_xml
+    # Update all page fields on opening while retaining the body XML byte for
+    # byte. Full generated reports already carry this setting/dirty fields.
+    from .report import _prepare_page_field_updates
+    before_settings = parts['word/settings.xml']
+    page_fields = _prepare_page_field_updates(etree.Element(f'{{{W}}}document'), parts)
+    page_fields['scope'] = 'Automatic page-field update setting; existing body field XML/caches retained byte for byte, not certified.'
+    changed_page_parts = ['word/settings.xml'] if parts['word/settings.xml'] != before_settings else []
+    from .word_integrity import paragraph_id_issues
+    if paragraph_id_issues(parts):
+        raise ValueError('Cover revision would retain or introduce invalid paragraph identities.')
     output.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(output, 'x', ZIP_DEFLATED) as z:
         for name, data in parts.items():
             z.writestr(name, data)
     validation = {'status': 'passed', 'non_cover_document_xml_byte_identical': True,
-        'non_cover_zip_members_byte_identical': True, 'static_cover_elements_unchanged': True,
+        'non_cover_zip_members_byte_identical': not changed_page_parts, 'static_cover_elements_unchanged': True,
+        'page_update_parts': changed_page_parts,
         'cover_media_updated': changed_media,
         'source_template_sha256': contract['source_template_sha256'],
         'neutral_template_sha256': contract['neutral_template_sha256'],
         'base_document_sha256': hashlib.sha256(Path(base_docx).read_bytes()).hexdigest(),
         'document_sha256': hashlib.sha256(output.read_bytes()).hexdigest(),
         'non_cover_tail_sha256': hashlib.sha256(original_tail).hexdigest(),
-        'formatting': format_result, 'physical_pagination': 'Requires separate Word/PDF rendering validation; XML does not prove pagination.'}
+        'cover_products': cover_validation, 'page_fields': page_fields,
+        'formatting': format_result, 'physical_pagination': 'Complete product catalogue flows automatically across pages; actual page counts require Word/PDF rendering.'}
     return {'document': str(output.resolve()), 'substitutions': entries,
             'diagnostics': model.diagnostics(), 'page_mapping': model.page_mapping(),
             'validation': validation, 'generated_at': resolver.now}

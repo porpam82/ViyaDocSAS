@@ -35,12 +35,13 @@ display these codes while retaining the unsuccessful attempt privately.
 | `DOCX_*` | ZIP/CRC, required parts, safe XML, internal relationships, balanced bookmarks/fields, unique paragraph IDs and schema property order | Broken ZIP and relationships; generated-package integrity |
 | `TEMPLATE_RESOURCE_CHANGED` | Exact controlled styles, numbering, theme and immutable artwork | Existing template/preservation suites and gate |
 | `MANDATORY_CHAPTER_*` | Original required chapter labels and ordering | Deleted and moved chapter headings |
+| `COVER_LICENCE_PRODUCTS_MISMATCH` / `COVER_PRODUCT_DUPLICATE` / `COVER_PRODUCT_STRUCTURE_INVALID` / `COVER_PRODUCT_HIGHLIGHT_MISMATCH` | Complete supplied-licence catalogue, source order, unique equivalent names, cover boundaries and source-based highlighting, independently of the emitted field mapping | Omitted, duplicated, summarized, reordered or wrongly classified names; renderer/mapping agreement on an incomplete list; incorrect missing-value highlighting |
 | `MANDATORY_TECHNICAL_TABLE_MISSING` | Installation-folder, configuration, repository and logging structures for each report host | Deleted technical table |
 | `TECHNICAL_*` | Appropriate section-specific path syntax, columns, row counts, ordering and agreement with final field provenance | Relative repositories, bare log patterns, unresolved directory variables, changed values/owners |
 | `DUPLICATE_TECHNICAL_ROW` | Identical meaningful rows within a host table; explicitly evidenced installed variants remain distinct | Duplicated folder, repository and log rows; multi-host/variant tests |
 | `DIAGNOSTIC_IN_TECHNICAL_COLUMN` | Appender explanations, runtime verification messages and parser/collection prose cannot replace technical locations | Actual DOCX cell mutations with prohibited descriptions |
-| `EVIDENCE_HIGHLIGHT_MISMATCH` | Actual character highlights/shading match evidence and the section's existing review rule | Verified path made yellow; inferred/missing value made plain; yellow cell shading |
-| `FIELD_*_MISMATCH` / `FIELD_COORDINATE_MISSING` | All mapped generated paragraphs/cells retain final text and actual OOXML coordinates | Changed technical values and moved/removed content |
+| `EVIDENCE_HIGHLIGHT_MISMATCH` | Actual character highlights/shading match evidence and the section's existing review rule at the field's exact occurrence | Verified path made yellow; inferred/missing value made plain; yellow cell shading; multiline review highlighting retained while missing fragments are formatted |
+| `FIELD_*_MISMATCH` / `FIELD_COORDINATE_MISSING` / `FIELD_RANGE_*` | All mapped generated paragraphs/cells retain final text and actual OOXML coordinates, including the specific occurrence of repeated text; invalid or conflicting ranges are rejected | Changed technical values and moved/removed content; correct text at the wrong occurrence cannot mask a changed field or cause a false failure |
 | `CONFIDENTIALITY_POLICY_FAILED` | Existing full-package confidentiality projection, including relationships and embedded artifacts | Password, bearer token, private key and embedded binary controls |
 | `ARCHITECTURE_ASSOCIATION_FAILED` | Exact embedded architecture image bytes, host bindings, panel dimensions and source mapping | Replacement by a different valid PNG |
 | `MACHINE_IDENTITY_*` | Existing original-evidence identity audit remains successful and bound to this exact DOCX | Failed or stale identity audit |
@@ -51,12 +52,57 @@ when preceding parsing or extraction succeeded. The section contract suites
 separately test source selection, optional/mandatory information, deduplication,
 variables, multiple hosts and contexts.
 
+Repeated text does not make two fields interchangeable. A field's final rendered
+occurrence is bound to its own value and evidence state; matching text elsewhere
+is not a fallback. Positive and negative regressions cover equal-text occurrences
+with different highlight requirements and changed intended values. Separate
+multiline Custom Configuration cases check that approved review highlighting
+survives missing-value formatting. Neither check relaxes the underlying evidence
+rule to accommodate a generated document that failed validation.
+
+Mixed-text fields require bound character ranges; missing or contradictory
+bindings fail validation. A legacy whole-cell record remains unambiguous when its
+complete text matches exactly. Highlighting retains existing Word tabs and break
+attributes, including page and column breaks. Specialized installation fields and
+numeric manual support-site values use the same exact-occurrence checks.
+
+The shared generation engine also has deterministic regression checks for its
+indexes and section-model reuse. They preserve evidence order and multiplicity,
+host/capture boundaries, missing/conflicting values and current manual decisions,
+including scoped Resolver copies. Multi-host generation must retain complete
+configuration, repository and logging mappings. The lookup-work tests count
+global scans instead of imposing a wall-clock benchmark; synthetic execution
+does not establish the runtime of a real installation report.
+
+`validate_cover_products(document_root, source_bundle, raise_on_error=True)`
+compares the actual cover prefix directly with supplied-licence inventory.
+Normal generation always supplies that source bundle to `validate_document`;
+the argument remains optional for compatibility with independent callers that
+only have a document and its field mapping. The independent cover regressions in
+`tests/test_sas94_cover_independent_review.py` prove that a matching renderer and
+mapping cannot conceal a shortened source catalogue. Explicit query-session,
+registry and planned evidence classes do not become supplied-SID names; legacy
+licensed-product rows without an explicit class remain compatible.
+
+Accepted supplied names remain visible without uncertainty highlighting. If
+supplied rows contain unvalidated or blank names, the valid draft retains the
+known names and one yellow missing-information marker. A manual subset cannot
+replace those source gaps or suppress accepted supplied names. This gate checks
+source completeness of the cover; it does not assert that licensed products are
+installed or running.
+
 ## Normal generation and pagination
 
 Normal generation now orders OOXML property containers without changing their
 values, styles, geometry or technical text. This previously depended on the
 separate Word review utility. Source-format comparison still occurs before this
 structural ordering, and immutable template resources remain byte checked.
+
+The complete cover catalogue reuses the controlled product-paragraph formatting
+and automatically continues onto additional pages. Thirteen original product
+paragraphs are template prototypes, not a product limit. Synthetic DOCX tests
+cover lists below, at and above that boundary, large catalogues and repeated
+targeted cover expansion/shrinkage while preserving the report body.
 
 Word page fields are retained, marked dirty and configured for automatic update
 on opening. Cached page numbers are explicitly **not** certified by the gate.

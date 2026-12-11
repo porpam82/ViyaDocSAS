@@ -88,6 +88,13 @@ No Python is needed on the target server.
 resources. Tests cover reporting defaults, current values, source binding,
 multiple hosts/instances, literal Shell expressions, PAM rules, no execution,
 secret filtering and package import. Simulations do not validate live SAS/PAM.
+Actual generated-DOCX regressions must also retain prescribed review highlighting
+across multiline Change Text and subsequent missing-value formatting. An existing
+`To be confirmed` fragment cannot clear review highlighting from the other
+characters of an approved review value. Validation must inspect the exact rendered
+field occurrence when equal text appears elsewhere, keeping known and unresolved
+occurrences distinct. A passing synthetic suite alone does not establish that a
+new real-environment report has passed this gate.
 The cited SAS Note KB0036255 is a user-supplied implementation reference; article
 content was not obtained from the JavaScript portal during this review. It is
 not evidence of client configuration; the supplied PAM file is the evidence.

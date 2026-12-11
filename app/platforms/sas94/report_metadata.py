@@ -170,6 +170,7 @@ class Metadata:
             for scope in scopes:
                 self._object_aliases[oid].add(self._qualified_id(oid, scope))
         self.nodes=defaultdict(list);self.edges=[];self.properties=defaultdict(list)
+        self._attribute_rows = None
         for row in resolver.inventory.get('report_metadata_nodes',[]):
             if row.get('status')=='confirmed':
                 oid = self.object_id(row['object_id'], row)
@@ -186,6 +187,47 @@ class Metadata:
         self.import_queries()
         from .solution_configuration import import_lasr_properties
         import_lasr_properties(self)
+        self._index_graph()
+
+    def _index_graph(self):
+        """Index this imported capture graph without caching resolved values.
+
+        Positions retain the original evidence order, including duplicate and
+        self edges. Every index key is already capture-qualified; literal IDs
+        still use the existing aggregate lookup only when explicitly requested.
+        A new Metadata operation imports its own evidence and builds new indexes.
+        """
+        self._attribute_rows = defaultdict(list)
+        self._type_ids = defaultdict(list)
+        self._class_candidates = defaultdict(list)
+        for oid, rows in self.nodes.items():
+            types, classes = set(), set()
+            for row in rows:
+                types.add(row['type'])
+                for key, value in row['attributes'].items():
+                    self._attribute_rows[(oid, key)].append(row)
+                    if key == 'ClassIdentifier' and value not in (None, ''):
+                        classes.add(str(value).casefold())
+            for typ in types:
+                self._type_ids[typ].append(oid)
+            for cls in classes:
+                self._class_candidates[cls].append(oid)
+        # Stable sorts preserve original node order when two distinct captures
+        # have the same content-based presentation key.
+        for ids in self._type_ids.values():
+            ids.sort(key=self.presentation_key)
+        self._forward_edges = defaultdict(list)
+        self._reverse_edges = defaultdict(list)
+        for position, row in enumerate(self.edges):
+            self._forward_edges[(row['object_id'], row['association'])].append(position)
+            self._reverse_edges[(row['target_id'], row['association'])].append(position)
+
+    def _edge_rows(self, index, identities, association):
+        positions = [position for identity in identities
+                     for position in index.get((identity, association), ())]
+        # Aggregate literal-ID lookup may span several capture buckets. Return
+        # their evidence in original edge-list order, not capture-bucket order.
+        return [self.edges[position] for position in sorted(positions)]
 
     @staticmethod
     def literal_id(value):
@@ -334,7 +376,7 @@ class Metadata:
         return literal, json.dumps((identity[0], content, group, host, when), ensure_ascii=False)
 
     def ids(self,typ):
-        return sorted((oid for oid,rows in self.nodes.items() if any(r['type']==typ for r in rows)), key=self.presentation_key)
+        return list(self._type_ids.get(typ, ()))
 
     def record(self,rows,values,reason):
         from .report import _source_record
@@ -350,7 +392,9 @@ class Metadata:
         return result
 
     def attr(self,oid,key):
-        select = lambda identity: [r for r in self.nodes.get(identity,[]) if key in r['attributes']]
+        # Property imports query attributes before the graph is complete.
+        select = (lambda identity: self._attribute_rows.get((identity, key), ())) if self._attribute_rows is not None else (
+            lambda identity: [r for r in self.nodes.get(identity,[]) if key in r['attributes']])
         rows=[r for identity in sorted(self._ids_for(oid), key=self.presentation_key) for r in select(identity)]
         rows = self._conflicting_observations(oid, rows, select, lambda row: row['attributes'][key])
         return self.record(rows,[r['attributes'][key] for r in rows],'Explicit Metadata attribute '+key)
@@ -369,20 +413,24 @@ class Metadata:
 
     def targets(self,oid,association):
         identities = self._ids_for(oid)
-        return sorted({r['target_id'] for r in self.edges if r['object_id'] in identities and r['association']==association}, key=self.presentation_key)
+        return sorted({r['target_id'] for r in self._edge_rows(self._forward_edges, identities, association)}, key=self.presentation_key)
 
     def refs(self,oid,association,target=None):
         identities = self._ids_for(oid)
         targets = self._ids_for(target) if target is not None else None
-        return [r for r in self.edges if r['object_id'] in identities and r['association']==association
-                and (targets is None or r['target_id'] in targets)]
+        return [r for r in self._edge_rows(self._forward_edges, identities, association)
+                if targets is None or r['target_id'] in targets]
 
     def sources(self,oid):
         return [row for identity in sorted(self._ids_for(oid), key=self.presentation_key) for row in self.nodes.get(identity,[])]
 
     def owners(self,oid,association):
         identities = self._ids_for(oid)
-        return sorted({r['object_id'] for r in self.edges if r['target_id'] in identities and r['association']==association}, key=self.presentation_key)
+        return sorted({r['object_id'] for r in self._edge_rows(self._reverse_edges, identities, association)}, key=self.presentation_key)
 
     def class_ids(self,cls):
-        return sorted((oid for oid in self.nodes if (self.attr(oid,'ClassIdentifier').get('value') or '').casefold()==cls.casefold()), key=self.presentation_key)
+        cls = cls.casefold()
+        # Empty classification historically includes absent, unsafe and
+        # conflicting attributes; it must continue through the full policy.
+        candidates = self._class_candidates.get(cls, ()) if cls else self.nodes
+        return sorted((oid for oid in candidates if (self.attr(oid,'ClassIdentifier').get('value') or '').casefold()==cls), key=self.presentation_key)

@@ -17,12 +17,12 @@ PRODUCTS = ('---Synthetic Runtime Product One       27FEB2027 (CPU A)\n'
             '---Synthetic Runtime Product Two       28FEB2027 (CPU A)\n')
 
 
-def run(tmp_path, text=HEADER + PRODUCTS, *, mutate_files=None):
+def run(tmp_path, text=HEADER + PRODUCTS, *, mutate_files=None, timeout=15):
     files = runtime_files(tmp_path)
     log = tmp_path / 'setinit.log'; log.write_text(text)
     if mutate_files:
         mutate_files(files)
-    result, facts = parse('runtime', files, salvage=True)
+    result, facts = parse('runtime', files, salvage=True, timeout=timeout)
     # The standalone parser preserves the supplied capture hash when provided;
     # production collection also retains its own original-file/hash receipt.
     runtime = [fact for fact in facts if fact['key'] == 'sas.license']
@@ -108,7 +108,11 @@ def test_ambiguous_or_incomplete_sections_never_publish_earlier_products(tmp_pat
     else:
         page = '6' + ' ' * 900 + 'The SAS System   11:53 Thursday, December 10, 2026\n'
         text += page * 2250
-    result, facts, model, group = run(tmp_path, text, mutate_files=mutate)
+    # This adversarial case verifies original-input byte accounting across more
+    # than 2 MiB of page headers, not a wall-clock timeout. Allow CPU contention
+    # in the functional harness; the parser's byte budget and rejection remain.
+    timeout = 60 if dimension == 'page_header_budget' else 15
+    result, facts, model, group = run(tmp_path, text, mutate_files=mutate, timeout=timeout)
     raw = projection(facts)
     assert raw['products'] == []
     assert raw['runtime_product_projection']['complete'] is False

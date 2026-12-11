@@ -29,7 +29,7 @@ def write_csv(path, columns, rows):
         writer.writerows(rows)
 
 
-def parse(mode, files, *, secret_file=None, env=None, awk=None, salvage=False):
+def parse(mode, files, *, secret_file=None, env=None, awk=None, salvage=False, timeout=15):
     executable = awk or shutil.which('awk')
     if not executable:
         pytest.skip('A POSIX awk implementation is needed for shell collector tests')
@@ -44,7 +44,7 @@ def parse(mode, files, *, secret_file=None, env=None, awk=None, salvage=False):
     environment.pop('S94_SOURCE', None)
     environment.pop('S94_SOURCE_SHA', None)
     environment.update(env or {})
-    result = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=15)
+    result = subprocess.run(command, env=environment, capture_output=True, text=True, timeout=timeout)
     facts = [json.loads(line) for line in result.stdout.splitlines() if line]
     return result, facts
 

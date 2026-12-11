@@ -15,7 +15,7 @@ import re
 
 from lxml import etree
 
-from ...documents.text_ranges import text_of, replace_range, highlight_phrases
+from ...documents.text_ranges import text_of, replace_range, highlight_phrases, highlight_range, shift_bound_ranges
 from .template import DEFAULT_TEMPLATE, load_contract, normalize_field, section_for, requirement
 from .parsers import safe_value, SECRET_KEY
 from .document_history import FIELDS as HISTORY_FIELDS
@@ -165,13 +165,38 @@ def _configuration_path_kind(name, value):
 
 
 class Resolver:
-    def __init__(self, bundle, manual):
+    def __init__(self, bundle, manual, *, index_facts=False):
         self.bundle = bundle
         self.facts = bundle.get('facts', [])
         self.inventory = bundle.get('inventories', bundle.get('inventory', {}))
         self.hosts = bundle.get('hosts', [])
         self.manual = manual or {}
         self.now = datetime.now(timezone.utc).isoformat()
+        self._facts_by_key = self._facts_by_id = None
+        self._indexed_fact_list = None
+        if index_facts:
+            # One generation uses fixed evidence identities. Mutable review
+            # callers retain the default scan behavior, including structural
+            # edits to facts. Values/statuses and manual answers are not cached.
+            self._facts_by_key, self._facts_by_id = defaultdict(list), {}
+            self._indexed_fact_list = self.facts
+            for position, fact in enumerate(self.facts):
+                self._facts_by_key[fact.get('key')].append(position)
+                ident = fact.get('id')
+                previous = self._facts_by_id.get(ident)
+                if previous is None:
+                    self._facts_by_id[ident] = position
+                elif isinstance(previous, int):
+                    self._facts_by_id[ident] = [previous, position]
+                else:
+                    previous.append(position)
+
+    def _indexed_facts(self, index, values):
+        positions = []
+        for value in set(values):
+            found = index.get(value, ())
+            positions.extend((found,) if isinstance(found, int) else found)
+        return [self.facts[position] for position in sorted(positions)]
 
     def same_host(self, candidate, expected):
         """Match only exact names or aliases explicitly paired by the input."""
@@ -193,7 +218,8 @@ class Resolver:
 
     def pick(self, keys, host=None):
         keys = {keys} if isinstance(keys, str) else set(keys)
-        candidates = [f for f in self.facts if f.get('key') in keys and (host is None or self.same_host(_host(f), host))]
+        facts = self.facts if self._facts_by_key is None or self.facts is not self._indexed_fact_list else self._indexed_facts(self._facts_by_key, keys)
+        candidates = [f for f in facts if f.get('key') in keys and (host is None or self.same_host(_host(f), host))]
         valid = [f for f in candidates if f.get('status', 'confirmed') in ACCEPTED and f.get('value') not in (None, '', [])]
         values = {_printable(f['value']) for f in valid}
         if len(values) > 1:
@@ -308,6 +334,12 @@ class Resolver:
         # Version/date formatting, Software Order evidence rules and source-only
         # template policy remain owned by their specialized models.
         normalized = normalize_field(field)
+        if normalized == 'cover.products[].name':
+            from .cover import CoverData
+            if not hasattr(self, 'cover_data'):
+                self.cover_data = CoverData(self)
+            if self.cover_data.has_supplied_products:
+                return self._resolve(field, context, row_values)
         if answer_key not in self.manual or normalized.startswith('software_order.') or normalized in HISTORY_FIELDS or normalized in {'document.version', 'document.date', 'deployment.topology'}:
             return self._resolve(field, context, row_values)
         supplied = self.manual.pop(answer_key)
@@ -432,7 +464,7 @@ class Resolver:
                 return _source_record(versions[0], rows, derivation='Versão coincidente do produto nos inventários fornecidos; origem por máquina permanece no inventário.')
         if key == 'cover.products[].name':
             from .cover import CoverData
-            model = CoverData(self)
+            model = getattr(self, 'cover_data', None) or CoverData(self)
             records = model.products
             return dict(records[0], value=[r['value'] for r in records],
                         sources=[s for r in records for s in r.get('sources', [])],
@@ -463,7 +495,10 @@ class Resolver:
         return _missing()
 
     def facts_for(self, record):
-        return [f for f in self.facts if f.get('id') in record.get('fact_ids', [])]
+        identities = record.get('fact_ids', [])
+        if self._facts_by_id is not None and self.facts is self._indexed_fact_list:
+            return self._indexed_facts(self._facts_by_id, identities)
+        return [f for f in self.facts if f.get('id') in identities]
 
     def row_items(self, rule, context):
         number, kind, host = rule['table'], rule['kind'], context.get('host')
@@ -712,17 +747,27 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     contract = load_contract()
     if hashlib.sha256(template.read_bytes()).hexdigest() != contract['neutral_template_sha256']:
         raise ValueError('The Word resource does not match the supported SAS 9.4 template contract.')
-    resolver = Resolver(bundle, manual_answers)
+    resolver = Resolver(bundle, manual_answers, index_facts=True)
+    section_models = {}
+    def section_model(model_type):
+        # Reuse extraction within this operation, across host rendering and
+        # exported mappings. Rows/manual decisions are still evaluated afresh.
+        if model_type not in section_models:
+            section_models[model_type] = model_type(resolver)
+        return section_models[model_type]
     with ZipFile(template) as z:
         parts = {n: z.read(n) for n in z.namelist()}
     original_parts = dict(parts)
     tree = etree.fromstring(parts['word/document.xml'])
     body = tree.find('w:body', NS)
     original_nodes = list(body)
-    from .cover import prepare_cover, COVER_END
-    cover_model = prepare_cover(original_nodes, resolver, logo=logo)
     metadata = {node: row for node, row in zip(original_nodes, contract['body_map'])}
     by_origin = {row['original_index']: node for node, row in metadata.items() if row['original_index'] is not None}
+    from .cover import prepare_cover, cover_context
+    cover_model = prepare_cover(original_nodes, resolver, logo=logo)
+    for node, origin in cover_model.node_origins.items():
+        if node not in metadata:
+            metadata[node] = metadata[by_origin[origin]]
     table_rules = {r['table']: r for r in contract['table_rules']}
     original_tables = body.findall('w:tbl', NS)
     from .document_history import prepare_document_name
@@ -804,6 +849,8 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                      'whole_cell': key != 'support',
                      'expected_highlight': bool(record.get('highlight') or
                          (key != 'support' and (not record.get('value') or record.get('status') in {'inferred','conflict'})))}
+            if key != 'support':
+                entry['rendered_character_ranges'] = [[0, len(rendered.replace('\n', ''))]]
             emitted.append(entry)
             emitted_paragraphs.append((entry, paragraph))
 
@@ -847,7 +894,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                 if kind == 'server' and metadata[proto].get('original_index') in {358,359,360}:
                     if metadata[proto].get('original_index') == 358:
                         from .log_locations import LogData, render as render_logs
-                        log_nodes, log_origins, log_rows = render_logs(LogData(resolver), context['host'])
+                        log_nodes, log_origins, log_rows = render_logs(section_model(LogData), context['host'])
                         if not log_rows:
                             empty_inventory_sections.add('4 Location of SAS log files')
                         for log_node, log_origin in zip(log_nodes, log_origins):
@@ -868,7 +915,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                 if kind == 'server' and metadata[proto].get('original_index') in {354,355,356}:
                     if metadata[proto].get('original_index') == 354:
                         from .product_repositories import RepositoryData, render as render_repositories
-                        repo_nodes, repo_origins, repo_rows = render_repositories(RepositoryData(resolver), context['host'])
+                        repo_nodes, repo_origins, repo_rows = render_repositories(section_model(RepositoryData), context['host'])
                         if not repo_rows:
                             empty_inventory_sections.add('4 SAS Product Repositories')
                         for repo_node, repo_origin in zip(repo_nodes, repo_origins):
@@ -890,7 +937,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                 if kind == 'server' and metadata[proto].get('original_index') in {350,351,352}:
                     if metadata[proto].get('original_index') == 350:
                         from .key_configuration import ConfigurationData, render
-                        configured_nodes, configured_origins, configured_rows = render(ConfigurationData(resolver), context['host'])
+                        configured_nodes, configured_origins, configured_rows = render(section_model(ConfigurationData), context['host'])
                         for configured_node, configured_origin in zip(configured_nodes, configured_origins):
                             output_nodes.append(configured_node)
                             contexts[configured_node] = context
@@ -937,7 +984,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
         if origin is not None and 333 <= origin < 529:
             continue
         output_nodes.append(node)
-        contexts[node] = {'cover': True, 'cover_index': origin} if origin is not None and origin < COVER_END else {}
+        contexts[node] = cover_context(cover_model, node)
         origin_rules[node] = metadata[node]
     for node in list(body):
         body.remove(node)
@@ -950,6 +997,14 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
         if field.startswith('license_site_'):
             return re.sub(r'^license_site_\d+', 'licenses['+str(context.get('license_index', 1))+']', field)
         return field
+
+    bound_replacements = defaultdict(list)
+
+    def replace_bound(paragraph, start, end, value):
+        # Replacements run right-to-left. Moving an earlier token must move the
+        # already bound later fields, rather than finding every equal substring.
+        shift_bound_ranges(bound_replacements[paragraph], start, end, value)
+        replace_range(paragraph, start, end, value)
 
     def fill(node, context, location, row_values=None):
         for p in node.iter(f'{{{W}}}p'):
@@ -975,7 +1030,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                     value = _printable(rec.get('value'))
                 # Input values cannot inject a template expression into the result.
                 value = value.replace('{{', '{ {').replace('}}', '} }')
-                replace_range(p, m.start(), m.end(), value)
+                replace_bound(p, m.start(), m.end(), value)
                 if normalize_field(field) in INSTALLATION_FIELDS:
                     from .installation import fill_standard_paragraph
                     fill_standard_paragraph(p, normalize_field(field), rec)
@@ -986,22 +1041,26 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                                 'host': context.get('host'), 'rendered': value, 'required': requirement(field)['required'], **rec}
                 emitted.append(entry)
                 emitted_paragraphs.append((entry, p))
+                entry['rendered_character_ranges'] = [[m.start(), m.start() + len(value.replace('\n', ''))]]
+                bound_replacements[p].append(entry)
                 if normalize_field(field).startswith(('software_order.', 'licenses[].', 'servers[].summary.', 'servers[].hotfixes.', 'servers[].installation_folders.')) or normalize_field(field) in HISTORY_FIELDS or normalize_field(field) in ENGAGEMENT_FIELDS or normalize_field(field) in INSTALLATION_FIELDS or field in {'engagement.knowledge_transfer', 'licensing.summary'}:
-                    highlight_phrases(p, 'To be confirmed')
+                    highlight_phrases(p, 'To be confirmed', preserve_existing=True)
                 if rec.get('highlight'):
-                    highlight_phrases(p, value)
+                    highlight_range(p, *entry['rendered_character_ranges'][0])
             text = text_of(p)
             for m in reversed(list(re.finditer(r'SERVER_0[1-4]', text))):
                 field = 'servers['+context.get('host', 'unidentified')+'].summary.machine_name'
                 rec = resolver.resolve(field, context)
                 value = _printable(rec.get('value'))
-                replace_range(p, m.start(), m.end(), value)
+                replace_bound(p, m.start(), m.end(), value)
                 entry = {'field': field, 'source_field': 'server_01.summary.machine_name',
                                 'normalized_field': normalize_field(field), 'section': section_for(field),
                                 'location': location+':server-heading', 'host': context.get('host'),
                                 'rendered': value, 'required': True, **rec}
                 emitted.append(entry)
                 emitted_paragraphs.append((entry, p))
+                entry['rendered_character_ranges'] = [[m.start(), m.start() + len(value.replace('\n', ''))]]
+                bound_replacements[p].append(entry)
 
     for node in output_nodes:
         if node in remaining_nodes:continue
@@ -1061,8 +1120,8 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
             fill(node, context, f'body-origin-{origin_rule.get("original_index")}')
             if context.get('cover'):
                 from .cover import restore_cover_typography
-                restore_cover_typography(node, context['cover_index'])
-                highlight_phrases(node, 'To be confirmed')
+                restore_cover_typography(node, context['cover_origin'])
+                highlight_phrases(node, 'To be confirmed', preserve_existing=True)
     # Header fields and independent images use the same evidence policy.
     roots = {'word/document.xml': tree}
     for name in parts:
@@ -1156,13 +1215,22 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
         if e.get(f'{{{W}}}id') not in end_ids:
             e.getparent().remove(e)
     for name, root in roots.items():
-        highlight_phrases(root, MISSING)
+        highlight_phrases(root, MISSING, preserve_existing=True)
         parts[name] = _xml(root)
     for entry, paragraph in emitted_paragraphs:
         entry['document_part'] = next(name for name, root in roots.items() if paragraph.getroottree().getroot() is root)
         entry['paragraph_xpath'] = paragraph.getroottree().getpath(paragraph)
         value = entry['rendered'].replace('\n', '')
-        entry['matching_character_offsets'] = [m.start() for m in re.finditer(re.escape(value), text_of(paragraph))] if value else []
+        spans = entry.get('rendered_character_ranges')
+        if spans is None:
+            offsets = [match.start() for match in re.finditer(re.escape(value), text_of(paragraph))] if value else []
+            if len(offsets) > 1:
+                raise ValueError('A field needs an explicit source-bound occurrence: ' + entry['field'])
+            spans = entry['rendered_character_ranges'] = [[offset, offset + len(value)] for offset in offsets]
+        if spans is not None and any(text_of(paragraph)[start:end] != value for start, end in spans):
+            raise ValueError('Source-bound field no longer matches its rendered occurrence: ' + entry['field'])
+        entry['matching_character_offsets'] = ([start for start, _ in spans] if spans is not None else
+            [m.start() for m in re.finditer(re.escape(value), text_of(paragraph))] if value else [])
         if value and not entry['matching_character_offsets']:
             raise ValueError('A provenance value is absent from its emitted paragraph: '+entry['field'])
     generic_count = 0
@@ -1238,7 +1306,11 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
         if len(actual) != 1 or (value and value not in text_of(actual[0])):
             raise ValueError('Final document no longer matches its content provenance: ' + entry['field'])
         entry['paragraph_xpath'] = path
-        entry['matching_character_offsets'] = [m.start() for m in re.finditer(re.escape(value), text_of(actual[0]))] if value else []
+        spans = entry.get('rendered_character_ranges')
+        if spans is not None and any(text_of(actual[0])[start:end] != value for start, end in spans):
+            raise ValueError('Final source-bound field no longer matches its rendered occurrence: ' + entry['field'])
+        entry['matching_character_offsets'] = ([start for start, _ in spans] if spans is not None else
+            [m.start() for m in re.finditer(re.escape(value), text_of(actual[0]))] if value else [])
     for name, expected in contract['immutable_parts'].items():
         if hashlib.sha256(parts[name]).hexdigest() != expected:
             raise ValueError('Final confidentiality projection changed an immutable template resource: ' + name)
@@ -1293,7 +1365,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     sections.sort(key=lambda row: row['section'])
     from .document_validation import validate_document
     document_validation = validate_document(output, fields=emitted, expected_hosts=len(hosts),
-        identity=identity_check, architecture_mapping=architecture_mapping, sections=sections)
+        identity=identity_check, architecture_mapping=architecture_mapping, sections=sections, source_bundle=bundle)
     validation = {'status': 'passed', 'template_sha256': contract['neutral_template_sha256'],
                   'document_sha256': hashlib.sha256(output.read_bytes()).hexdigest(), 'body_tables': len(body.findall('w:tbl', NS)),
                   'original_template_tables': 63, 'server_instances': len(hosts), 'license_instances': len(licenses),
@@ -1318,6 +1390,9 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     from .engagement import EngagementData
     from .installation import InstallationData
     from .installation_distribution import DistributionData
+    from .key_configuration import ConfigurationData
+    from .log_locations import LogData
+    from .product_repositories import RepositoryData
     return {'document': str(output), 'architecture_artifacts': artifacts, 'toc_mapping': toc_mapping, 'coverage': {'fields': emitted, 'sections': sections,
             'summary': {'field_occurrences': len(emitted), 'statuses': status_counts},
             'template_sections': contract['chapters'], 'template_tables': contract['table_rules'],
@@ -1337,8 +1412,8 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
             'installation_introductions_mapping': InstallationData(resolver).mapping(),
             'installation_distribution_mapping': DistributionData(resolver).mapping(),
             'product_folders_mapping': __import__('app.platforms.sas94.product_folders', fromlist=['mapping']).mapping(resolver),
-            'key_configuration_mapping': __import__('app.platforms.sas94.key_configuration', fromlist=['ConfigurationData']).ConfigurationData(resolver).mapping(),
-            'log_locations_mapping': __import__('app.platforms.sas94.log_locations', fromlist=['LogData']).LogData(resolver).mapping(),
-            'product_repositories_mapping': __import__('app.platforms.sas94.product_repositories', fromlist=['RepositoryData']).RepositoryData(resolver).mapping(),
+            'key_configuration_mapping': section_model(ConfigurationData).mapping(),
+            'log_locations_mapping': section_model(LogData).mapping(),
+            'product_repositories_mapping': section_model(RepositoryData).mapping(),
             'hotfixes_mapping': __import__('app.platforms.sas94.hotfixes', fromlist=['HotfixData']).HotfixData(resolver).mapping(),
             'general_summary_mapping': __import__('app.platforms.sas94.general_summary',fromlist=['SummaryData']).SummaryData(resolver).mapping()}
