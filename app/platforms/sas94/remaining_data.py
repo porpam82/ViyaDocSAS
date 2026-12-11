@@ -241,6 +241,11 @@ class RemainingData:
         rows=self.declared_rows('report.custom_changes',['type','directory','filename','change','reason'],host)
         if rows:return unique([apply_defaults(row) for row in rows])
         for candidate in self.custom_candidates(host):
+            if not candidate['selection']['included_in_current_configuration']:
+                issue={'section':'custom','host':host,'kind':'retained_configuration_evidence',
+                       'reason':candidate['selection']['reason'],'candidate':candidate}
+                if issue not in self.issues:self.issues.append(issue)
+                continue
             rows.append(custom_row(candidate))
         return unique(rows)
 
@@ -248,7 +253,9 @@ class RemainingData:
         """Current settings and original-file evidence, separate from change history."""
         from .key_configuration import absolute
         groups=defaultdict(list)
-        from .custom_configuration import relevant, setting_lines
+        from .custom_configuration import relevant, setting_lines, source_selection
+        components=[row for row in self.r.inventory.get('discovered_components',[])
+                    if self.scope.belongs(row.get('scope',{}).get('host'),host)]
         file_references=list(self.r.inventory.get('configuration_file_references',[]))
         for fact in self.r.facts:
             if fact.get('key')=='inventory.collection_files' and isinstance(fact.get('value'),dict):
@@ -327,6 +334,8 @@ class RemainingData:
                        and r.get('source',{}).get('path')==path and r.get('source',{}).get('sha256')==digest
                        and self.scope.belongs(r.get('scope',{}).get('host'),host)]
             result.append({'directory':directory,'filename':filename,'source_path':path,'source_sha256':digest,
+                           'selection':source_selection([path,original.get('value') if original else None],
+                                                       components,self.scope.accepted),
                            'setting_lines':setting_lines(observations),
                            'source_text':self.m.record(snapshots,[r.get('value') for r in snapshots],
                                'Complete original file text with whitespace and quotes preserved; not executed.'),
@@ -375,7 +384,7 @@ class RemainingData:
         return unique(rows)
 
     def urls(self):
-        from .product_urls import valid_url, context_rows, relative_url, management_rows
+        from .product_urls import valid_url, context_rows, relative_url, management_rows, reconcile_management_labels
         rows=[]
         for row in self.r.inventory.get('endpoints',[]):
             value=row.get('url')
@@ -421,6 +430,7 @@ class RemainingData:
             label=self.m.prop(oid,key.removesuffix('url')+'legal.name')
             rows.append({'product':label if label.get('value') else self.product(oid),
                          'url':value if valid else relative_url(self,oid,key,value,rows)})
+        rows = reconcile_management_labels(self, rows)
         # Enrich URL-only legacy logs from an exact independently owned URL,
         # retaining both sources. Never associate applications by port alone.
         for row in rows:

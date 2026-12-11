@@ -222,19 +222,84 @@ def apply_authorized_values(root, *, reuse_lasr_host=False, library_review=False
     return changes
 
 
+def compact_architecture_panels(root):
+    """Remove forced panel breaks only when the entire generated group fits."""
+    body=root.find('w:body',NS)
+    sections=root.findall('.//w:sectPr',NS)
+    if body is None or len(sections)!=1 or sections[0].getparent() is not body:return 0
+    size=sections[0].find('w:pgSz',NS);margin=sections[0].find('w:pgMar',NS)
+    columns=sections[0].find('w:cols',NS)
+    if size is None or margin is None:return 0
+    if columns is not None and (columns.get(W+'num','1')!='1' or len(columns)):return 0
+    try:
+        edges={key:int(margin.get(W+key)) for key in ('top','bottom','left','right')}
+        edges['gutter']=int(margin.get(W+'gutter','0'))
+        if any(value<0 for value in edges.values()):return 0
+        height=int(size.get(W+'h'))-edges['top']-edges['bottom']
+        width=int(size.get(W+'w'))-edges['left']-edges['right']-edges['gutter']
+    except (TypeError,ValueError):return 0
+    # One inch remains for the chapter heading and paragraph line/spacing
+    # variation. Larger multi-host groups keep their existing page boundaries.
+    available=(height-1440)*635
+    panels=[]
+    for index,node in enumerate(body):
+        named=[p for p in node.findall('.//wp:docPr',NS)
+               if p.get('name','').startswith('SAS94 Architecture panel ')]
+        if not named:continue
+        # A changed/captioned panel cannot disappear from the group measurement.
+        # Only the exact simple structure produced by apply_architecture qualifies.
+        if len(named)!=1 or node.tag!=W+'p' or text_of(node).strip():return 0
+        match=re.fullmatch(r'SAS94 Architecture panel ([1-9][0-9]*)',named[0].get('name',''))
+        if not match:return 0
+        drawings=node.findall('w:r/w:drawing/wp:inline',NS)
+        if (len(drawings)!=1 or len(node.findall('.//w:drawing',NS))!=1
+                or drawings[0].find('wp:docPr',NS) is not named[0]):return 0
+        paragraph=node.find('w:pPr',NS)
+        if (paragraph is None or any(p.tag not in {W+'spacing',W+'jc',W+'keepNext'} for p in paragraph)
+                or any(p.tag not in {W+'pPr',W+'r'} for p in node)):return 0
+        runs=node.findall('w:r',NS);number=int(match[1])
+        if len(runs)!=(1 if number==1 else 2):return 0
+        picture_run=runs[-1]
+        if len(picture_run)!=1 or picture_run[0].tag!=W+'drawing' or len(picture_run[0])!=1:return 0
+        page_break=None
+        if number>1:
+            if len(runs[0])!=1 or runs[0][0].tag!=W+'br' or runs[0][0].get(W+'type')!='page':return 0
+            page_break=runs[0][0]
+        extent=drawings[0].find('wp:extent',NS);effect=drawings[0].find('wp:effectExtent',NS)
+        spacing=node.find('w:pPr/w:spacing',NS)
+        if (spacing is None or spacing.get(W+'lineRule')!='auto' or spacing.get(W+'line')!='240'
+                or any(key not in {W+'before',W+'after',W+'line',W+'lineRule'} for key in spacing.attrib)):
+            return 0
+        try:
+            cy=int(extent.get('cy'));cx=int(extent.get('cx'))
+            extra=[int(spacing.get(W+key,'0'))*635 for key in ('before','after')]
+            effects=[int(effect.get(key,'0')) for key in ('t','b')] if effect is not None else []
+        except (AttributeError,TypeError,ValueError):return 0
+        if cy<=0 or cx<=0 or cx>width*635 or any(v<0 for v in [*extra,*effects]):return 0
+        panels.append((index,number,node,cy+sum(extra)+sum(effects),page_break))
+    if (len(panels)<2 or available<=0 or sum(p[3] for p in panels)>available
+            or [p[1] for p in panels]!=list(range(1,len(panels)+1))
+            or [p[0] for p in panels]!=list(range(panels[0][0],panels[0][0]+len(panels)))):
+        return 0
+    removed=0
+    for _,_,node,_,br in panels[1:]:
+        node.remove(br.getparent());removed+=1
+    if removed:
+        for _,_,node,_,_ in panels[:-1]:setprop(props(node,'pPr'),'keepNext')
+    return removed
+
+
 def format_body(root):
     body=root.find('w:body',NS);nodes=list(body);front_end=next(i for i,n in enumerate(nodes) if n.tag==W+'tbl')
     counts=Counter()
     for i,p in enumerate(nodes):
         if p.tag!=W+'p': continue
-        pp=props(p,'pPr');style=pp.find(W+'pStyle');id=style.get(W+'val','') if style is not None else ''
         if i<front_end:
-            # Preserve the original upper cover and anchored client logo. Reduce
-            # only the redundant bottom spacer block so Version/Date fit together.
-            if 35<=i<=43 and not text_of(p).strip():
-                setprop(pp,'spacing',before=0,after=0,line=80,lineRule='exact');counts['cover_spacers']+=1
-            if text_of(p).strip().startswith('Version:'):setprop(pp,'keepNext')
+            # Empty cover paragraphs position anchored artwork as well as text.
+            # Their indices and heights are not redundant body spacing: changing
+            # them can move Version/Date behind the customer-logo placeholder.
             continue
+        pp=props(p,'pPr');style=pp.find(W+'pStyle');id=style.get(W+'val','') if style is not None else ''
         if re.fullmatch(r'(?:Heading|DocBHead)[1-4]',id) and text_of(p).strip():
             remove(pp,'spacing','rPr','ind','tabs')
             for rp in p.findall('w:r/w:rPr',NS):remove(rp,'rFonts','sz','szCs','b','bCs','color')
@@ -289,14 +354,26 @@ def format_body(root):
         for row in rows:
             if len(text_of(row))<1200 and len(row.findall('.//w:br',NS))<15:
                 setprop(props(row,'trPr'),'cantSplit')
+    removed=compact_architecture_panels(root)
+    if removed:counts['fitting_architecture_page_breaks_removed']=removed
     return dict(counts)
+
+
+def _review_package(source):
+    """Inspect the ZIP envelope before projecting it into a unique part map."""
+    with ZipFile(source) as z:
+        if z.testzip():raise ValueError('Input ZIP CRC error')
+        infos=z.infolist();names=[info.filename for info in infos]
+        if len(names)!=len(set(names)):raise ValueError('Duplicate document package parts.')
+        if z.comment or any(info.comment or info.extra for info in infos):
+            raise ValueError('Unprojected ZIP metadata in review input.')
+        parts={info.filename:z.read(info.filename) for info in infos}
+    return infos,parts
 
 
 def review(source, output, *, reuse_lasr_host=False, library_review=False, architecture_reference=False):
     source,output=Path(source),Path(output)
-    with ZipFile(source) as z:
-        if z.testzip():raise ValueError('Input ZIP CRC error')
-        infos=z.infolist();parts={i.filename:z.read(i.filename) for i in infos}
+    infos,parts=_review_package(source)
     field_audit=inspect_fields(parts)
     if field_audit['errors']:raise ValueError(field_audit['errors'])
     if any(r['type']!='hyperlink' for r in field_audit['external_relationships']):
@@ -367,7 +444,10 @@ def review(source, output, *, reuse_lasr_host=False, library_review=False, archi
                     if len(cells)==2:details[text_of(cells[0]).strip()]=text_of(cells[1]).strip()
         for node in core:
             name=etree.QName(node).localname
-            value=details.get('Document Name:') if name=='title' else details.get('Document Author:') if name=='creator' else None
+            # The visible author belongs in Document Details. The generated
+            # package deliberately clears its hidden creator property; a layout
+            # review must not restore it from the visible table.
+            value=details.get('Document Name:') if name=='title' else None
             if name=='modified':value=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
             if value and node.text!=value:
                 metadata_changes.append({'field':name,'before':node.text,'after':value,'source':'Document Details / current edit time'})
@@ -400,13 +480,16 @@ def review(source, output, *, reuse_lasr_host=False, library_review=False, archi
     ends=Counter(m.get(W+'id') for m in root.findall('.//w:bookmarkEnd',NS));assert starts==ends
     from .word_integrity import repair_paragraph_ids
     paragraph_ids = repair_paragraph_ids(parts)
+    from ...documents.confidentiality import validate_docx_confidentiality
+    confidentiality = validate_docx_confidentiality(parts)
     output.parent.mkdir(parents=True,exist_ok=True)
     with ZipFile(output,'x') as z:
-        for info in infos:z.writestr(info,parts[info.filename])
+        for info in infos:z.writestr(info.filename,parts[info.filename],compress_type=info.compress_type)
     return {'source':str(source),'source_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
         'output':str(output),'output_sha256':hashlib.sha256(output.read_bytes()).hexdigest(),
         'structural_repairs':repairs,'property_containers_reordered':corrected,'value_changes':values,
         'paragraph_identifier_repair':paragraph_ids,'styles_restored_from_controlled_template':True,
+        'confidentiality':confidentiality,
         'core_metadata_changes':metadata_changes,
         'layout':layout,'toc':toc,'fields_before':field_audit,'fields_after':inspect_fields(parts),
         'technical_text_preserved_except_declared_changes':True,'image_bytes_preserved':image_change is None,
@@ -421,8 +504,7 @@ def paginate(source, output, pagination):
     if (pagination.get('source_sha256')!=hashlib.sha256(source.read_bytes()).hexdigest()
             or not pagination.get('source_unchanged') or pagination.get('status')!='passed'):
         raise ValueError('Pagination does not describe this unchanged document')
-    with ZipFile(source) as z:
-        infos=z.infolist();parts={i.filename:z.read(i.filename) for i in infos}
+    infos,parts=_review_package(source)
     root=etree.fromstring(parts['word/document.xml'])
     changes=refresh_pages(root,pagination)
     xml=lambda x:etree.tostring(x,encoding='UTF-8',xml_declaration=True,standalone=True)
@@ -452,7 +534,10 @@ def paginate(source, output, pagination):
         parts['docProps/app.xml']=xml(app)
     update=etree.fromstring(parts['word/settings.xml']).find(W+'updateFields')
     assert update is None or update.get(W+'val') in {'false','0','off'}
+    from ...documents.confidentiality import validate_docx_confidentiality
+    confidentiality = validate_docx_confidentiality(parts)
     with ZipFile(output,'x') as z:
-        for info in infos:z.writestr(info,parts[info.filename])
+        for info in infos:z.writestr(info.filename,parts[info.filename],compress_type=info.compress_type)
     return {'toc':changes,'pages':pagination['pages'],'source_sha256':pagination['source_sha256'],
-            'output_sha256':hashlib.sha256(output.read_bytes()).hexdigest(),'open_time_update':False}
+            'output_sha256':hashlib.sha256(output.read_bytes()).hexdigest(),'open_time_update':False,
+            'confidentiality':confidentiality}

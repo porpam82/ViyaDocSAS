@@ -38,7 +38,7 @@ ENGAGEMENT_DATES= CUSTOMER_CONTACTS= SAS_CONTACTS= ENGAGEMENT_PREPARATION= ENGAG
 DEPOT= PLAN= LOG_ROOTS= ADDITIONAL_ROOTS= GRID_ROOT= PM_ROOT= PM_BIN= PM_OBSERVED=no META_HOST= META_PORT=8561 META_REPOSITORY=Foundation META_USER= ACCOUNT_TYPE=technical TLS_CA=
 META_PORT_SET=no META_REPOSITORY_SET=no
 OFFLINE=no NONINTERACTIVE=no YES=no SKIP_SAS=no
-FILE_CONTENT=original
+FILE_CONTENT=extracts
 SKIP_METADATA=no
 METADATA_TIER=no METAPARMS_FILE= METAPARMS_PUBLIC= METAPARMS_STATUS=not_found
 SAS_HOMES= CONFIG_ROOTS= SELECTED_ROLES= INCLUDE_ADDITIONAL=yes INCLUDE_SET=no
@@ -60,7 +60,14 @@ os_accounts_valid() {
   clean_text "$1" || return 1
   printf '%s\n' "$1" | awk -F, 'NF<1 || NF>32 {exit 1} {for(i=1;i<=NF;i++) if($i!~/^[A-Za-z_][A-Za-z0-9_.@-]*[$]?$/) exit 1}'
 }
-clean_text() { [ -n "$1" ] && [ "${#1}" -le 4096 ] && ! printf '%s' "$1" | grep '[[:cntrl:]]' >/dev/null 2>&1; }
+clean_text() {
+  # LC_ALL=C is set before argument validation. A shell character class avoids
+  # a grep process on every filesystem safety check and also rejects newline
+  # (grep treats it as a record separator, so the former check missed it).
+  [ -n "$1" ] && [ "${#1}" -le 4096 ] || return 1
+  case $1 in *[[:cntrl:]]*) return 1;; esac
+  return 0
+}
 absolute_path() {
   case $1 in /*) ;; *) return 1;; esac
   case $1 in //*|*/../*|*/..|*/./*|*/.|*"$NL"*|*"$TAB"*) return 1;; esac
@@ -427,7 +434,7 @@ Opções: --client --environment --server-label --roles --output-root
         --account-type --skip-sas --offline --non-interactive --yes
         --skip-metadata (recolher ficheiros e SAS local sem consulta Metadata)
         --include-additional yes|no
-        --file-content original|extracts (default: original; parse na aplicação)
+        --file-content extracts|original (default: extracts; projeções técnicas filtradas)
 --sas-home e --config-root são repetíveis; --roles orienta, não limita a descoberta.
 Limites: --max-files --max-depth --max-file-bytes --max-total-bytes
          --sas-timeout --command-timeout --scan-seconds
@@ -802,6 +809,7 @@ printf 'Source file\tCollection status\tContent delivered\tPackage file\tDetail\
 : > "$OUT/evidence/files.jsonl"; : > "$OUT/validation/events.jsonl"; : > "$S94_PRIVATE/seen"; : > "$S94_PRIVATE/matched"
 : > "$OUT/evidence/original-files.jsonl"
 : > "$S94_PRIVATE/original-directories"
+: > "$S94_PRIVATE/command-audit.jsonl"
 ORIGINAL_COUNT=0 ORIGINAL_BYTES=0 ORIGINAL_DIR_COUNT=0 ORIGINAL_INDEX_BYTES=0
 RAW_COMMAND_COUNT=0
 FACT_HOST=$OBSERVED_HOST; [ "$OFFLINE" = no ] || FACT_HOST=
@@ -815,7 +823,7 @@ PROJECTION_COUNT=0 PROJECTION_BYTES=0
 event() {
   S94_PROBE=$1 S94_EVENT_STATUS=$2 S94_DETAIL=$3 S94_EVENT_SOURCE=${4:-} S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
   awk -f "$JSON_AWK" -f - >> "$OUT/validation/events.jsonl" <<'AWK'
-BEGIN { print "{\"probe\":" s94_string(ENVIRON["S94_PROBE"]) ",\"status\":" jquote(ENVIRON["S94_EVENT_STATUS"]) ",\"outcome\":" jquote(s94_outcome(ENVIRON["S94_EVENT_STATUS"],ENVIRON["S94_DETAIL"])) ",\"detail\":" s94_string(ENVIRON["S94_DETAIL"]) ",\"source\":" s94_string(ENVIRON["S94_EVENT_SOURCE"]) ",\"host\":" (host!=""?s94_string(host):"null") ",\"collected_utc\":" jquote(collected_at) "}" }
+BEGIN { print "{\"probe\":" s94_string(ENVIRON["S94_PROBE"]) ",\"status\":" jquote(ENVIRON["S94_EVENT_STATUS"]) ",\"outcome\":" jquote(s94_outcome(ENVIRON["S94_EVENT_STATUS"],ENVIRON["S94_DETAIL"])) ",\"diagnostic_class\":" jquote(s94_diagnostic_class(ENVIRON["S94_EVENT_STATUS"],ENVIRON["S94_DETAIL"])) ",\"detail\":" s94_string(ENVIRON["S94_DETAIL"]) ",\"source\":" s94_string(ENVIRON["S94_EVENT_SOURCE"]) ",\"host\":" (host!=""?s94_string(host):"null") ",\"collected_utc\":" jquote(collected_at) "}" }
 AWK
 }
 scalar_fact() {
@@ -843,10 +851,11 @@ inventory() {
     case $1 in /*) printf 'outcome\t%s\t%s\t%s\t%s\t%s\n' "$1" "$6" "$7" "$3" "$2" >> "$S94_DISCOVERY_OUTCOMES";; esac
   fi
   S94_FILE=$1 S94_BYTES=$2 S94_HASH=$3 S94_RULE=$4 S94_ROLES=$5 S94_FILE_STATUS=$6 S94_REASON=$7 S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
-  S94_CONTENT_PATH=${8:-} S94_CONTENT_KIND=${9:-} S94_CONTENT_PARSER=${10:-} S94_FILES_REPORT=$OUT/reports/collected-files.txt \
+  S94_CONTENT_PATH=${8:-} S94_CONTENT_KIND=${9:-} S94_CONTENT_PARSER=${10:-} S94_FILE_MTIME=${11:-} S94_FILES_REPORT=$OUT/reports/collected-files.txt \
   awk -f "$JSON_AWK" -f - >> "$OUT/evidence/files.jsonl" <<'AWK'
 BEGIN {
- n=ENVIRON["S94_BYTES"]; h=ENVIRON["S94_HASH"]; r=ENVIRON["S94_RULE"]; lifecycle=""
+ n=ENVIRON["S94_BYTES"]; h=ENVIRON["S94_HASH"]; r=ENVIRON["S94_RULE"]; lifecycle=""; mtime=ENVIRON["S94_FILE_MTIME"]
+ if(r=="operational_log_inventory")lifecycle=",\"modified_epoch\":" (mtime~/^[0-9]+$/?mtime:"null") ",\"content_read\":false"
  if(r~/^lifecycle_(reference|historical_candidate|payload)$/) {sub(/^lifecycle_/,"",r);lifecycle=",\"lifecycle\":" jquote(r)}
  p=ENVIRON["S94_CONTENT_PATH"]; cs=p!=""?"sanitized_fields":"not_exported"
  content=p!=""?"{\"path\":" s94_string(p) ",\"format\":\"sanitized_projection\",\"original_copy\":false,\"status\":" jquote(ENVIRON["S94_FILE_STATUS"]) "}":"null"
@@ -855,7 +864,7 @@ BEGIN {
    cs="original"; content="null"
    original="{\"path\":" s94_string(p) ",\"format\":\"original\",\"original_copy\":true,\"status\":\"completed\",\"parser\":" jquote(ENVIRON["S94_CONTENT_PARSER"]) "}"
  }
- print "{\"path\":" s94_string(ENVIRON["S94_FILE"]) ",\"bytes\":" (n~/^[0-9]+$/?n:"null") ",\"sha256\":" (length(h)==64?jquote(h):"null") ",\"rule\":" s94_string(ENVIRON["S94_RULE"]) ",\"roles\":" s94_string(ENVIRON["S94_ROLES"]) ",\"status\":" jquote(ENVIRON["S94_FILE_STATUS"]) ",\"outcome\":" jquote(s94_outcome(ENVIRON["S94_FILE_STATUS"],ENVIRON["S94_REASON"])) ",\"reason\":" s94_string(ENVIRON["S94_REASON"]) lifecycle ",\"content_status\":" jquote(cs) ",\"collected_content\":" content ",\"original_content\":" original ",\"host\":" (host!=""?jquote(host):"null") ",\"collected_utc\":" jquote(collected_at) "}"
+ print "{\"path\":" s94_string(ENVIRON["S94_FILE"]) ",\"bytes\":" (n~/^[0-9]+$/?n:"null") ",\"sha256\":" (length(h)==64?jquote(h):"null") ",\"rule\":" s94_string(ENVIRON["S94_RULE"]) ",\"roles\":" s94_string(ENVIRON["S94_ROLES"]) ",\"status\":" jquote(ENVIRON["S94_FILE_STATUS"]) ",\"outcome\":" jquote(s94_outcome(ENVIRON["S94_FILE_STATUS"],ENVIRON["S94_REASON"])) ",\"diagnostic_class\":" jquote(s94_diagnostic_class(ENVIRON["S94_FILE_STATUS"],ENVIRON["S94_REASON"])) ",\"reason\":" s94_string(ENVIRON["S94_REASON"]) lifecycle ",\"content_status\":" jquote(cs) ",\"collected_content\":" content ",\"original_content\":" original ",\"host\":" (host!=""?jquote(host):"null") ",\"collected_utc\":" jquote(collected_at) "}"
  print (safe(ENVIRON["S94_FILE"])?ENVIRON["S94_FILE"]:"[omitted]") "\t" ENVIRON["S94_FILE_STATUS"] "\t" cs "\t" p "\t" (safe(ENVIRON["S94_REASON"])?ENVIRON["S94_REASON"]:"[omitted]") >> ENVIRON["S94_FILES_REPORT"]
 }
 AWK
@@ -1061,17 +1070,72 @@ capture_command_outputs() {
     fi
   done
 }
+capture_identity_output() {
+  # The default projection package still needs original identity bytes for the
+  # report's source-backed identity gate. Keep only a successful, single hostname
+  # line from these two fixed commands, never arbitrary stdout or stderr.
+  case $rb_name in hostname|hostname_short|fqdn) ;; *) return 1;; esac
+  [ "$CMD_STATE" = completed ] && [ "$CMD_RC" -eq 0 ] || return 1
+  if ! awk 'NR!=1 || length($0)<1 || length($0)>253 || $0!~/^[A-Za-z0-9][A-Za-z0-9_.-]*$/ {bad=1}
+             END {exit (bad || NR!=1)}' "$CMD_OUT"; then
+    event identity_capture partial invalid_hostname_output "$rb_command"; return 1
+  fi
+  ic_counter=0
+  [ ! -f "$S94_PRIVATE/command-counter" ] || ic_counter=$(cat "$S94_PRIVATE/command-counter")
+  case $ic_counter in ''|*[!0-9]*) event identity_capture partial invalid_command_counter; return 1;; esac
+  ic_counter=$((ic_counter+1))
+  [ "$ic_counter" -le 999999 ] || return 1
+  printf '%s\n' "$ic_counter" > "$S94_PRIVATE/command-counter"
+  ic_path=gerados/comandos/$(printf '%06d' "$ic_counter")-$rb_name/stdout.txt
+  S94_CAPTURE_CWD=$rb_cwd S94_CAPTURE_PROBE=$rb_name S94_CAPTURE_STATUS=$CMD_STATE S94_CAPTURE_EXIT_CODE=$CMD_RC
+  export_original_file "$CMD_OUT" "$ic_path" command:stdout "$rb_command" command
+}
+audit_command() {
+  # Keep execution metadata in both content modes, without exporting streams.
+  # safe() also rejects the loaded Metadata secret if it occurs in a path.
+  ca_finished=$(date -u '+%s %Y-%m-%dT%H:%M:%SZ')
+  S94_AUDIT_PROBE=$rb_name S94_AUDIT_COMMAND=$rb_command S94_AUDIT_CWD=$rb_cwd \
+  S94_AUDIT_STARTED=$rb_started S94_AUDIT_FINISHED=$ca_finished \
+  S94_AUDIT_STATE=$CMD_STATE S94_AUDIT_RC=$CMD_RC S94_AUDIT_TIMEOUT=$rb_seconds \
+  S94_AUDIT_STDOUT=$(bytes "$CMD_OUT") S94_AUDIT_STDERR=$(bytes "$S94_PRIVATE/command.err") \
+    awk -f "$JSON_AWK" -f - "$S94_PRIVATE/command-audit-arguments" > "$S94_PRIVATE/command-audit-entry" <<'AWK' || fail 'Falha no registo dos comandos.'
+BEGIN {command=ENVIRON["S94_AUDIT_COMMAND"]; permitted=safe(command)}
+{
+  # Check original arguments as well as their quoted representation: shell
+  # quoting an apostrophe must not evade exact loaded-secret detection.
+  if(!safe($0) || tolower($0)~/^--?(password|passwd|pwd|metapass|secret|token|credential)(=|$)/) permitted=0
+}
+END {
+  split(ENVIRON["S94_AUDIT_STARTED"],start," "); split(ENVIRON["S94_AUDIT_FINISHED"],finish," ")
+  elapsed="null"
+  if(start[1]~/^[0-9]+$/ && finish[1]~/^[0-9]+$/ && finish[1]+0>=start[1]+0) elapsed=finish[1]-start[1]
+  print "{\"probe\":" s94_string(ENVIRON["S94_AUDIT_PROBE"]) ",\"command\":" (permitted?s94_string(command):"null") ",\"command_status\":" jquote(permitted?"recorded":"omitted_sensitive_or_invalid") ",\"cwd\":" s94_string(ENVIRON["S94_AUDIT_CWD"]) ",\"started_utc\":" s94_string(start[2]) ",\"finished_utc\":" s94_string(finish[2]) ",\"elapsed_seconds\":" elapsed ",\"time_basis\":\"wall_clock_seconds\",\"timeout_seconds\":" (ENVIRON["S94_AUDIT_TIMEOUT"]+0) ",\"status\":" jquote(ENVIRON["S94_AUDIT_STATE"]) ",\"exit_code\":" (ENVIRON["S94_AUDIT_RC"]+0) ",\"stdout_bytes\":" (ENVIRON["S94_AUDIT_STDOUT"]+0) ",\"stderr_bytes\":" (ENVIRON["S94_AUDIT_STDERR"]+0) "}"
+}
+AWK
+  # Reserve the JSON wrapper and each array separator, not just JSONL bytes.
+  ca_bytes=128
+  [ ! -f "$S94_PRIVATE/command-audit-bytes" ] || ca_bytes=$(cat "$S94_PRIVATE/command-audit-bytes")
+  ca_new=$(bytes "$S94_PRIVATE/command-audit-entry")
+  ca_new=$((ca_new+1))
+  if [ $((ca_bytes+ca_new)) -gt 16777216 ]; then
+    event command_audit partial command_audit_byte_limit
+    return
+  fi
+  cat "$S94_PRIVATE/command-audit-entry" >> "$S94_PRIVATE/command-audit.jsonl" || fail 'Falha no registo dos comandos.'
+  printf '%s\n' "$((ca_bytes+ca_new))" > "$S94_PRIVATE/command-audit-bytes"
+}
 run_bounded() {
   rb_name=$1 rb_seconds=$2; shift 2
   rb_command= rb_separator= rb_cwd=${COMMAND_CWD:-$S94_PRIVATE}
-  if [ "${FILE_CONTENT:-extracts}" = original ]; then
-    for rb_argument do rb_command=$rb_command$rb_separator$(registry_quote "$rb_argument"); rb_separator=' '; done
-  fi
+  printf '%s\n' "$@" > "$S94_PRIVATE/command-audit-arguments"
+  for rb_argument do rb_command=$rb_command$rb_separator$(registry_quote "$rb_argument"); rb_separator=' '; done
+  rb_started=$(date -u '+%s %Y-%m-%dT%H:%M:%SZ')
   CMD_OUT=$S94_PRIVATE/command.out CMD_STATE=not_available CMD_RC=127
   : > "$CMD_OUT"
   : > "$S94_PRIVATE/command.err"
   if ! has "$1"; then
     event "$rb_name" not_available command_missing "$1"
+    audit_command
     [ "${FILE_CONTENT:-extracts}" != original ] || capture_command_outputs
     return 0
   fi
@@ -1113,6 +1177,7 @@ run_bounded() {
     if [ "$CMD_RC" -eq 0 ]; then event "$rb_name" completed command_returned_zero
     else CMD_STATE=failed; event "$rb_name" failed "command_exit_$CMD_RC"; fi
   fi
+  audit_command
   [ "${FILE_CONTENT:-extracts}" != original ] || capture_command_outputs
 }
 system_parse() {
@@ -1154,18 +1219,26 @@ system_file() {
 }
 collect_linux() {
   if [ "$OFFLINE" = yes ]; then event linux not_applicable offline_files_only; return; fi
+  run_bounded hostname "$COMMAND_TIMEOUT" uname -n
+  if [ "$FILE_CONTENT" != original ]; then
+    capture_identity_output || scalar_fact system system.hostname "$OBSERVED_HOST" 'uname -n' hostname
+  fi
+  run_bounded hostname_short "$COMMAND_TIMEOUT" hostname -s
+  if [ "$FILE_CONTENT" != original ]; then
+    capture_identity_output || event identity_capture partial original_short_hostname_unavailable 'hostname -s'
+  fi
   if [ "$FILE_CONTENT" = original ]; then
-    run_bounded hostname "$COMMAND_TIMEOUT" uname -n
     run_bounded kernel "$COMMAND_TIMEOUT" uname -r
     run_bounded architecture "$COMMAND_TIMEOUT" uname -m
   else
-    scalar_fact system system.hostname "$OBSERVED_HOST" 'uname -n' hostname
     scalar_fact system system.kernel "$(uname -r)" 'uname -r' kernel
     scalar_fact hardware system.architecture "$(uname -m)" 'uname -m' architecture
   fi
   run_bounded fqdn "$COMMAND_TIMEOUT" hostname -f
   if [ "$FILE_CONTENT" != original ]; then
-    if [ "$CMD_STATE" = completed ]; then scalar_fact system system.fqdn "$(cat "$CMD_OUT")" 'hostname -f' fqdn; else scalar_fact system system.fqdn '' 'hostname -f' fqdn not_found; fi
+    if ! capture_identity_output; then
+      if [ "$CMD_STATE" = completed ]; then scalar_fact system system.fqdn "$(cat "$CMD_OUT")" 'hostname -f' fqdn; else scalar_fact system system.fqdn '' 'hostname -f' fqdn not_found; fi
+    fi
   fi
   if readable_file /etc/os-release; then system_file os system /etc/os-release; else system_file os system /usr/lib/os-release; fi
   system_file cpu hardware /proc/cpuinfo
@@ -1292,7 +1365,7 @@ registry_generate() {
   rg_state=not_available rg_detail=registry_inputs_unavailable rg_rc= rg_output_hash= rg_output_bytes= rg_jar_hash= rg_xml_hash=
   rg_time=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
   rg_out=$S94_PRIVATE/viewregistry-$rg_index-$rg_scope
-  rg_command="cd $(registry_quote "$rg_dir") && $(registry_quote "$rg_java") -jar $(registry_quote "$rg_jar")"
+  rg_command="cd $(registry_quote "$rg_dir") && $(registry_quote "$rg_java") $(registry_quote "-Djava.io.tmpdir=$rg_out") $(registry_quote "-Duser.home=$rg_out") -XX:-UsePerfData $(registry_quote "-XX:ErrorFile=$rg_out/hs_err_pid%p.log") -jar $(registry_quote "$rg_jar")"
   [ "$rg_scope" != all ] || rg_command="$rg_command -all"
   rg_command="$rg_command -out $(registry_quote "$rg_out")"
   if ! readable_dir "$rg_dir" || ! readable_file "$rg_jar" || ! readable_file "$rg_xml"; then registry_result; return; fi
@@ -1303,7 +1376,9 @@ registry_generate() {
     case $rg_input in "$rg_jar") rg_jar_hash=$HASH;; *) rg_xml_hash=$HASH;; esac
   done
   if ! mkdir -m 700 "$rg_out"; then rg_state=failed; rg_detail=registry_output_directory_failed; registry_result; return; fi
-  set -- "$rg_java" -jar "$rg_jar"
+  # TMPDIR alone does not control java.io.tmpdir or HotSpot perfdata. Keep
+  # auxiliary JVM files private as well as the explicit ViewRegistry output.
+  set -- "$rg_java" "-Djava.io.tmpdir=$rg_out" "-Duser.home=$rg_out" -XX:-UsePerfData "-XX:ErrorFile=$rg_out/hs_err_pid%p.log" -jar "$rg_jar"
   [ "$rg_scope" != all ] || set -- "$@" -all
   set -- "$@" -out "$rg_out"
   COMMAND_CWD=$rg_dir
@@ -1413,6 +1488,33 @@ collect_registry() {
   done < "$S94_PRIVATE/registry-homes"
   [ "$rg_index" -gt 0 ] || event viewregistry not_available registry_home_unavailable
 }
+reference_source_override() {
+  # Explicit source choices and observed runtime references take precedence
+  # over a schema/location classification of vendor reference material.
+  case $2 in explicit_*) return 0;; esac
+  [ "$1" != "${PLAN:-}" ] || return 0
+  # Runtime executable/working-directory discovery also adds "additional"
+  # catalog views. Only the separately saved operator choices authorize a
+  # recursive source override; a service working at Lev1 does not select every
+  # vendor resource below the level as active configuration.
+  if [ -f "$S94_PRIVATE/discovery-additional-roots" ]; then
+    while IFS= read -r px_root; do
+      while [ "${px_root%/}" != "$px_root" ]; do px_root=${px_root%/}; done
+      [ -n "$px_root" ] || continue
+      case $1 in "$px_root"|"$px_root"/*) return 0;; esac
+    done < "$S94_PRIVATE/discovery-additional-roots"
+  fi
+  discovery_has_runtime_reference "$1" && return 0
+  # A directly observed runtime source directory still protects its immediate
+  # files. Do not inherit this exception recursively from an ancestor root.
+  [ -f "$S94_PRIVATE/discovery-observations" ] || return 1
+  S94_REFERENCE_PARENT=${1%/*} awk -F '\t' '
+    $1=="link" && ($3=="process" || $3=="service") && $5=="command" {
+      p=$2; sub(/\/+$/,"",p)
+      if(p!="" && p==ENVIRON["S94_REFERENCE_PARENT"]) found=1
+    }
+    END {exit !found}' "$S94_PRIVATE/discovery-observations"
+}
 process_file() {
   pf_path=$1 pf_mode=$2 pf_rule=$3 pf_roles=$4
   # An already present TXT has no proven refresh time or ViewRegistry options.
@@ -1427,7 +1529,7 @@ process_file() {
   absolute_safe "$pf_path" || { inventory "$pf_path" '' '' "$pf_rule" "$pf_roles" not_available unsafe_path_or_link; return; }
   grep -F -x "$pf_path" "$S94_PRIVATE/seen" >/dev/null 2>&1 && return
   printf '%s\n' "$pf_path" >> "$S94_PRIVATE/seen"
-  [ -f "$pf_path" ] && [ -r "$pf_path" ] || { inventory "$pf_path" '' '' "$pf_rule" "$pf_roles" not_available missing_or_unreadable; return; }
+  [ -f "$pf_path" ] && { [ "$pf_mode" = inventory ] || [ -r "$pf_path" ]; } || { inventory "$pf_path" '' '' "$pf_rule" "$pf_roles" not_available missing_or_unreadable; return; }
   file_size "$pf_path" || { inventory "$pf_path" '' '' "$pf_rule" "$pf_roles" not_available size_unavailable; return; }
   case $pf_rule in lifecycle_reference|lifecycle_historical_candidate|lifecycle_payload)
     inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" partial "${pf_rule#lifecycle_}_content_not_interpreted_or_used_as_live_configuration"
@@ -1444,6 +1546,15 @@ process_file() {
     case $pf_path in /etc/init.d/*) pf_mode=service_control;; esac
   fi
   if [ "$pf_mode" = inventory ]; then
+    if [ "$pf_rule" = operational_log_inventory ]; then
+      pf_mtime=
+      # stat reads inode metadata; never hash, tail, grep or decompress a log.
+      if has stat; then pf_mtime=$(stat -c %Y -- "$pf_path" 2>/dev/null) || pf_mtime=; fi
+      case $pf_mtime in *[!0-9]*) pf_mtime=;; esac
+      inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" completed metadata_only_not_read_or_executed '' '' '' "$pf_mtime"
+      scalar_fact logs sas.log_locations "$pf_path" "$pf_path" 'operational log filename and filesystem metadata only; contents not read; active use not established' confirmed filesystem_inventory
+      return
+    fi
     inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" completed metadata_only_not_read_or_executed
     case $pf_path in /etc/init.d/*)
       S94_INIT_PATH=$pf_path S94_SOURCE=$pf_path S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
@@ -1464,6 +1575,30 @@ AWK
   TOTAL_BYTES=$((TOTAL_BYTES+pf_read))
   hash_file "$S94_PRIVATE/input" || event source_hash failed hash_failed "$pf_path"
   pf_hash=$HASH
+  # Classify only the bounded bytes whose hash is recorded here. Vendor UI
+  # descriptors, text bundles and documented examples are not server settings.
+  # Unknown/malformed shapes remain eligible for the normal parser/copy path.
+  pf_reference_parser=
+  case $pf_mode:$pf_path in
+    xml:*/sas_webapps/*.war/*|xml:*/javadoc/javadoc-images/example*-cache.xml)
+      pf_reference_parser=xml_classification;;
+    properties:*/sas_webapps/*.war/*|properties:*/hq-engine/hq-server/webapps/ROOT/*|cfg:*/hq-engine/hq-server/webapps/ROOT/*)
+      pf_reference_parser=properties_classification;;
+  esac
+  if [ -n "$pf_reference_parser" ] && [ -n "$pf_hash" ] && ! reference_source_override "$pf_path" "$pf_rule"; then
+    if (ulimit -f 1024 2>/dev/null || :; S94_SOURCE=$pf_path S94_SOURCE_SHA=$pf_hash S94_SOURCE_BYTES=$pf_read S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+      awk -v mode="$pf_reference_parser" -f "$JSON_AWK" -f "$FILES_AWK" "$S94_PRIVATE/input") > "$S94_PRIVATE/file-classification.jsonl" 2> "$S94_PRIVATE/file-classification.err"; then
+      if awk 'NR==1 && index($0,"\"key\":\"collection.file_classification\"") && index($0,"\"decision\":\"expected_reference\"") {ok=1} END {exit !(NR==1 && ok)}' "$S94_PRIVATE/file-classification.jsonl"; then
+        if append_facts "$OUT/collection/sas_configuration/facts.jsonl" "$S94_PRIVATE/file-classification.jsonl"; then
+          inventory "$pf_path" "$FSIZE" "$pf_hash" lifecycle_reference "$pf_roles" partial reference_content_not_interpreted_or_used_as_live_configuration
+          return
+        fi
+        event source_classification partial classification_output_unavailable "$pf_path"
+      fi
+    else
+      event source_classification partial classification_failed_source_retained "$pf_path"
+    fi
+  fi
   if [ "$FILE_CONTENT" = original ]; then
     pf_parser=$pf_mode
     if export_original_file "$S94_PRIVATE/input" "ficheiros$pf_path" "$pf_parser" "$pf_path" file; then
@@ -1493,6 +1628,24 @@ AWK
   fi
 }
 collect_files() {
+  if [ -f "$S94_PRIVATE/discovery-classifier-inputs" ]; then
+    # Preserve the actual controller hashes used by discovery decisions. A
+    # changing source stays an explicit conflict; it cannot silently inherit
+    # the final on-disk bytes' hash. Contents are never exported.
+    sort -u "$S94_PRIVATE/discovery-classifier-inputs" | awk -F '\t' '
+      {if(!seen[$1]++){order[++n]=$1;size[$1]=$2;hash[$1]=$3}else changed[$1]=1}
+      END {for(i=1;i<=n;i++){p=order[i];print p "\t" size[p] "\t" (hash[p]!=""?hash[p]:"-") "\t" (changed[p]?"partial":"completed")}}' > "$S94_PRIVATE/discovery-classifier-inventory"
+    while IFS="$TAB" read -r ci_path ci_size ci_hash ci_state; do
+      [ "$ci_hash" != - ] || ci_hash=
+      ci_reason=bounded_classification_input_hashed_content_not_exported
+      if [ "$ci_state" = partial ]; then ci_reason=classification_source_changed_during_discovery; fi
+      if [ -z "$ci_hash" ] && [ "$ci_state" = completed ]; then
+        ci_state=partial; ci_reason=classification_input_hash_unavailable
+      fi
+      inventory "$ci_path" "$ci_size" "$ci_hash" discovery_classification_input all "$ci_state" "$ci_reason"
+      printf '%s\n' "$ci_path" >> "$S94_PRIVATE/seen"
+    done < "$S94_PRIVATE/discovery-classifier-inventory"
+  fi
   # Explicit operator selection takes priority over catalogue classification
   # and general-scan byte budgets, even with a custom filename under a root.
   if [ -n "$PLAN" ]; then process_file "$PLAN" xml explicit_plan all; fi
@@ -1778,6 +1931,9 @@ AWK
 }
 finalize() {
   write_identity
+  awk 'BEGIN {print "{\"schema\":\"sas94-command-audit-v1\",\"commands\":["}
+       NF {if(n++)printf ",\n";printf "%s",$0}
+       END {print "\n]}"}' "$S94_PRIVATE/command-audit.jsonl" > "$OUT/reports/command-audit.json" || fail 'Falha no resumo dos comandos.'
   cat > "$OUT/reports/configuration-input.txt" <<'EOF'
 SAS 9.4 configuration input contract v1
 Keep one intact package per host and execution. Do not rename or flatten sources.
@@ -1798,6 +1954,8 @@ Legacy extracts mode:
 - evidence/source-tree.jsonl binds projections to their source and SHA-256.
 Facts may span facts-0002.jsonl, etc. Source commands are provenance, never executed
 by the importer. No scripts collected from the installation are run by the parser.
+Both modes include reports/command-audit.json: sanitized command/cwd, exit status,
+wall-clock duration and stream byte counts. The audit contains no stream content.
 See reports/RELATORIO_RECOLHA.txt for copies, omissions, failures and generated files.
 EOF
   cat > "$OUT/reports/startup-services.txt" <<'EOF'

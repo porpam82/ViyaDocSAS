@@ -511,8 +511,13 @@ def test_same_directory_as_logs_and_additional_retains_response_parser_once_with
     directory, _, bundle = package(output)
     assert bundle['package_verification']['verified'] is True
     inventory = [row for row in json_rows(directory / 'evidence/files.jsonl') if row['path'].startswith(str(root) + '/')]
-    assert {row['path'] for row in inventory} == {str(response)}
-    assert len(inventory) == 1, 'Different input views must not duplicate a physical file; operational logs are out of report scope'
+    assert {row['path'] for row in inventory} == {str(response), str(log)}
+    assert len(inventory) == 2, 'Different input views must not duplicate files or metadata-only operational log inventory'
+    log_inventory = next(row for row in inventory if row['path'] == str(log))
+    assert log_inventory['content_read'] is False
+    assert log_inventory['sha256'] is None
+    assert log_inventory['original_content'] is None
+    assert log_inventory['collected_content'] is None
     response_inventory = next(row for row in inventory if row['path'] == str(response))
     assert response_inventory['rule'] == 'additional_response'
     assert response_inventory['status'] == 'completed'

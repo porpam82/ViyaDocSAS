@@ -38,15 +38,21 @@ class HotfixData:
     @staticmethod
     def same_registry(left, right):
         a, b = left.get('source', {}), right.get('source', {})
-        if a.get('source_id') and a.get('source_id') == b.get('source_id'):
-            return True
-        # Structured imports assign source IDs per projected record. Their
-        # package scope plus file identity still ties rows to one snapshot.
+        same_id = bool(a.get('source_id') and a.get('source_id') == b.get('source_id'))
+        # Old structured imports assigned IDs per projected record. New
+        # captures share an ID, but neither form bypasses source coordinates.
         group = left.get('scope', {}).get('source_group')
-        return bool(group and ':' in group and group == right.get('scope', {}).get('source_group')
+        # Generated ViewRegistry output is identified by a command rather than
+        # a file path, so its package source_group has no directory suffix.
+        # Exact source identity, content hash and capture time still bind the
+        # product and hotfix to the same output; a group alone is insufficient.
+        return bool(group and group == right.get('scope', {}).get('source_group')
+                    and left.get('scope', {}).get('host') == right.get('scope', {}).get('host')
                     and a.get('path') and a.get('path') == b.get('path')
-                    and a.get('sha256') == b.get('sha256')
-                    and a.get('collected_at') and a.get('collected_at') == b.get('collected_at'))
+                    and a.get('sha256') and a.get('sha256') == b.get('sha256')
+                    and a.get('command') == b.get('command')
+                    and (a.get('collected_at') or same_id)
+                    and a.get('collected_at') == b.get('collected_at'))
 
     def product(self, row, host):
         """Join older Shell projections to their own registry product, never another tier."""

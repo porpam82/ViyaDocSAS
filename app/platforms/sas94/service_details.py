@@ -13,6 +13,12 @@ def local_facts(model, host, key, manual=False):
 
 
 def enrich(model, host, rows):
+    # Conditional source references are bound to one exact captured child file.
+    # Details from another capture must not silently replace that declaration.
+    declared_evidence = None
+    if any(row.get('script', {}).get('mapping_basis') == 'static_declared_reference' for row in rows):
+        from .startup_declarations import _Evidence
+        declared_evidence = _Evidence(model, host)
     paths = local_facts(model, host, 'report.service_path', manual=True)
     superseded = {ident for f in paths if isinstance(f.get('value'), dict)
                   for ident in f['value'].get('supersedes', []) if isinstance(ident, str)}
@@ -65,6 +71,11 @@ def enrich(model, host, rows):
                   and r.get('scope', {}).get('host') and model.scope.belongs(r['scope']['host'], host)
                   and r.get('status') in model.scope.accepted
                   and r.get('scope', {}) and r.get('record_scope', r.get('scope_kind', '')) == 'declared_argument_case_labels']
+        if row['script'].get('mapping_basis') == 'static_declared_reference':
+            expected = row['script']
+            actual = [item for item in actual
+                      if list(declared_evidence.capture(item) or ()) == expected.get('declaration_capture')
+                      and item.get('source', {}).get('sha256') == expected.get('observed_script_sha256')]
         # Imported collections rename a value's reserved scope key. Older or
         # hand-built records may expose the purpose as a dedicated property.
         if actual and len({r['source'].get('sha256') for r in actual}) == 1:

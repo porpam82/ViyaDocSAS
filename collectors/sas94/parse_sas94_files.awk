@@ -22,6 +22,16 @@ END {
         f_text = substr(f_text, 4)
     f_install_properties = mode == "properties" && tolower(source) ~ /(^|\/)install[.]properties$/
     if (!f_utf8(f_text)) f_error = "unsupported_text_encoding_or_control_bytes"
+    if (mode == "properties_classification") {
+        f_nonxml_reference_classification()
+        exit
+    }
+    if (mode == "xml_classification") {
+        f_reference_location = f_xml_reference_location()
+        if (!f_error) f_xml(1)
+        f_xml_reference_result()
+        exit
+    }
     if (!f_error) {
         if (mode == "xml" || mode == "registry_xml_history") {
             f_xml(1)
@@ -433,6 +443,7 @@ function f_shell_continues(s,    i,c,q,esc) {
 
 function f_shell_rhs(s,    i,c,q,nextc,done,started) {
     f_shell_value = ""; f_shell_dynamic = 0
+    f_shell_literal_source=s
     q = ""; done = started = 0
     for (i = 1; i <= length(s); i++) {
         c = substr(s, i, 1); nextc = substr(s, i + 1, 1)
@@ -443,7 +454,7 @@ function f_shell_rhs(s,    i,c,q,nextc,done,started) {
         }
         if (q == "\"" && c == "\"") { q = ""; continue }
         if (q == "" && c ~ /[[:space:]]/) { done = 1; continue }
-        if (q == "" && c == "#" && (done || !started)) break
+        if (q == "" && c == "#" && (done || !started)) {f_shell_literal_source=f_trim(substr(s,1,i-1));break}
         if (done) return 0
         if (c == "\\" && q != "'") {
             if (nextc == "") return 0
@@ -672,6 +683,22 @@ function f_startup_statement(kind,text,line,context,details) {
            "literal_source_not_executed", "Selected startup source statement; not executed", line)
 }
 
+# Only these technical declarations can participate in a static startup path.
+# Invalid definitions export the variable name, never their omitted contents.
+function f_startup_variable(k) {
+    return k ~ /^(LEVELDIR|SCRIPTDIR|MYPATH|SCRIPT_PRE|SCRIPT_MID|SERVERUSER|STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD|OSTYPE|[A-Z][A-Z0-9_]*_(DIR|CMD|LOGS|CONTEXT))$/
+}
+
+function f_startup_invalid_assignment(s,line,context,    name) {
+    name=s;sub(/^(export|local|readonly)[[:space:]]+/,"",name)
+    if(name !~ /^[A-Za-z_][A-Za-z0-9_]*=/)return
+    sub(/=.*/,"",name)
+    if(f_startup_variable(name)) {
+        f_startup_conflict[name]=1
+        f_startup_statement("assignment_unresolved","",line,context,",\"variable\":" jquote(name) ",\"reason\":\"unsupported_or_sensitive_definition\"")
+    }
+}
+
 # Recognize a small source grammar, not a Shell evaluator. Conditions retain
 # their expressions and are NEVER reported as having passed on this host.
 function f_startup_guard(s,line,context,    test,op,path,a,n,left,right,neg) {
@@ -741,6 +768,7 @@ function f_startup_command(s,    space,path,action,tail,redirect,pos) {
         tail=substr(tail,1,pos-1)
     }
     sub(/;$/, "",tail);action=f_trim(tail)
+    if((index(path,"'") && index(path,"$")) || path ~ /\\\$/)return 0
     if (!f_shell_rhs(path) || !f_startup_expression(f_shell_value)) return 0
     path=f_shell_value
     if (!(path ~ /^\// || path ~ /^\$/)) return 0
@@ -749,7 +777,7 @@ function f_startup_command(s,    space,path,action,tail,redirect,pos) {
     return 1
 }
 
-function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_control,seen_start,closed,bad,start_count,j,path,action,refs,obj,dispatch,arm,invoked,external) {
+function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_control,seen_start,closed,bad,start_count,j,path,action,refs,obj,dispatch,arm,invoked,external,flow_depth,projection_bad,projection_external,entry,global_braces) {
     if (index(f_text,"<<")) {
         f_partial=1
         f_emit("sas.startup.assessment", "{\"complete\":false,\"reason\":\"here_document_not_interpreted\"}", "collection_execution", "Startup source requires review",1,"inferred")
@@ -771,32 +799,49 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
         # Losing that brace would attribute all following functions to its body.
         # Strip only this unambiguous comment form, never general quoted text.
         if(s ~ /^[{}][[:space:]]+#/)s=substr(s,1,1)
+        if(s ~ /^(fi|done|esac);?[[:space:]]+#/)sub(/[[:space:]]+#.*/,"",s)
+        # Classify the operation before omitting sensitive arguments. A hidden
+        # source/eval still invalidates an effective startup membership proof.
+        if(s ~ /^(\.|source|eval)[[:space:]]/) {
+            if(context=="") {projection_external=1;external=1}
+            f_startup_statement("external_source_or_eval","",i,context,",\"reason\":\"external_or_evaluated_shell_not_interpreted\"")
+        }
         if(!safe(s) || tolower(s) ~ /password|passwd|metapass|secret|token|credential|private.?key/) {
+            f_startup_invalid_assignment(s,i,context)
             f_omitted++;if(context=="start_servers")bad=1;continue
         }
-        if(context=="" && s ~ /^(\.|source|eval)[[:space:]]/)external=1
         if(context=="" && s=="case \"$1\" in" && global_control==0)dispatch=1
-        if(context=="" && dispatch && s=="start)")arm=1
+        if(context=="" && dispatch && global_control==1 && s=="start)")arm=1
         if(context=="" && dispatch && (s==";;" || s=="esac"))arm=0
-        if(context=="" && dispatch && arm && global_control==1 && s ~ /^start_servers;?$/)invoked=1
+        if(context=="" && dispatch && arm && global_control==1 && s ~ /^start_servers;?$/) {
+            invoked=1;entry++
+            f_startup_statement("entry_dispatch",s,i,context,",\"target\":\"start_servers\",\"action\":\"start\",\"condition_evaluated\":false")
+        }
+        if(context=="" && dispatch && global_control==1 && s=="esac")dispatch=0
         if(s ~ /^[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)[[:space:]]*\{?$/) {
             name=s;sub(/[[:space:]]*\(\).*/,"",name)
-            if(context!="") {bad=1;f_omitted++;continue}
+            if(context!="") {bad=1;projection_bad=1;f_startup_statement("projection_gap","",i,context,",\"reason\":\"nested_function\"");f_omitted++;continue}
+            if(f_startup_function_seen[name]++ || global_control>0) {projection_bad=1;f_startup_statement("projection_gap","",i,context,",\"reason\":\"duplicate_or_conditional_function\"")}
             context=name;depth=s ~ /\{$/?1:0;pending=depth==0
+            flow_depth=0
             if(context=="start_servers") {if(seen_start++ || global_control>0)bad=1}
             f_startup_statement("function",s,i,context);continue
         }
         if(context!="" && s=="{") {depth++;pending=0;f_startup_statement("block",s,i,context);continue}
+        if(context=="" && s=="{") {global_braces++;continue}
+        if(context=="" && s=="}" && global_braces>0) {global_braces--;continue}
         if(context!="" && s=="}") {
             f_startup_statement("block",s,i,context);depth--
-            if(depth==0) {if(context=="start_servers")closed=1;context=""}
+            if(depth==0) {if(flow_depth) {projection_bad=1;f_startup_statement("projection_gap","",i,context,",\"reason\":\"unbalanced_function_control\",\"control_depth\":" flow_depth)};if(context=="start_servers")closed=1;context=""}
             continue
         }
         if(f_startup_enumeration(s,i,context)) {if(context=="start_servers")bad=1;continue}
         if(s ~ /^(\.|source)[[:space:]]/) {
             rhs=s;sub(/^(\.|source)[[:space:]]+/,"",rhs)
-            if(f_shell_rhs(rhs) && f_startup_expression(f_shell_value) && f_shell_value ~ /^(\/|\$)/)
-                f_startup_statement("source_reference",s,i,context,",\"path_expression\":" jquote(f_shell_value) ",\"source_executed\":false")
+            if(f_shell_rhs(rhs) && f_startup_expression(f_shell_value) && f_shell_value ~ /^(\/|\$)/) {
+                name=s;sub(/[[:space:]].*/,"",name)
+                f_startup_statement("source_reference",name " " f_shell_literal_source,i,context,",\"path_expression\":" jquote(f_shell_value) ",\"source_executed\":false")
+            }
             else f_omitted++
             if(context=="start_servers")bad=1
             continue
@@ -813,20 +858,21 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
         }
         if(s ~ /^(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=/) {
             rhs=s;sub(/^export[[:space:]]+/,"",rhs);k=rhs;sub(/=.*/,"",k);rhs=substr(rhs,length(k)+2)
-            if(k ~ /^(LEVELDIR|SCRIPTDIR|MYPATH|SCRIPT_PRE|SCRIPT_MID|SERVERUSER|STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD|OSTYPE|[A-Z][A-Z0-9_]*_(DIR|CMD|LOGS|CONTEXT))$/ &&
+            if(f_startup_variable(k) &&
+                !((index(rhs,"'") && index(rhs,"$")) || rhs ~ /\\\$/) &&
                 f_shell_rhs(rhs) && f_shell_value!="" && f_startup_expression(f_shell_value)) {
                 value=f_shell_value
                 if ((k ~ /CMD$/ && k !~ /^(STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD)$/ && value !~ /\// && value !~ /[.]sh$/ && value !~ /^\$/) ||
                     (k ~ /(DIR|_LOGS|MYPATH)$/ && value !~ /^(\/|\$)/) ||
                     (k ~ /^SCRIPT_(PRE|MID)$/ && value !~ /^(YES|NO)$/) ||
                     (k ~ /_CONTEXT$/ && value !~ /^[A-Za-z0-9_.-]+$/) ||
-                    (k ~ /^(STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD)$/ && value !~ /^(start|stop|restart|reload|status)$/)) {f_omitted++;continue}
+                    (k ~ /^(STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD)$/ && value !~ /^(start|stop|restart|reload|status)$/)) {f_startup_invalid_assignment(s,i,context);f_omitted++;continue}
                 if(context=="" && global_control==0) {
                     if(k in f_startup_vars && f_startup_vars[k]!=value)f_startup_conflict[k]=1
                     f_startup_vars[k]=value;f_startup_var_lines[k]=i
                 } else f_startup_conflict[k]=1
-                f_startup_statement("assignment",s,i,context)
-            } else f_omitted++
+                f_startup_statement("assignment",k "=" f_shell_literal_source,i,context,",\"variable\":" jquote(k) ",\"expression\":" jquote(value) ",\"unconditional\":" ((context==""?global_control:flow_depth)==0?"true":"false"))
+            } else {f_startup_invalid_assignment(s,i,context);f_omitted++}
             if(context=="start_servers")bad=1
             continue
         }
@@ -838,7 +884,12 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
             continue
         }
         if(s ~ /^(if|for|while|until|case)([[:space:]]|$)/) {
-            if(context=="")global_control++
+            # A supported single-line if closes on the same line. It must not
+            # leave the later argument dispatcher inside a fictitious branch.
+            if(s !~ /^if[[:space:]].*;[[:space:]]*fi;?$/) {
+                if(context=="")global_control++
+                else flow_depth++
+            }
             if(context=="start_servers")bad=1
             if(!f_startup_guard(s,i,context)) {
                 # Unsupported conditions retain only their keyword, not args.
@@ -846,15 +897,19 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
             }
             continue
         }
-        if(s ~ /^(fi|done|esac);?$/) {
+        if(s ~ /^(fi|done|esac);?$/ || s ~ /^then[[:space:]]+[A-Za-z_][A-Za-z0-9_]*;[[:space:]]*fi;?([[:space:]]+#.*)?$/) {
             if(context=="" && global_control>0)global_control--
-            f_startup_statement("control",s,i,context);continue
+            else if(context!="" && flow_depth>0)flow_depth--
+            else {projection_bad=1;f_startup_statement("projection_gap","",i,context,",\"reason\":\"unmatched_control_close\"")}
+            f_startup_statement("control",s ~ /^then/?"fi":s,i,context);continue
         }
         if(s ~ /^[A-Za-z_][A-Za-z0-9_]*;?$/ || s ~ /^(then|else|do|return 0;?)$/) {
             f_startup_statement("call_or_control",s,i,context)
             if(context=="start_servers" && s !~ /^return 0;?$/)bad=1
             continue
         }
+        f_startup_invalid_assignment(s,i,context)
+        if(s ~ /^function[[:space:]]/ || s ~ /^[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)/ || s=="}") {projection_bad=1;f_startup_statement("projection_gap","",i,context,",\"reason\":\"unsupported_function_or_block\"")}
         f_omitted++;if(context=="start_servers")bad=1
     }
     # Companions need a proven call from the main controller. Never promote
@@ -872,6 +927,7 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
     # Selected excerpts are never represented as a complete script or a
     # complete service list, even when direct invocations were established.
     f_partial=1
+    f_startup_statement("projection_assessment","",1,"",",\"structural_valid\":" (!projection_bad && context=="" && global_control==0 && global_braces==0 && seen_start==1 && closed && entry==1?"true":"false") ",\"external_source_or_eval\":" (projection_external?"true":"false") ",\"complete\":false,\"condition_evaluated\":false")
     f_emit("sas.startup.assessment","{\"complete\":false,\"reason\":\"selected_startup_statements_only_indirect_or_conditional_flow_requires_review\",\"omitted_lines\":" (f_omitted+0) "}",
            "collection_execution","Startup source coverage; not a service health check",1,"inferred")
 }
@@ -1325,18 +1381,29 @@ function f_sid(    n,i,s,k,v,p,statement,begin,stream,body,fields,obj,lines,sep,
     f_emit("sas.supplied_license", obj, "supplied_license", "SID selected labels and tletter summaries", f_sid_lines["site_number"], f_partial ? "inferred" : "confirmed")
 }
 
-function f_xml(validate,    i,n,start,end,c,q,tag,trimmed,closing,selfclose,name,pos,rest,k,v,j,parent,path,roots,tags,textstart,textpart,pi,oldline,doctype) {
-    f_clear(f_xnames); f_clear(f_xkeys); f_clear(f_xpaths); f_clear(f_xcounts); f_clear(f_xlines); f_clear(f_xattrs)
+function f_xml(validate,    i,n,start,end,c,q,tag,trimmed,closing,selfclose,name,pos,rest,k,v,j,parent,path,roots,tags,textstart,textpart,pi,oldline,doctype,doctype_root) {
+    f_clear(f_xnames); f_clear(f_xrawnames); f_clear(f_xkeys); f_clear(f_xpaths); f_clear(f_xcounts); f_clear(f_xlines); f_clear(f_xattrs)
     f_clear(f_xtexts); f_clear(f_appender)
+    f_clear(f_xns); f_clear(f_xnested); f_clear(f_environment); f_clear(f_environment_interface)
+    f_clear(f_nonfile); f_clear(f_nonfile_index); f_clear(f_nonfile_names); f_clear(f_nonfile_params); f_clear(f_nonfile_param_sources)
+    f_clear(f_logging_names); f_clear(f_logging_refs); f_clear(f_logging_refcounts)
+    f_clear(f_reference_tags)
+    f_reference_invalid = 0; f_reference_shape = 0; f_reference_root = ""
+    f_nonfile_count = 0; f_logging_refcount = 0; f_xml_family = ""
     f_xdepth = 0; f_xline = 1; roots = 0; tags = 0; n = length(f_text); i = 1
     while (i <= n) {
         c = substr(f_text, i, 1)
         if (c != "<") {
-            if (f_xdepth == 0 && c !~ /[[:space:]]/) { f_error = "XML_text_outside_root"; return }
-            if (!validate && f_xdepth && tolower(f_xnames[f_xdepth]) ~ /^(filename|filepattern)$/)
-                f_xtexts[f_xdepth] = f_xtexts[f_xdepth] c
-            if (c == "\n") f_xline++
-            i++; continue
+            end = index(substr(f_text, i), "<")
+            textpart = end ? substr(f_text, i, end - 1) : substr(f_text, i)
+            if (f_xdepth == 0 && textpart ~ /[^[:space:]]/) { f_error = "XML_text_outside_root"; return }
+            f_decode_error = 0; if (index(textpart, "&")) f_entities(textpart)
+            if (f_decode_error || index(textpart, "]]>") > 0) { f_error = "XML_unsupported_entity_or_character"; return }
+            if (!validate && f_xdepth && (tolower(f_xnames[f_xdepth]) ~ /^(filename|filepattern)$/ ||
+                (f_xml_family == "sas_environments" && f_xnames[f_xdepth] == "service-registry")))
+                f_xtexts[f_xdepth] = f_xtexts[f_xdepth] textpart
+            f_xline += f_count_newlines(textpart)
+            i += length(textpart); continue
         }
         start = i; oldline = f_xline
         if (substr(f_text, i, 4) == "<!--") {
@@ -1346,12 +1413,28 @@ function f_xml(validate,    i,n,start,end,c,q,tag,trimmed,closing,selfclose,name
             f_xline += f_count_newlines(tag); i += length(tag); continue
         }
         if (substr(f_text, i, 2) == "<!") {
+            # Reference classification never exports or executes CDATA. Normal
+            # configuration parsing retains its stricter existing contract.
+            if (mode == "xml_classification" && f_reference_location != "" &&
+                f_xdepth > 0 && f_reference_root ~ /^(Component|Themes|Validation|cache|client-cache)$/ &&
+                substr(f_text, i, 9) == "<![CDATA[") {
+                end = index(substr(f_text, i + 9), "]]>")
+                if (!end) { f_error = "XML_unclosed_CDATA"; return }
+                tag = substr(f_text, i, end + 11)
+                f_xline += f_count_newlines(tag); i += length(tag); continue
+            }
             # Recognize only this common Log4j declaration. It is never loaded;
             # internal subsets, arbitrary URIs and entity definitions are rejected.
             end = index(substr(f_text, i), ">")
             tag = end ? substr(f_text, i, end) : ""
             if (!roots && !doctype && tag ~ /^<!DOCTYPE[[:space:]]+log4j:configuration[[:space:]]+SYSTEM[[:space:]]+("log4j[.]dtd"|'log4j[.]dtd')[[:space:]]*>$/) {
-                doctype = 1; f_xline += f_count_newlines(tag); i += end; continue
+                doctype = 1; doctype_root = "log4j:configuration"; f_xline += f_count_newlines(tag); i += end; continue
+            }
+            if (mode == "xml_classification" && f_reference_location != "" && !roots && !doctype &&
+                tag ~ /^<!DOCTYPE[[:space:]]+(Component|Themes|Validation|cache|client-cache)[[:space:]]+(SYSTEM[[:space:]]+("[^"<>\[\]]*"|'[^'<>\[\]]*')|PUBLIC[[:space:]]+("[^"<>\[\]]*"|'[^'<>\[\]]*')[[:space:]]+("[^"<>\[\]]*"|'[^'<>\[\]]*'))[[:space:]]*>$/) {
+                doctype = 1; doctype_root = tag
+                sub(/^<!DOCTYPE[[:space:]]+/, "", doctype_root); sub(/[[:space:]].*$/, "", doctype_root)
+                f_xline += f_count_newlines(tag); i += end; continue
             }
             f_error = "XML_DTD_entities_CDATA_not_supported"; return
         }
@@ -1376,12 +1459,9 @@ function f_xml(validate,    i,n,start,end,c,q,tag,trimmed,closing,selfclose,name
         if (closing) trimmed = f_trim(substr(trimmed, 2))
         if (selfclose) trimmed = f_trim(substr(trimmed, 1, length(trimmed) - 1))
         pos = match(trimmed, /[[:space:]]/); name = pos ? substr(trimmed, 1, pos - 1) : trimmed; rest = pos ? substr(trimmed, pos) : ""
-        # SAS logging uses a namespaced root with unqualified appender/param
-        # children. Accept only that known root; do not ignore arbitrary namespaces.
-        if (name !~ /^[A-Za-z_][A-Za-z0-9_.-]*$/ && name != "logging:configuration" && name != "log4j:configuration") { f_error = "XML_unsupported_name_or_namespace"; return }
-        if ((name == "logging:configuration" || name == "log4j:configuration") && ((!closing && f_xdepth != 0) || (closing && f_xdepth != 1))) { f_error = "XML_invalid_logging_namespace_scope"; return }
+        if (name !~ /^[A-Za-z_][A-Za-z0-9_.-]*(:[A-Za-z_][A-Za-z0-9_.-]*)?$/) { f_error = "XML_unsupported_name_or_namespace"; return }
         if (closing) {
-            if (selfclose || f_trim(rest) != "" || f_xdepth < 1 || f_xnames[f_xdepth] != name) { f_error = "XML_unbalanced_tags"; return }
+            if (selfclose || f_trim(rest) != "" || f_xdepth < 1 || f_xrawnames[f_xdepth] != name) { f_error = "XML_unbalanced_tags"; return }
             if (!validate) f_xml_close()
             f_xdepth--; continue
         }
@@ -1391,7 +1471,7 @@ function f_xml(validate,    i,n,start,end,c,q,tag,trimmed,closing,selfclose,name
             pos = match(rest, /^[A-Za-z_][A-Za-z0-9_.:-]*/)
             if (!pos) { f_error = "XML_invalid_attribute_name"; return }
             k = substr(rest, 1, RLENGTH); rest = f_trim(substr(rest, RLENGTH + 1))
-            if ((k in f_xattrs) || (k ~ /:|^xmlns$/ && !((name == "logging:configuration" && k == "xmlns:logging") || (name == "log4j:configuration" && k == "xmlns:log4j")))) { f_error = "XML_duplicate_attribute_or_namespace"; return }
+            if (k in f_xattrs) { f_error = "XML_duplicate_attribute_or_namespace"; return }
             if (substr(rest, 1, 1) != "=") { f_error = "XML_missing_attribute_equals"; return }
             rest = f_trim(substr(rest, 2)); q = substr(rest, 1, 1)
             if (q != "'" && q != "\"") { f_error = "XML_unquoted_attribute"; return }
@@ -1403,22 +1483,466 @@ function f_xml(validate,    i,n,start,end,c,q,tag,trimmed,closing,selfclose,name
             f_xattrs[k] = v
             if (rest != "" && substr(rest, 1, 1) !~ /[[:space:]]/) { f_error = "XML_missing_attribute_separator"; return }
         }
-        if (name == "logging:configuration" && f_xattrs["xmlns:logging"] !~ /^http:\/\/www[.]sas[.]com\/xml\/logging\/1[.]0\/?$/) { f_error = "XML_unsupported_logging_namespace"; return }
-        if (name == "log4j:configuration" && f_xattrs["xmlns:log4j"] !~ /^http:\/\/jakarta[.]apache[.]org\/log4j\/?$/) { f_error = "XML_unsupported_log4j_namespace"; return }
-        if (doctype && !f_xdepth && name != "log4j:configuration") { f_error = "XML_doctype_root_mismatch"; return }
+        if (!f_xml_namespace(name)) return
+        if (doctype && !f_xdepth && name != doctype_root) { f_error = "XML_doctype_root_mismatch"; return }
         if (++tags > 100000 || f_xdepth >= 64) { f_error = "XML_structure_limit"; return }
         parent = f_xdepth ? f_xpaths[f_xdepth] : ""
         if (!f_xdepth && ++roots > 1) { f_error = "XML_multiple_roots"; return }
-        f_xdepth++; f_xnames[f_xdepth] = name; f_xkeys[f_xdepth] = ("name" in f_xattrs) ? f_xattrs["name"] : ""; f_xlines[f_xdepth] = oldline; f_xtexts[f_xdepth] = ""
+        if (f_xdepth) f_xnested[f_xdepth] = 1
+        f_xdepth++; f_xrawnames[f_xdepth] = name; f_xnames[f_xdepth] = f_xcanonical; f_xkeys[f_xdepth] = ("name" in f_xattrs) ? f_xattrs["name"] : ""; f_xlines[f_xdepth] = oldline; f_xtexts[f_xdepth] = ""; f_xnested[f_xdepth] = 0
         f_xcounts[parent SUBSEP name]++; f_xpaths[f_xdepth] = parent "/" name "[" f_xcounts[parent SUBSEP name] "]"
+        if (mode == "xml_classification") f_xml_reference_observe()
         if (!validate) f_xml_open()
         if (selfclose) { if (!validate) f_xml_close(); f_xdepth-- }
     }
     if (f_xdepth || roots != 1) f_error = "XML_missing_root_or_closing_tag"
 }
 
+# Namespace declarations are inert data. Support only the selected schemas and
+# root-scoped bindings; reject rebinding rather than stripping a prefix and
+# accidentally turning an application definition into a server setting.
+function f_xml_namespace(name,    k,p,prefix,local,uri,attr,expanded,declared) {
+    if (!f_xdepth) {
+        for (k in f_xattrs) if (k == "xmlns" || k ~ /^xmlns:/) {
+            prefix = k == "xmlns" ? "" : substr(k, 7)
+            if (prefix == "xml" || prefix == "xmlns" || prefix ~ /:/) { f_error = "XML_unsupported_namespace_binding"; return 0 }
+            f_xns[prefix] = f_xattrs[k]
+        }
+    }
+    p = index(name, ":"); prefix = p ? substr(name, 1, p - 1) : ""; local = p ? substr(name, p + 1) : name
+    if (p && !(prefix in f_xns)) { f_error = "XML_unbound_namespace"; return 0 }
+    uri = prefix in f_xns ? f_xns[prefix] : ""
+    if (!f_xdepth) {
+        if (local == "configuration" && uri ~ /^http:\/\/www[.]sas[.]com\/xml\/logging\/1[.]0\/?$/) f_xml_family = "sas_logging"
+        else if (local == "configuration" && uri ~ /^http:\/\/jakarta[.]apache[.]org\/log4j\/?$/) f_xml_family = "log4j"
+        else if (local == "environments" && uri == "http://www.sas.com/xml/schema/sas-environments-9.4") f_xml_family = "sas_environments"
+        else if (!p && uri == "" && name ~ /^MetadataServerBackup(Configuration|Manifest)$/) f_xml_family = "metadata_backup"
+        else if (mode == "xml_classification" && f_reference_location == "geode_documentation" &&
+                 local == "cache" && uri ~ /^http:\/\/(schema[.]pivotal[.]io\/gemfire|geode[.]apache[.]org\/schema)\/cache$/) f_xml_family = "reference_cache"
+        else if (p || uri != "") { f_error = "XML_unsupported_name_or_namespace"; return 0 }
+        for (k in f_xns) {
+            declared = f_xns[k]
+            if (declared == uri && f_xml_family ~ /^(sas_logging|log4j|sas_environments|reference_cache)$/) continue
+            if (declared == "http://www.w3.org/2001/XMLSchema-instance" && f_xml_family ~ /^(metadata_backup|sas_environments|reference_cache)$/ && k != "") continue
+            f_error = "XML_unsupported_namespace_binding"; return 0
+        }
+    } else {
+        if ((f_xml_family == "sas_environments" && uri != "http://www.sas.com/xml/schema/sas-environments-9.4") ||
+            (f_xml_family == "reference_cache" && uri != f_reference_namespace) ||
+            (f_xml_family !~ /^(sas_environments|reference_cache)$/ && (p || uri != ""))) { f_error = "XML_unsupported_namespace_scope"; return 0 }
+    }
+    f_clear(f_xexpanded_attrs)
+    for (k in f_xattrs) {
+        if (k == "xmlns" || k ~ /^xmlns:/) {
+            if (f_xdepth) { f_error = "XML_unsupported_namespace_scope"; return 0 }
+            continue
+        }
+        p = index(k, ":")
+        if (!p) continue
+        prefix = substr(k, 1, p - 1); attr = substr(k, p + 1)
+        if (f_xdepth || f_xns[prefix] != "http://www.w3.org/2001/XMLSchema-instance" ||
+            !((f_xml_family == "metadata_backup" && attr == "noNamespaceSchemaLocation") ||
+              (f_xml_family ~ /^(sas_environments|reference_cache)$/ && attr == "schemaLocation"))) { f_error = "XML_unsupported_attribute_namespace"; return 0 }
+        expanded = f_xns[prefix] SUBSEP attr
+        if (expanded in f_xexpanded_attrs) { f_error = "XML_duplicate_attribute_or_namespace"; return 0 }
+        f_xexpanded_attrs[expanded] = 1
+    }
+    f_xcanonical = !f_xdepth && f_xml_family == "sas_logging" ? "logging:configuration" : !f_xdepth && f_xml_family == "log4j" ? "log4j:configuration" : local
+    if (!f_xdepth && f_xml_family == "reference_cache") f_reference_namespace = uri
+    return 1
+}
+
+# This mode establishes the purpose of a bounded vendor reference document.
+# It is not an exclusion decision for explicitly selected/runtime-linked files:
+# the caller must preserve those overrides before using expected_reference.
+function f_xml_reference_location(    low) {
+    if (source !~ /^\// || source ~ /[[:cntrl:]]|(^|\/)\.\.?($|\/)/) return ""
+    if (source ~ /\/Web\/WebAppServer\/[^/]+\/sas_webapps\/[^/]+[.]war\//) return "deployed_application"
+    low = tolower(source)
+    if (low ~ /\/web\/(geode|backup\/geode[.][0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][.][0-9][0-9][.][0-9][0-9])\/javadoc\/javadoc-images\/example[23]?-cache[.]xml$/) return "geode_documentation"
+    return ""
+}
+
+function f_xml_reference_observe(    d,n,allowed) {
+    d = f_xdepth; n = f_xnames[d]
+    if (d == 1) f_reference_root = n
+    f_reference_tags[n]++
+    if (f_reference_location == "deployed_application" && f_reference_root == "Component") {
+        allowed = "|Component|PropertyDescriptors|Property|Control|TableEditor|Actions|Open|Close|Columns|Column|ChoiceList|Choice|Views|View|PropertyRef|Dialog|Range|Group|SASTable|SubGroup|License|Required|Product|Custom|Option|TableEditCreate|DynamicChoiceList|FileDialog|FileTransfer|SASDateInterval|TimeSelections|TimeSelection|MultiChoice|"
+        if (d == 1 && ("type" in f_xattrs) && ("name" in f_xattrs) && ("icon" in f_xattrs) && ("resource" in f_xattrs)) f_reference_shape++
+        if (d == 2 && n == "PropertyDescriptors") f_reference_shape++
+        if (n == "Property" && !("type" in f_xattrs)) f_reference_invalid = 1
+    } else if (f_reference_location == "deployed_application" && f_reference_root == "Themes") {
+        allowed = "|Themes|Theme|Styles|StyleSheet|BrowserStyle|Templates|Template|Images|Image|"
+        if (d == 2 && n == "Theme" && ("name" in f_xattrs)) f_reference_shape++
+    } else if (f_reference_location == "deployed_application" && f_reference_root == "Validation") {
+        allowed = "|Validation|Attributes|Name|SASLibrary|ServerComponent|"
+        if (n == "Name" && f_xnames[d-1] == "Attributes" && ("ValidationType" in f_xattrs) &&
+            ("ValidationValue" in f_xattrs) && ("ErrorMsg" in f_xattrs)) f_reference_shape++
+    } else if (f_reference_location == "geode_documentation" && f_reference_root ~ /^(cache|client-cache)$/) {
+        allowed = "|cache|client-cache|region|region-attributes|partition-attributes|cache-loader|class-name|eviction-attributes|lru-entry-count|entry-time-to-live|expiration-attributes|entry-idle-time|parameter|string|lru-memory-size|entry|key|value|declarable|pool|locator|cache-transaction-manager|transaction-listener|cache-server|key-constraint|value-constraint|"
+    }
+    if (allowed == "" || !index(allowed, "|" n "|")) f_reference_invalid = 1
+}
+
+function f_xml_reference_result(    family,decision,reason,obj) {
+    family = ""; decision = "retain"
+    if (!f_error && !f_reference_invalid) {
+        if (f_reference_root == "Component" && f_reference_shape >= 2 && (f_reference_tags["Property"] > 0 || f_reference_tags["View"] > 0)) family = "ui_node_definition"
+        else if (f_reference_root == "Themes" && f_reference_shape > 0 && f_reference_tags["Images"] > 0 && f_reference_tags["Templates"] > 0 && f_reference_tags["Styles"] > 0) family = "ui_theme_definition"
+        else if (f_reference_root == "Validation" && f_reference_shape > 0) family = "deployment_name_validation_definition"
+        else if (f_reference_location == "geode_documentation" && f_reference_root ~ /^(cache|client-cache)$/ && f_reference_tags["region"] > 0) family = "geode_documentation_example"
+    }
+    if (family != "") decision = "expected_reference"
+    reason = f_error ? f_error : family != "" ? "reference_schema_validated" : "unclassified_schema_or_location"
+    obj = "{" f_pair("decision", decision) "," f_pair("family", family) "," f_pair("reason", reason) ",\"configuration_values_exported\":false,\"external_resources_loaded\":false}"
+    emit("collection.file_classification", obj, "confirmed", "collection_execution", "bounded XML reference schema classification; explicit/runtime overrides belong to caller", 1)
+}
+
+
+# Classify only known vendor UI/reference property schemas in their deployed
+# locations. Values are syntax-checked but never interpreted, emitted or used to
+# infer configuration. Explicit/additional/runtime source precedence is the
+# caller's responsibility, exactly as for xml_classification.
+function f_nonxml_reference_location(    n,a,name,stem,folder,tail) {
+    if (source !~ /^\// || source ~ /[[:cntrl:]]|(^|\/)\.\.?($|\/)/) return ""
+    n=split(source,a,"/");name=a[n];folder=a[n-1]
+    if (source ~ /\/Web\/WebAppServer\/[^/]+\/sas_webapps\/sas[.]storedprocess[.]war\/input\/Samples\/[^/]+\/[^/]+[.]properties$/) {
+        stem=name;sub(/[.]properties$/,"",stem);sub(/_[a-z][a-z](_[A-Z][A-Z])?$/,"",stem)
+        if (stem==folder && folder ~ /^(Welcome|stpfreq|stphello|stpmap|stpods[1-4]|stpstst1|stpvars)$/) return "storedprocess_sample"
+    }
+    if (source ~ /\/Web\/WebAppServer\/[^/]+\/sas_webapps\/sas[.]svcs[.]logon[.]war\/WEB-INF\/classes\/[^/]+[.]properties$/) {
+        if (name ~ /^messages(_[a-z][a-z](_[A-Z][A-Z])?)?[.]properties$/) return "logon_messages"
+        if (name=="cas-theme-default.properties") return "logon_theme"
+    }
+    if (source ~ /\/Web\/WebAppServer\/[^/]+\/sas_webapps\/sas[.](bidashboard|eventsgenerationframework)[.]war\/WEB-INF\/localServices_pl_XX[.]properties$/ ||
+        source ~ /\/Web\/WebAppServer\/[^/]+\/sas_webapps\/sas[.]workflow[.]war\/WEB-INF\/local-jps_pl_XX[.]properties$/) return "translation_placeholder"
+    if (!match(source,/\/Web\/SASEnvironmentManager\/server-[0-9][^/]*-EE\/hq-engine\/hq-server\/webapps\/ROOT\//)) return ""
+    tail=substr(source,RSTART+RLENGTH)
+    if (tail ~ /^sas\/sas(_[a-z][a-z](_[A-Z][A-Z])?)?[.]properties$/) return "em_header"
+    if (tail=="js/ext/cmd/sencha.cfg") return "sencha_framework"
+    if (tail=="js/.sencha/workspace/sencha.cfg") return "sencha_workspace"
+    if (tail=="js/management/.sencha/app/sencha.cfg") return "sencha_application"
+    if (tail !~ /^WEB-INF\/classes\/[^/]+[.]properties$/) return ""
+    if (name ~ /^EEApplicationResources(_[a-z][a-z](_[A-Z][A-Z])?)?[.]properties$/) return "em_messages"
+    if (name ~ /^ValidationMessages(_[a-z][a-z](_[A-Z][A-Z])?)?[.]properties$/) return "em_validation"
+    if (name ~ /^Default(EE(Role|User)|User)DashboardPreferences[.]properties$/) return "em_dashboard"
+    if (name ~ /^Default(EE)?UserPreferences[.]properties$/) return "em_preferences"
+    if (name=="controlAction.properties") return "em_actions"
+    if (name=="hq.properties") return "em_branding"
+    if (name=="taglib.properties") return "em_table"
+    return ""
+}
+
+function f_nonxml_reference_keys(schema,    names,n,a,i) {
+    names=""
+    if (schema=="logon_messages") names="INVALID_REQUEST INVALID_REQUEST_PROXY INVALID_SERVICE INVALID_TICKET INVALID_TICKET_SPEC addServiceView application.errors.global application.title " \
+        "authenticationFailure.AuthenticationException authenticationFailure.UNKNOWN editServiceView error.authentication.credentials.bad " \
+        "error.authentication.credentials.unsupported error.invalid.loginticket error.sas.authentication error.sas.authentication.header error.sas.concurrent.login " \
+        "error.sas.csrf.adminDocLinkTitle error.sas.csrf.blocked error.sas.csrf.referer error.sas.csrf.target error.sas.fallback error.sas.guest.denied error.sas.problem " \
+        "error.sas.problem.sas error.sas.unlicensed manageServiceView management.services.add.button.cancel management.services.add.button.save " \
+        "management.services.add.instructions management.services.add.property.attributes management.services.add.property.description " \
+        "management.services.add.property.evaluationOrder management.services.add.property.ignoreAttributes management.services.add.property.name " \
+        "management.services.add.property.serviceUrl management.services.add.property.serviceUrl.instructions management.services.add.property.status " \
+        "management.services.add.property.status.allowedToProxy management.services.add.property.status.anonymousAccess management.services.add.property.status.enabled " \
+        "management.services.add.property.status.ssoParticipant management.services.add.property.themeName management.services.link.logout management.services.manage.action.delete " \
+        "management.services.manage.action.edit management.services.manage.label.allowedToProxy management.services.manage.label.enabled management.services.manage.label.name " \
+        "management.services.manage.label.serviceUrl management.services.manage.label.ssoParticipant management.services.service.warn management.services.status.deleted " \
+        "management.services.status.notdeleted management.services.title password.required registeredService.serviceId.exists required.password required.username " \
+        "required.username.password sas.about sas.app.timeout sas.app.timeout.info sas.app.timeout.reenter sas.browser.title sas.copyright sas.done sas.guest sas.legal.notices " \
+        "sas.logoff sas.logon sas.mfa.googleauth.label.token sas.mfa.googleauth.pagetitle sas.mfa.simple.label.resend sas.mfa.simple.pagetitle sas.page.title sas.product.name " \
+        "sas.release sas.return sas.select.option sas.switchuser screen.authentication.gauth.cancel screen.authentication.gauth.confirm.desc " \
+        "screen.authentication.gauth.confirm.title screen.authentication.gauth.deletedevice screen.authentication.gauth.invalid screen.authentication.gauth.invalidtoken " \
+        "screen.authentication.gauth.key screen.authentication.gauth.name screen.authentication.gauth.qrimage screen.authentication.gauth.reganotherdevice " \
+        "screen.authentication.gauth.register screen.authentication.gauth.registerdesc screen.authentication.gauth.scratchcodes screen.authentication.gauth.selanotherdevice " \
+        "screen.authentication.gauth.selectdevice screen.authentication.gauth.selecteddevice screen.blocked.header screen.blocked.message screen.confirmation.message " \
+        "screen.cookies.error.header screen.cookies.error.message screen.error.page.doesnotexist screen.logout.header screen.logout.publicuser.denied " \
+        "screen.logout.publicuser.detail screen.logout.redirect screen.logout.security screen.logout.timeout screen.mfaUnavailable.heading screen.mfaUnavailable.message " \
+        "screen.pm.button.cancel screen.pm.button.close screen.pm.button.submit screen.service.error.header screen.service.sso.error.header screen.service.sso.error.message " \
+        "screen.ssl.warning.header screen.ssl.warning.message screen.success.header screen.success.security screen.welcome.button.clear screen.welcome.button.confirm " \
+        "screen.welcome.button.login screen.welcome.button.print screen.welcome.button.register screen.welcome.instructions screen.welcome.label.mfatoken " \
+        "screen.welcome.label.netid screen.welcome.label.password screen.welcome.label.warn screen.welcome.security screen.welcome.welcome username.password.required " \
+        "username.required viewStatisticsView"
+    if (schema=="em_dashboard") names=".dashContent.alertSummary.groups .dashContent.alertSummary.range .dashContent.autoDiscovery.range .dashContent.charts .dashContent.charts.range " \
+        ".dashContent.controlActions.lastCompleted .dashContent.controlActions.mostFrequent .dashContent.controlActions.nextScheduled .dashContent.controlActions.past " \
+        ".dashContent.controlActions.useLastCompleted .dashContent.controlActions.useMostFrequent .dashContent.controlActions.useNextScheduled " \
+        ".dashContent.criticalalerts.numberOfAlerts .dashContent.criticalalerts.past .dashContent.criticalalerts.priority .dashContent.criticalalerts.resources " \
+        ".dashContent.criticalalerts.selectedOrAll .dashContent.problemResources.hours .dashContent.problemResources.range .dashContent.problems.ignoreList " \
+        ".dashContent.problems.showIgnored .dashContent.recentlyApproved.expandedPlatforms .dashContent.recentlyApproved.range .dashContent.resourcehealth.availability " \
+        ".dashContent.resourcehealth.performance .dashContent.resourcehealth.resources .dashContent.resourcehealth.throughput .dashContent.resourcehealth.utilization " \
+        ".dashContent.slideshow.interval .dashContent.slideshow.range .dashContent.slideshow.rotation .dashContent.summaryCounts.application " \
+        ".dashContent.summaryCounts.applicationTypes .dashContent.summaryCounts.group.application .dashContent.summaryCounts.group.cgroups .dashContent.summaryCounts.group.cluster " \
+        ".dashContent.summaryCounts.group.clusterTypes .dashContent.summaryCounts.group.groups .dashContent.summaryCounts.group.mixed " \
+        ".dashContent.summaryCounts.group.plat.server.service .dashContent.summaryCounts.platform .dashContent.summaryCounts.platformTypes .dashContent.summaryCounts.server " \
+        ".dashContent.summaryCounts.serverTypes .dashContent.summaryCounts.service .dashContent.summaryCounts.serviceTypes .dashcontent.portal.portlets.first " \
+        ".dashcontent.portal.portlets.second"
+    if (schema=="em_preferences") names=".dashContent.recent.resources .resource.common.monitor.visibility.favoriteMetrics.application .resource.common.monitor.visibility.favoriteMetrics.group " \
+        ".resource.common.monitor.visibility.favoriteMetrics.platform .resource.common.monitor.visibility.favoriteMetrics.server " \
+        ".resource.common.monitor.visibility.favoriteMetrics.service .resource.common.monitor.visibility.metricRange .resource.common.monitor.visibility.metricRange.lastN " \
+        ".resource.common.monitor.visibility.metricRange.ro .resource.common.monitor.visibility.metricRange.unit .resource.common.monitor.visibility.metricThreshold " \
+        ".userPref.recent.resources"
+    if (schema=="em_messages") names="admin.home.CurrentPlatformCount admin.home.LicenseExpiration admin.home.LicenseExpiredNotes admin.home.LicenseInfoTab admin.home.LicensePlatformLimit " \
+        "admin.home.TypeAlerts admin.user.changePassword.DefaultPassword"
+    if (schema=="em_validation") names="admin.settings.email.error.format admin.settings.error.AlertThrottlingEmail admin.settings.error.AlertThrottlingThreshold admin.settings.error.FieldRequired " \
+        "admin.settings.error.OBJECTID admin.settings.error.Threshold admin.settings.error.URLformat admin.settings.error.baselineMinset admin.settings.error.ipaddress " \
+        "alert.config.address.errors.required alert.config.email.errors.required alert.config.error.parameterValue alert.config.oid.errors.required errors.numeric"
+    if (schema=="em_actions") names="ca-analyze ca-configtest ca-gc ca-graceful ca-gracefulstop ca-pause ca-reindex ca-reload ca-reloadapplications ca-removequeue ca-removetopic ca-reset_vm ca-restart " \
+        "ca-restart_platform ca-resume ca-run ca-sendtextmessage ca-shutdown ca-start ca-startapplications ca-stop ca-stopapplications ca-vacuum ca-vacuumanalyze"
+    if (schema=="em_table") names="basic.htmlNullValue basic.msg.empty_list basic.show.header error.msg.cant_find_bean error.msg.illegal_access_exception error.msg.invalid_bean error.msg.invalid_decorator " \
+        "error.msg.invalid_page error.msg.invocation_target_exception error.msg.no_column_tags error.msg.nosuchmethod_exception export.amount export.banner export.banner.sepchar " \
+        "export.csv export.csv.include_header export.csv.label export.csv.mimetype export.decorated export.excel export.excel.include_header export.excel.label " \
+        "export.excel.mimetype export.xml export.xml.label export.xml.mimetype paging.banner.all_items_found paging.banner.default.page_size paging.banner.first_label " \
+        "paging.banner.group_size paging.banner.include_first_last paging.banner.include_previous_next paging.banner.item_name paging.banner.items_name paging.banner.last_label " \
+        "paging.banner.next_label paging.banner.no_items_found paging.banner.one_item_found paging.banner.placement paging.banner.prev_label paging.banner.some_items_found " \
+        "sort.behavior"
+
+    if (schema=="em_header") names="header.ev1"
+    if (schema=="logon_theme") names="logo.file sas.css.file sas.css.file.ie sas.logo.file"
+    if (schema=="em_branding") names="applicationTitle helpBaseURL largeLogo largeLogoName smallLogo smallLogoName"
+    if (schema=="sencha_framework") names="framework.name framework.version framework.classpath framework.cmd.minver framework.cmd.version"
+    if (schema=="sencha_workspace") names="workspace.build.dir ext.dir workspace.cmd.version"
+    if (schema=="sencha_application") names="app.name app.framework app.classpath"
+    n=split(names,a," ")
+    for(i=1;i<=n;i++)if(a[i]!="")f_nref_allowed[a[i]]=1
+}
+
+# A deliberately narrow syntax proof. Escaped keys and unknown escapes remain
+# retain. Java Properties continuations are joined before this syntax check.
+# Unicode escapes are checked as four hex digits but never expanded/exported.
+function f_nonxml_reference_value_syntax(value,    i,c,code) {
+    for(i=1;i<=length(value);i++) {
+        c=substr(value,i,1)
+        if(c!="\\")continue
+        i++;c=substr(value,i,1)
+        if(c=="")return 0
+        if(c=="u") {
+            code=substr(value,i+1,4)
+            if(length(code)!=4 || code ~ /[^0-9A-Fa-f]/)return 0
+            i+=4
+        } else if(index("\\tnrf:=#! '\"",c)==0)return 0
+    }
+    return 1
+}
+
+function f_nonxml_reference_continues(s,    i,count) {
+    count=0
+    for(i=length(s);i>0 && substr(s,i,1)=="\\";i--)count++
+    return count%2
+}
+
+function f_nonxml_reference_shape(schema,    count) {
+    count=f_nref_count
+    if(schema=="translation_placeholder")return count==0
+    if(schema=="storedprocess_sample")return count>0 || source ~ /_en[.]properties$/
+    if(schema=="logon_messages")return f_nref_seen["screen.welcome.button.login"] && f_nref_seen["screen.welcome.label.netid"] && f_nref_seen["screen.welcome.label.password"]
+    if(schema=="em_messages")return f_nref_seen["admin.home.LicenseInfoTab"] && f_nref_seen["admin.user.changePassword.DefaultPassword"]
+    if(schema=="em_validation")return f_nref_seen["errors.numeric"] && f_nref_seen["admin.settings.error.FieldRequired"]
+    if(schema=="em_dashboard")return f_nref_seen[".dashContent.autoDiscovery.range"] && f_nref_seen[".dashcontent.portal.portlets.first"] && f_nref_seen[".dashcontent.portal.portlets.second"]
+    if(schema=="em_preferences")return f_nref_seen[".resource.common.monitor.visibility.metricRange"] && f_nref_seen[".resource.common.monitor.visibility.metricThreshold"]
+    if(schema=="em_actions")return f_nref_seen["ca-start"] && f_nref_seen["ca-stop"]
+    if(schema=="em_table")return f_nref_seen["basic.msg.empty_list"] && f_nref_seen["paging.banner.no_items_found"]
+    if(schema=="em_branding")return f_nref_seen["applicationTitle"] && f_nref_seen["largeLogo"] && count==6
+    if(schema=="em_header")return count==1
+    if(schema=="logon_theme")return count==4
+    if(schema=="sencha_framework")return count==5
+    if(schema ~ /^sencha_/)return count==3
+    return 0
+}
+
+function f_nonxml_reference_classification(    schema,n,a,i,s,key,value,position,family,reason,obj,pending) {
+    schema=f_nonxml_reference_location();family=""
+    f_clear(f_nref_allowed);f_clear(f_nref_seen);f_nref_count=0
+    if(index(f_text,sprintf("%c",127)))f_error="properties_unsupported_control_byte"
+    if(length(f_text)>2097152)f_error="properties_classification_byte_limit"
+    if(!f_error && schema!="") {
+        f_nonxml_reference_keys(schema)
+        n=split(f_text,a,"\n")
+        if(n-1>10000)f_error="properties_classification_line_limit"
+        # Every input record has a final LF in f_text. The last split item is
+        # not a real blank line and must not terminate a dangling continuation.
+        for(i=1;i<n && !f_error;i++) {
+            s=a[i];sub(/\r$/,"",s)
+            # CR-only separators cannot hide a later assignment in a comment.
+            if(index(s,"\r")) {f_error="properties_unsupported_line_separator";break}
+            if(length(s)>65536) {f_error="properties_physical_line_limit";break}
+            sub(/^[ \t]+/,"",s)
+            if(pending)value=value s
+            else {
+                if(s=="" || s ~ /^[#!]/)continue
+                # A complete, unescaped key and separator must occur on the
+                # first physical line. Continued keys are deliberately retained.
+                if(!match(s,/^[.A-Za-z_][A-Za-z0-9_.-]*[ \t]*[:=]/)) {
+                    f_error="properties_unsupported_syntax";break
+                }
+                position=RLENGTH
+                key=substr(s,1,position-1);key=f_trim(key)
+                value=substr(s,position+1)
+                if((key in f_nref_seen) || (schema=="storedprocess_sample" ? key !~ /^s[1-9][0-9]*[.]txt$/ : !(key in f_nref_allowed))) {
+                    f_error="properties_unknown_or_duplicate_key";break
+                }
+            }
+            if(length(value)>131072) {f_error="properties_logical_line_limit";break}
+            pending=f_nonxml_reference_continues(s)
+            if(pending) {value=substr(value,1,length(value)-1);continue}
+            if(!f_nonxml_reference_value_syntax(value)) {f_error="properties_unsupported_value_syntax";break}
+            f_nref_seen[key]=1;f_nref_count++
+        }
+        if(pending && !f_error)f_error="properties_unterminated_continuation"
+        if(!f_error && f_nonxml_reference_shape(schema)) {
+            if(schema=="translation_placeholder" || (schema=="storedprocess_sample" && !f_nref_count))family="empty_translation_placeholder"
+            else if(schema=="storedprocess_sample")family="storedprocess_sample_ui_text"
+            else if(schema ~ /^sencha_/)family="bundled_ui_build_metadata"
+            else if(schema ~ /^(em_dashboard|em_preferences)$/)family="ui_preference_defaults"
+            else if(schema ~ /^(logon_theme|em_branding)$/)family="ui_theme_resources"
+            else if(schema=="em_table")family="ui_table_display_definition"
+            else family="ui_message_bundle"
+        }
+    }
+    reason=f_error ? f_error : family!="" ? "reference_schema_validated" : "unclassified_schema_or_location"
+    obj="{" f_pair("decision",family!="" ? "expected_reference" : "retain") "," f_pair("family",family) "," f_pair("reason",reason) ",\"configuration_values_exported\":false,\"external_resources_loaded\":false}"
+    emit("collection.file_classification",obj,"confirmed","collection_execution","bounded property reference schema classification; explicit/runtime overrides belong to caller",1)
+}
+
+# Backup settings belong to these current policy/manifest files. They are
+# neither active repositories nor the deployment-wide vault. Only the direct
+# server identity/base attributes are needed to resolve the policy's relative
+# destination offline. Historical Backups/File payloads remain unread as paths
+# and are never projected as configuration or sources.
+function f_xml_backup(    d,n,k,v,type,obj) {
+    d = f_xdepth; n = f_xnames[d]
+    if (f_xnames[1] == "MetadataServerBackupManifest") {
+        if (d == 2 && n == "MetadataServer") type = "manifest_server"
+        else return
+    }
+    else if (d == 2 && n == "MetadataServer") type = "policy_server"
+    else if (d == 2 && n == "BackupConfiguration") type = "policy"
+    else if (d == 3 && n == "Schedule" && f_xnames[2] == "Schedules") type = "schedule"
+    else return
+    for (k in f_xattrs) {
+        if ((type == "policy" && k !~ /^(BackupLocation|DaysToRetainBackups)$/) ||
+            (type == "policy_server" && k != "GUID") ||
+            (type == "manifest_server" && k !~ /^(GUID|Pathname|BackupLocation)$/) ||
+            (type == "schedule" && k !~ /^(Event|Weekday[1-7])$/)) continue
+        v = f_xattrs[k]
+        if (!safe(v) || length(v) > 4096 || v ~ /[[:cntrl:]`]|\$\(/ ||
+            (k == "GUID" && (length(v) > 128 || v !~ /^[A-Za-z0-9][A-Za-z0-9._{}-]*$/)) ||
+            (k == "DaysToRetainBackups" && (v !~ /^[0-9]+$/ || length(v) > 10 || v + 0 > 2147483647)) ||
+            (k == "Event" && v !~ /^[A-Za-z][A-Za-z0-9_.-]*$/) ||
+            (k ~ /^Weekday/ && (length(v) > 256 || v ~ /[^0-9Rr,;: -]/))) {
+            f_omitted++; f_partial = 1; continue
+        }
+        obj = "{" f_pair("record_type", type) "," f_pair("property", k) "," f_pair("value", v) "," f_pair("configuration_element", f_xpaths[d])
+        obj = obj ",\"runtime_verified\":false,\"variables_expanded\":false,\"existence_verified\":false}"
+        f_emit("sas.metadata_backup", obj, "file_configuration", f_xpaths[d] "/@" k, f_xlines[d])
+    }
+}
+
+function f_xml_environment_open(    d,k) {
+    d = f_xdepth
+    if (d == 2 && f_xnames[d] == "environment") {
+        f_clear(f_environment)
+        for (k in f_xattrs) if (k ~ /^(name|default|platform-version)$/) {
+            if (safe(f_xattrs[k]) && length(f_xattrs[k]) <= 512 && f_xattrs[k] !~ /[[:cntrl:]`]|\$\(/)
+                f_environment[k] = f_xattrs[k]
+            else { f_omitted++; f_partial = 1 }
+        }
+    }
+    if (d == 3 && f_xnames[2] == "environment" && f_xnames[d] == "service-registry") {
+        # The interface is optional. Absence is preserved, not guessed as SOAP.
+        delete f_environment_interface[d]
+        if ("interface-type" in f_xattrs) {
+            if (safe(f_xattrs["interface-type"]) && f_xattrs["interface-type"] ~ /^[A-Za-z][A-Za-z0-9_.-]*$/)
+                f_environment_interface[d] = f_xattrs["interface-type"]
+            else { f_environment_interface[d] = ""; f_omitted++; f_partial = 1 }
+        }
+    }
+}
+
+function f_xml_environment_close(    d,value,obj,k,field,sep,coords) {
+    d = f_xdepth
+    if (d != 3 || f_xnames[2] != "environment" || f_xnames[d] != "service-registry") return
+    f_decode_error = 0; value = f_entities(f_trim(f_xtexts[d]))
+    if (f_decode_error || f_xnested[d] || value !~ /^https?:\/\// || !f_endpoint_url(value) ||
+        ((d in f_environment_interface) && f_environment_interface[d] == "")) { f_omitted++; f_partial = 1; return }
+    obj = "{\"record_type\":\"service_registry_reference\"," f_pair("service_registry_url", value)
+    coords = "\"service_registry_url\":{\"line\":" f_xlines[d] "," f_pair("locator", f_xpaths[d] "/text()") "}"
+    for (k in f_environment) {
+        field = k == "name" ? "environment_name" : k == "default" ? "environment_default" : "platform_version"
+        obj = obj "," f_pair(field, f_environment[k])
+        coords = coords "," jquote(field) ":{\"line\":" f_xlines[2] "," f_pair("locator", f_xpaths[2] "/@" k) "}"
+    }
+    if (d in f_environment_interface) {
+        obj = obj "," f_pair("interface_type", f_environment_interface[d])
+        coords = coords ",\"interface_type\":{\"line\":" f_xlines[d] "," f_pair("locator", f_xpaths[d] "/@interface-type") "}"
+    }
+    obj = obj "," f_pair("environment_element", f_xpaths[2]) ",\"field_sources\":{" coords "},\"runtime_verified\":false,\"availability_verified\":false}"
+    f_emit("sas.environment_references", obj, "file_configuration", f_xpaths[d] "/text()", f_xlines[d])
+}
+
+function f_xml_logging_open(    d,n,name,cls,kind,idx,k,v,owner,ref,obj,field) {
+    d = f_xdepth; n = f_xnames[d]
+    if (d == 2 && n == "appender") {
+        delete f_nonfile_index[d]
+        name = f_xattrs["name"]; cls = f_xattrs["class"]
+        if (name != "") f_logging_names[name]++
+        kind = cls == "UNXFacilityAppender" ? "syslog" : cls == "sLogAppender" ? "sas_session" : cls == "ARMAppender" ? "arm" : ""
+        if (kind == "") return
+        if (!safe(name) || length(name) > 512 || name !~ /^[A-Za-z_][A-Za-z0-9_.:-]*$/) { f_omitted++; f_partial = 1; return }
+        idx = ++f_nonfile_count; f_nonfile_index[d] = idx; f_nonfile_names[name] = idx
+        f_nonfile[idx, "name"] = name; f_nonfile[idx, "class"] = cls; f_nonfile[idx, "kind"] = kind
+        f_nonfile[idx, "line"] = f_xlines[d]; f_nonfile[idx, "locator"] = f_xpaths[d]
+    }
+    if (d == 3 && n == "param" && f_xnames[2] == "appender" && (2 in f_nonfile_index)) {
+        idx = f_nonfile_index[2]; cls = f_nonfile[idx, "class"]; k = f_xattrs["name"]
+        if (!((cls == "UNXFacilityAppender" && k ~ /^(facility|facilitycode)$/) ||
+              (cls == "sLogAppender" && k ~ /^(LogName|level)$/) ||
+              (cls == "ARMAppender" && k ~ /^(GetTimes|AppName|GroupName)$/))) return
+        if (!("value" in f_xattrs)) { f_partial = 1; return }
+        v = f_xattrs["value"]
+        if (!safe(v) || length(v) > 512 || v ~ /[[:cntrl:]`]|\$\(/) { f_omitted++; f_partial = 1; return }
+        if ((idx SUBSEP k) in f_nonfile_params) { f_partial = 1; f_nonfile[idx, "ambiguous_parameters"] = 1; return }
+        f_nonfile_params[idx,k] = v
+        f_nonfile_param_sources[idx,k] = "{\"line\":" f_xlines[d] "," f_pair("locator", f_xpaths[d] "/@value") "}"
+    }
+    if (d == 3 && n == "appender-ref" && f_xnames[2] ~ /^(logger|root|appender)$/) {
+        ref = f_xattrs["ref"]; owner = f_xnames[2] == "root" ? "root" : f_xkeys[2]
+        if (!safe(ref) || !safe(owner) || length(ref) > 512 || length(owner) > 512 || ref == "" || owner == "") { f_omitted++; f_partial = 1; return }
+        idx = ++f_logging_refcount
+        f_logging_refs[idx,"ref"] = ref; f_logging_refs[idx,"owner"] = owner; f_logging_refs[idx,"type"] = f_xnames[2]
+        f_logging_refs[idx,"line"] = f_xlines[d]; f_logging_refs[idx,"locator"] = f_xpaths[d] "/@ref"
+        f_logging_refcounts[ref]++
+    }
+}
+
+function f_xml_logging_close(    i,k,name,obj,params,coords,sep,fields,a,n,j,ref) {
+    if (f_xdepth != 1) return
+    for (i = 1; i <= f_nonfile_count; i++) {
+        name = f_nonfile[i,"name"]
+        if (f_logging_names[name] != 1 || f_nonfile[i,"ambiguous_parameters"]) { f_partial = 1; continue }
+        params = ""; coords = ""; sep = ""
+        n = split("facility facilitycode LogName level GetTimes AppName GroupName", a, " ")
+        for (j = 1; j <= n; j++) {
+            k = a[j]; if (!((i SUBSEP k) in f_nonfile_params)) continue
+            params = params sep f_pair(k, f_nonfile_params[i,k])
+            coords = coords sep jquote(k) ":" f_nonfile_param_sources[i,k]; sep = ","
+        }
+        obj = "{\"record_type\":\"non_file_appender\"," f_pair("appender", name) "," f_pair("class", f_nonfile[i,"class"]) "," f_pair("destination_kind", f_nonfile[i,"kind"])
+        obj = obj ",\"parameters\":{" params "},\"parameter_sources\":{" coords "},\"reference_count\":" (f_logging_refcounts[name] + 0) ",\"runtime_verified\":false}"
+        f_emit("sas.logging.appenders", obj, "file_configuration", f_nonfile[i,"locator"], f_nonfile[i,"line"])
+    }
+    for (i = 1; i <= f_logging_refcount; i++) {
+        ref = f_logging_refs[i,"ref"]
+        if (!(ref in f_nonfile_names) || f_logging_names[ref] != 1 || f_nonfile[f_nonfile_names[ref],"ambiguous_parameters"]) continue
+        obj = "{\"record_type\":\"appender_reference\"," f_pair("owner_type", f_logging_refs[i,"type"]) "," f_pair("owner", f_logging_refs[i,"owner"]) "," f_pair("target_appender", ref) ",\"runtime_verified\":false}"
+        f_emit("sas.logging.references", obj, "file_configuration", f_logging_refs[i,"locator"], f_logging_refs[i,"line"])
+    }
+}
+
 function f_xml_open(    d,n,k,v,path,obj,fields,i,a,field,sep,key,component,value_attribute,has_value,endpoint,endpoint_sep,logging_owner) {
     d = f_xdepth; n = f_xnames[d]; path = f_xpaths[d]
+    if (f_xml_family == "metadata_backup") { f_xml_backup(); return }
+    if (f_xml_family == "sas_environments") { f_xml_environment_open(); return }
+    if (f_xml_family == "sas_logging") f_xml_logging_open()
     if (f_xnames[1] == "order") {
         # An explicit allowlist prevents a depot order from exporting keys or
         # arbitrary installation data. The media timestamp is NOT Order Date.
@@ -1472,6 +1996,35 @@ function f_xml_open(    d,n,k,v,path,obj,fields,i,a,field,sep,key,component,valu
         }
         return
     }
+    if (d == 6 && f_xnames[1] == "Redirect" && f_xnames[2] == "LogicalServer" &&
+        f_xnames[3] == "UsingComponents" && f_xnames[4] == "ServerComponent" &&
+        f_xnames[5] == "SourceConnections" && n == "TCPIPConnection") {
+        # A Metadata redirect describes a configured target, which can be remote
+        # or an alias. Do not make it a machine identity or a local component
+        # endpoint sidecar. Credentials and unrelated attributes stay omitted.
+        split("HostName Port ApplicationProtocol CommunicationProtocol", a, " ")
+        for (i = 1; i <= 4; i++) {
+            k = a[i]; if (!(k in f_xattrs)) continue
+            v = f_xattrs[k]
+            if (!safe(v) || v == "" ||
+                (k == "HostName" && (length(v) > 512 || v !~ /^([A-Za-z0-9_.:%-]+|\[[A-Za-z0-9_.:%-]+\])$/)) ||
+                (k == "Port" && (v !~ /^[0-9]+$/ || v + 0 < 1 || v + 0 > 65535)) ||
+                (k ~ /Protocol$/ && (length(v) > 128 || v !~ /^[A-Za-z][A-Za-z0-9_.\/-]*$/))) {
+                f_omitted++; f_partial = 1; continue
+            }
+            obj = "{" f_pair("key", "metadata.connection." k) "," f_pair("value", v) "}"
+            f_emit("sas.configuration", obj, "file_configuration", path "/@" k, f_xlines[d])
+            if (k == "Port") f_emit("sas.ports", obj, "recorded_configuration", path "/@" k, f_xlines[d])
+        }
+        return
+    }
+    if (d == 2 && f_xnames[1] == "OMAconfig" && n == "RPOSMGR") {
+        # Repository-manager storage is not a backup location. Keep a relative
+        # configured path literal and never resolve or read the referenced data.
+        if ("PATH" in f_xattrs && f_xattrs["PATH"] != "")
+            f_setting("repositorymanager.path", f_xattrs["PATH"], path "/@PATH", f_xlines[d])
+        return
+    }
     k = "name" in f_xattrs ? f_xattrs["name"] : "Name" in f_xattrs ? f_xattrs["Name"] : f_xattrs["PropertyName"]
     has_value = ("value" in f_xattrs || "data" in f_xattrs || "DefaultValue" in f_xattrs)
     value_attribute = "value" in f_xattrs ? "value" : "data" in f_xattrs ? "data" : "DefaultValue"
@@ -1502,7 +2055,7 @@ function f_xml_open(    d,n,k,v,path,obj,fields,i,a,field,sep,key,component,valu
     }
     if (tolower(n) == "appender" || (f_xnames[1] == "Configuration" && n ~ /^(File|RollingFile|RandomAccessFile|RollingRandomAccessFile)$/)) f_appender[d] = f_xattrs["name"]
     logging_owner = d > 1 && tolower(f_xnames[d - 1]) == "appender" ? d - 1 : 0
-    if (f_xnames[1] == "log4j:configuration" && d > 2 && tolower(f_xnames[d - 1]) == "rollingpolicy" && tolower(f_xnames[d - 2]) == "appender") logging_owner = d - 2
+    if ((f_xnames[1] == "log4j:configuration" || f_xnames[1] == "logging:configuration") && d > 2 && tolower(f_xnames[d - 1]) == "rollingpolicy" && tolower(f_xnames[d - 2]) == "appender") logging_owner = d - 2
     if (logging_owner && tolower(k) ~ /^(file|filename|filenamepattern|filenameprefix|logfile)$/)
         f_log_destination(f_appender[logging_owner], v, k, path "/@" value_attribute, f_xlines[d])
     if (f_xnames[1] == "Configuration" && n ~ /^(File|RollingFile|RandomAccessFile|RollingRandomAccessFile)$/) {
@@ -1523,6 +2076,9 @@ function f_log_destination(appender, value, field, locator, line,    kind,obj) {
 
 function f_xml_close(    d,n,obj,sep,k,props,value) {
     d = f_xdepth; n = f_xnames[d]
+    if (f_xml_family == "sas_environments") { f_xml_environment_close(); return }
+    if (f_xml_family == "metadata_backup") return
+    if (f_xml_family == "sas_logging") f_xml_logging_close()
     if (f_xnames[1] == "Configuration" && tolower(n) ~ /^(filename|filepattern)$/ && d > 1 && f_xnames[d - 1] ~ /^(File|RollingFile|RandomAccessFile|RollingRandomAccessFile)$/) {
         f_decode_error = 0; value = f_entities(f_trim(f_xtexts[d]))
         if (f_decode_error) f_partial = 1

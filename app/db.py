@@ -74,15 +74,20 @@ def create(workspace, name, archive_name, answers=None, *, owner_id=None, platfo
     return ident
 
 
-def get(ident, workspace=None):
+def get(ident, workspace=None, *, include_extracted=True):
     with connect() as conn:
-        row = conn.execute('SELECT * FROM installations WHERE id=?' + (' AND workspace=?' if workspace is not None else ''),
+        columns = '*' if include_extracted else ','.join(
+            'NULL AS extracted' if row[1] == 'extracted' else '"' + row[1].replace('"', '""') + '"'
+            for row in conn.execute('PRAGMA table_info(installations)'))
+        row = conn.execute('SELECT ' + columns + ' FROM installations WHERE id=?' + (' AND workspace=?' if workspace is not None else ''),
                            (ident, workspace) if workspace is not None else (ident,)).fetchone()
         if not row:
             return None
         result = dict(row)
+        from .json_storage import decode_database_json
         for key in JSON_COLUMNS:
-            result[key] = json.loads(result[key]) if result[key] else (None if key == 'extracted' else [] if key == 'collections' else {})
+            decoder = decode_database_json if key == 'extracted' else json.loads
+            result[key] = decoder(result[key]) if result[key] else (None if key == 'extracted' else [] if key == 'collections' else {})
         result['versions'] = [dict(v) for v in conn.execute('SELECT * FROM versions WHERE installation_id=? ORDER BY number DESC', (ident,))]
         for version in result['versions']:
             version['manifest'] = json.loads(version['manifest'] or '{}')
@@ -99,15 +104,17 @@ def update(ident, **values):
         raise ValueError('Unsupported installation update.')
     if not values:
         return
+    from .json_storage import encode_database_json
     with connect() as conn:
         conn.execute('UPDATE installations SET ' + ','.join(k + '=?' for k in values) + ' WHERE id=?',
-                     [json.dumps(v, ensure_ascii=False) if k in JSON_COLUMNS else v for k,v in values.items()] + [ident])
+                     [encode_database_json(v) if k == 'extracted' else json.dumps(v, ensure_ascii=False)
+                      if k in JSON_COLUMNS else v for k,v in values.items()] + [ident])
 
 
-def get_for_user(ident, user_id):
+def get_for_user(ident, user_id, *, include_extracted=True):
     with connect() as conn:
         row = conn.execute("SELECT id FROM installations WHERE id=? AND owner_id=? AND lifecycle='active'", (ident, user_id)).fetchone()
-    return get(ident) if row else None
+    return get(ident, include_extracted=include_extracted) if row else None
 
 
 def list_for_user(user_id, *, limit=100, offset=0, search='', platform=None):
@@ -135,11 +142,13 @@ def update_revision(ident, expected_revision, *, owner_id=None, actor=None, **va
     if owner_id is not None:
         clauses.append('owner_id=?')
         arguments.append(owner_id)
+    from .json_storage import encode_database_json
     with connect() as conn:
         conn.execute('BEGIN IMMEDIATE')
         result = conn.execute('UPDATE installations SET revision=revision+1,' +
                               ','.join(key + '=?' for key in values) + ' WHERE ' + ' AND '.join(clauses),
-                              [json.dumps(value, ensure_ascii=False) if key in JSON_COLUMNS else value
+                              [encode_database_json(value) if key == 'extracted' else
+                               json.dumps(value, ensure_ascii=False) if key in JSON_COLUMNS else value
                                for key, value in values.items()] + arguments)
         if not result.rowcount:
             return False

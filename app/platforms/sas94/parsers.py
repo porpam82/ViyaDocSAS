@@ -22,8 +22,9 @@ SECRET_KEY = re.compile(
 SECRET_VALUE = re.compile(
     r'-----BEGIN .*PRIVATE KEY-----|\{sas00[1-9]\}|'
     r'(?:password|passwd|pwd|metapass|secret|token|credential)\s*[:=]|'
-    r'[a-z][a-z0-9+.-]*://[^/\s]*@|^\s*(?:jdbc|odbc):|'
+    r'^\s*(?:jdbc|odbc):|'
     r'applylasrlic\s|\b(?:setinit|password)\s*\(', re.I)
+SECRET_URL_VALUE = re.compile(r'[a-z][a-z0-9+.-]*://[^/\s]*@', re.I)
 PATH_KEY = re.compile(r'(?:^|[._-])(?:dir|directory|path|location|file|filename)(?:$|[._-])', re.I)
 RESPONSE_EXACT = {
     'SAS_HOME', 'CUSTOMIZED_PLAN_PATH', 'CONFIGURATION_DIRECTORY',
@@ -37,23 +38,38 @@ RESPONSE_WORD = re.compile(
     r'account|schedule|version|ssl|tls|https|http|sslport|unrestricted|mode)(?:$|[._-])', re.I)
 XML_PARSER = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False,
                              huge_tree=False, recover=False)
+SAFE_VALUE_CACHE_ENTRIES = 4096
+SAFE_VALUE_CACHE_STRING_CHARS = 1024
 
 
-def safe_value(value):
-    """Return a selected value, or None when it can carry secret material."""
+def safe_value(value, *, _string_cache=None):
+    """Select safe values; an optional internal cache belongs to one validation."""
     if value is None or isinstance(value, (bool, int, float)):
         return value
     if isinstance(value, dict):
-        return {str(k): safe_value(v) for k, v in value.items()
+        return {str(k): safe_value(v, _string_cache=_string_cache) for k, v in value.items()
                 if not SECRET_KEY.search(str(k))}
     if isinstance(value, (list, tuple)):
-        return [safe_value(v) for v in value]
+        return [safe_value(v, _string_cache=_string_cache) for v in value]
     value = str(value)
-    if len(value) > 8192 or '\x00' in value or SECRET_VALUE.search(value):
+    if len(value) > 8192 or '\x00' in value:
         return None
-    if re.match(r'^[a-z][a-z0-9+.-]*://', value, re.I) and ('?' in value or '#' in value):
-        return None
-    return value
+    cacheable = _string_cache is not None and len(value) <= SAFE_VALUE_CACHE_STRING_CHARS
+    if cacheable and value in _string_cache:
+        return _string_cache[value]
+    selected = value
+    if SECRET_VALUE.search(value):
+        selected = None
+    # The unanchored scheme expression retries every suffix of a long hash or
+    # identifier. Its match requires this literal delimiter; avoid that work
+    # for ordinary evidence without changing which URL values are rejected.
+    elif '://' in value and SECRET_URL_VALUE.search(value):
+        selected = None
+    elif re.match(r'^[a-z][a-z0-9+.-]*://', value, re.I) and ('?' in value or '#' in value):
+        selected = None
+    if cacheable and len(_string_cache) < SAFE_VALUE_CACHE_ENTRIES:
+        _string_cache[value] = selected
+    return selected
 
 
 def setting_allowed(key):
@@ -498,10 +514,8 @@ def parse_metadata(root, out):
     project(objects, out)
 
 
-def parse_metadata_configuration(objects, out):
-    """Selected component/host/path associations; never export arbitrary properties."""
-    import shlex
-    from pathlib import PurePosixPath
+def metadata_component_kind(public_type=None, class_identifier=None):
+    """Recognize supported Metadata component classes, never display names."""
     kinds = {'0217e202-b560-11db-ad91-001083ff6836': 'metadata_server',
              'iom spawner': 'object_spawner',
              '620963ee-32bf-4128-bf5f-4b0df8ff90eb': 'pooled_workspace_server',
@@ -512,7 +526,16 @@ def parse_metadata_configuration(objects, out):
     public = {'Server.Metadata': 'metadata_server', 'Spawner.IOM': 'object_spawner',
               'WorkspaceServer': 'workspace_server', 'PooledWorkspaceServer': 'pooled_workspace_server',
               'StoredProcessServer': 'stored_process_server', 'Server.SASInfrastructureData': 'web_database',
-              'Server.DataStepBatch': 'batch_server'}
+              'Server.DataStepBatch': 'batch_server',
+              'ConnectServer': 'connect_server', 'SASConnectServer': 'connect_server'}
+    selected = {kind for kind in (public.get(public_type), kinds.get(str(class_identifier or '').lower())) if kind}
+    return next(iter(selected)) if len(selected) == 1 else None
+
+
+def parse_metadata_configuration(objects, out):
+    """Selected component/host/path associations; never export arbitrary properties."""
+    import shlex
+    from pathlib import PurePosixPath
     definitions = defaultdict(list)
     for node in objects.iter():
         if node.tag in {'Machine','TCPIPConnection','ServerComponent'} and node.get('Id'):
@@ -520,7 +543,7 @@ def parse_metadata_configuration(objects, out):
     for (tag, ident), nodes in definitions.items():
         if tag != 'ServerComponent':
             continue
-        typed = [(n, public.get(n.get('PublicType')) or kinds.get((n.get('ClassIdentifier') or '').lower())) for n in nodes]
+        typed = [(n, metadata_component_kind(n.get('PublicType'), n.get('ClassIdentifier'))) for n in nodes]
         types = {kind for _,kind in typed if kind}
         if len(types) != 1:
             continue

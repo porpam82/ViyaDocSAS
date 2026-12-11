@@ -49,6 +49,10 @@ class ConfigurationData:
         self.topology = DeploymentData(resolver).resolve('deployment.topology')
 
     def belongs(self, candidate, host):
+        # Absence is not an alias. Besides preserving offline ownership, this
+        # avoids scanning every fact for each unassigned component and field.
+        if not candidate or not host:
+            return False
         if self.r.same_host(candidate, host):
             return True
         aliases = [f for f in self.r.facts if f.get('key') == 'system.host_aliases'
@@ -70,6 +74,7 @@ class ConfigurationData:
 
     def components(self, host):
         from .report import _source_record
+        from .component_scope import identified_component, simulation_workspace_template_root, runtime_binding
         found = []
         def add(kind, root, record, name=None, selection='observed'):
             if kind == 'metadata_server':
@@ -91,9 +96,7 @@ class ConfigurationData:
         for row in self.r.inventory.get('discovered_components', []):
             if not self.belongs(row.get('scope', {}).get('host') or row.get('host'), host):
                 continue
-            if row.get('locality') not in {'local', None} or row.get('status') not in self.accepted:
-                continue
-            if row.get('identification_status') not in {'identified', 'confirmed'}:
+            if not identified_component(row, self.accepted):
                 continue
             paths = row.get('paths') or {}
             level(paths.get('level'), row)
@@ -107,6 +110,20 @@ class ConfigurationData:
                     add('application_context', str(PurePosixPath(root).parent), row, selection='recorded_metadata_command_parent')
         for row in self.r.rows('configuration', host):
             if row.get('key') == 'CATALINA_BASE' and row.get('status') in self.accepted and absolute(row.get('value')):
+                source = row.get('source') or {}
+                # A received-package fingerprint is not evidence that this
+                # literal was read from its named configuration file.
+                if (not re.fullmatch(r'[0-9a-f]{64}', source.get('sha256') or '')
+                        or source.get('hash_basis') == 'collection_payload'):
+                    continue
+                boundaries = {simulation_workspace_template_root(path) for path in
+                              (source.get('path') or '', row['value'])} - {None}
+                if any(not any(self.belongs(c.get('scope', {}).get('host') or c.get('host'), host)
+                               and identified_component(c, self.accepted)
+                               and runtime_binding(c, within=boundary)
+                               for c in self.r.inventory.get('discovered_components', []))
+                       for boundary in boundaries):
+                    continue
                 add('web_app_server', row['value'], row, PurePosixPath(row['value']).name, 'literal_configuration')
                 if '/Web/WebAppServer/' in row['value']:
                     level(row['value'].split('/Web/WebAppServer/')[0], row)
@@ -210,11 +227,86 @@ class ConfigurationData:
         root = component['root']
         candidate = root.rstrip('/') + '/' + spec['relative_file'] if root else None
         refs = []
+        inventoried_files = []
+        file_status_observations = []
         if candidate:
-            refs.extend(row for row in self.r.inventory.get('configuration_file_references', [])
-                        if row.get('status') in self.accepted and self.belongs(row.get('scope', {}).get('host'), host)
-                        and row.get('path') == candidate)
+            # Content parsing and an inventoried file location are separate
+            # claims. Empty usermods and unsupported syntax still have an
+            # observed path/hash; do not demote that evidence to a guessed path.
+            from .component_scope import (identified_component, metadata_snapshot_root,
+                                          simulation_workspace_template_root, runtime_binding)
+            for row in self.r.inventory.get('discovered_components', []):
+                matching = [item for item in row.get('files', []) if item.get('path') == candidate]
+                if not matching:
+                    continue
+                boundary = metadata_snapshot_root(candidate) or simulation_workspace_template_root(candidate)
+                if (not self.belongs(row.get('scope', {}).get('host'), host)
+                        or row.get('locality') != 'local'
+                        or row.get('evidence_class') != 'component_discovery'
+                        or (boundary and not runtime_binding(row, within=boundary))):
+                    continue
+                for item in matching:
+                    if item.get('lifecycle') == 'runtime' and item.get('status') in {
+                            'missing', 'not_found', 'inaccessible', 'failed', 'error'}:
+                        file_status_observations.append({
+                            'path': candidate, 'status': item['status'], 'reason': item.get('reason'),
+                            'inventory_source': row['source'], 'inventory_fact_id': row.get('fact_id')})
+                    if (item.get('path') != candidate or item.get('kind') != 'file'
+                            or item.get('lifecycle') != 'runtime'
+                            or item.get('status') in {'missing', 'not_found', 'inaccessible', 'failed', 'error'}
+                            or not re.fullmatch(r'[0-9a-f]{64}', item.get('sha256') or '')):
+                        continue
+                    item_source = item.get('source') or {}
+                    # The container's application-context identity may be a
+                    # candidate while this exact file was independently read
+                    # and hashed. Component identification and path existence
+                    # are different claims. Accept that observation only with
+                    # its literal original path, matching hash and byte count.
+                    direct_observation = (
+                        (item_source.get('path') or item_source.get('file')) == candidate
+                        and item_source.get('sha256') == item['sha256']
+                        and item_source.get('hash_basis') != 'collection_payload'
+                        and isinstance(item.get('bytes'), int) and not isinstance(item.get('bytes'), bool)
+                        and item['bytes'] >= 0
+                        and item.get('status') not in {'missing', 'not_found', 'inaccessible', 'failed', 'error'})
+                    if not identified_component(row, self.accepted) and not direct_observation:
+                        continue
+                    # The nested inventory observes these bytes but does not
+                    # register a separately parsed source in the input manifest.
+                    # Cite the attributed component fact; retain its exact file
+                    # observation separately rather than manufacturing a source.
+                    refs.append({'status': 'confirmed', 'evidence_class': 'filesystem_inventory',
+                                 'source': row['source'], 'fact_id': row.get('fact_id')})
+                    inventoried_files.append({'file': item, 'inventory_source': row['source'],
+                                             'inventory_fact_id': row.get('fact_id'),
+                                             'content_parse_status': item.get('status'),
+                                             'component_identification_status': row.get('identification_status'),
+                                             'existence_verified': True,
+                                             'runtime_verified': False})
+            for row in self.r.inventory.get('configuration_file_references', []):
+                if row.get('status') not in self.accepted:
+                    continue
+                if isinstance(row.get('scope', {}), dict) and row.get('path') != candidate:
+                    continue
+                if self.belongs(row.get('scope', {}).get('host'), host) and row.get('path') == candidate:
+                    refs.append(row)
             for fact in self.r.facts:
+                source = fact.get('source', {})
+                source_path = source.get('path', '') if isinstance(source, dict) else None
+                # Most observations have no relation to this file. Reject
+                # those paths before resolving host aliases, which can scan
+                # the full fact set. Retain the old evaluation order for
+                # malformed source/scope records rather than masking errors.
+                if isinstance(source_path, str) and isinstance(fact.get('scope', {}), dict):
+                    value = fact.get('value')
+                    matches = (source_path == candidate
+                               or (spec['relative_file'] == 'conf' and source_path.startswith(candidate + '/'))
+                               or (isinstance(value, str) and value == candidate
+                                   and str(fact.get('key', '')).startswith(('configuration.', 'sas.paths.')))
+                               or (isinstance(value, dict) and value.get('path') == candidate
+                                   and str(fact.get('key', '')).startswith('inventory.')))
+                    if not matches:
+                        continue
                 if not self.belongs(fact.get('scope', {}).get('host'), host) or fact.get('status') not in self.accepted:
                     continue
                 source = fact.get('source', {}); source_path = source.get('path', '')
@@ -231,12 +323,23 @@ class ConfigurationData:
         if refs:
             record = _source_record(candidate, refs, derivation='Recorded source path or explicit configuration reference for this component; not an operational test.')
             record['path_basis'] = 'explicit_source_reference'
+            record['existence_status'] = 'configured_location_unverified'
+            if inventoried_files:
+                record['file_inventory_evidence'] = inventoried_files
+                record.update(path_basis='observed_file_inventory', existence_verified=True,
+                              existence_status='observed_existing', content_verified=False, runtime_verified=False)
+            if file_status_observations:
+                record['file_status_observations'] = file_status_observations
             return record
         if candidate:
             record = _source_record(candidate, component['evidence'], derivation='Recorded component/configuration root plus the standard relative filename specified for this template field; original file existence and actual location still require inventory verification.')
             if record.get('value'):
                 record.update(status='inferred', highlight=True, path_basis='standard_path_from_evidenced_root',
                               existence_verified=False, expected_file=spec['relative_file'],
+                              existence_status=('missing' if any(x['status'] in {'missing', 'not_found'} for x in file_status_observations)
+                                                else 'inaccessible' if any(x['status']=='inaccessible' for x in file_status_observations)
+                                                else 'unverified'),
+                              file_status_observations=file_status_observations,
                               candidate_path_for_collection=candidate,
                               collection_action='Verify and inventory this original file/folder on ' + host + ': ' + candidate)
                 return record

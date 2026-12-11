@@ -4,7 +4,7 @@ import hashlib
 import json
 
 from tests.test_sas94_discovery import components, write
-from tests.test_sas94_shell_entry import ROOT, run, tools_path
+from tests.test_sas94_shell_entry import ROOT, assert_log_metadata_only, run, tools_path
 
 
 def collected_paths(output):
@@ -45,30 +45,34 @@ def test_only_report_configuration_and_application_boundary_are_retained(tmp_pat
         write(config, 'Web/WebAppServer/Portal/sas_webapps/customer.war', 'archive boundary only'),
         write(config, 'UnmappedEngine/settings.conf', 'SITE_CUSTOM_SETTING=review_needed\n'),
     ]
-    excluded = [
+    log_inventory = [
         write(config, 'SASMeta/MetadataServer/Logs/service.log', 'ERROR: OPERATIONAL_CONTENT_MUST_NOT_READ\n'),
         write(config, 'Web/WebAppServer/Portal/logs/catalina.out', 'ERROR: OPERATIONAL_CONTENT_MUST_NOT_READ\n'),
         write(config, 'Web/WebServer/logs/access_log', 'OPERATIONAL_CONTENT_MUST_NOT_READ\n'),
+    ]
+    excluded = [
         write(config, 'Web/WebAppServer/Portal/lib/jackson-core.jar', 'library'),
         write(config, 'Web/WebServer/site.crt', 'certificate'),
         write(config, 'Web/activemq/conf/credentials.properties', 'password=PRIVATE_MUST_NOT_READ\n'),
         write(config, 'Web/activemq/conf/users.properties', 'user=PRIVATE_MUST_NOT_READ\n'),
     ]
     tools = tools_path(tmp_path, optional=('sha256sum',))
-    hashes = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (*keep, *excluded)}
+    hashes = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (*keep, *excluded, *log_inventory)}
     result, output = run(tmp_path, '--offline', '--roles', '1,2,3', '--config-root', config,
                          '--logs', config / 'SASMeta/MetadataServer/Logs', tools=tools)
     assert result.returncode == 0, result.stderr
     directory, paths = collected_paths(output)
     assert set(map(str, keep)) <= paths.keys()
     assert not set(map(str, excluded)) & paths.keys()
+    for path in log_inventory:
+        assert_log_metadata_only(paths[str(path)], path.stat().st_size)
     for path in keep:
         if path.suffix != '.war':
             assert paths[str(path)]['sha256'] == hashes[str(path)]
     exported = '\n'.join(p.read_text() for p in directory.rglob('*') if p.is_file())
     assert 'OPERATIONAL_CONTENT_MUST_NOT_READ' not in exported
     assert 'PRIVATE_MUST_NOT_READ' not in exported
-    assert {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (*keep, *excluded)} == hashes
+    assert {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in (*keep, *excluded, *log_inventory)} == hashes
 
 
 def test_installed_sid_responsefile_registry_and_sas_auth_configuration_are_selected(tmp_path):

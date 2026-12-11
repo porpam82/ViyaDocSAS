@@ -114,8 +114,19 @@ function emit(key, json, status, evidence, locator, line,    h,m) {
 # Legacy status is retained for existing importers and raw command provenance.
 function s94_outcome(status, reason) {
     if (status == "failed" || status == "error") return "FAILED"
+    if (s94_diagnostic_class(status, reason) ~ /^(expected_exclusion|optional_omission)$/) return "SKIPPED"
     if (reason ~ /^(explicitly_skipped|optional_not_supplied|operator_excluded_additional_component)$/) return "SKIPPED"
     if (status == "not_applicable") return "NOT_APPLICABLE"
     if (status == "completed" || status == "confirmed") return "SUCCESS"
     return "WARNING"
+}
+
+function s94_diagnostic_class(status, reason) {
+    if (status == "failed" || status == "error") return "failure"
+    if (reason ~ /^(reference|historical_candidate|payload)_(subtree_not_inspected|content_not_interpreted_or_used_as_live_configuration)$/) return "expected_exclusion"
+    if (reason == "not_found_within_selected_roots_and_bounds;optional") return "optional_omission"
+    if (reason ~ /^(explicitly_skipped|optional_not_supplied|operator_excluded_additional_component)$/) return "operator_skip"
+    if (status == "not_applicable") return "not_applicable"
+    if (status == "completed" || status == "confirmed") return "success"
+    return "significant_warning"
 }

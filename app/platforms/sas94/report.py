@@ -520,11 +520,8 @@ class Resolver:
         if not host:
             return []
         if kind == 'installation_folders':
-            return [{prefix+'installation_folders.item.product_bundle': self._row_value(r, 'name'),
-                     prefix+'installation_folders.item.installation_folder': self._row_value(r, 'installation_path')}
-                    for r in sorted(self.rows('products', host),
-                                    key=lambda r: ((r.get('name') or '').casefold(),
-                                                   (r.get('installation_path') or '').casefold()))]
+            from .product_folders import ProductFolderData
+            return ProductFolderData(self).row_items(host)
         if kind == 'hotfixes':
             from .hotfixes import HotfixData
             return [{prefix+'hotfixes.item.'+key: value for key, value in row.items()}
@@ -670,6 +667,41 @@ def _format_audit(before, after):
                                 'Page break before the Deployed Physical Architecture heading keeps its floating image inside the page.']}
 
 
+def _prepare_page_field_updates(tree, parts):
+    """Let Word recalculate page fields after variable-length report generation.
+
+    Cached template page numbers are not new pagination evidence. Preserve the
+    fields and request automatic recalculation; no external renderer is needed
+    to produce the Word document and no technical values are changed here.
+    """
+    settings = etree.fromstring(parts['word/settings.xml'])
+    update = settings.find('w:updateFields', NS)
+    if update is None:
+        update = etree.Element('{'+W+'}updateFields')
+        boundary = next((node for node in settings if etree.QName(node).localname in
+                         {'hdrShapeDefaults', 'footnotePr', 'endnotePr', 'compat', 'docVars', 'rsids'}), None)
+        settings.insert(settings.index(boundary) if boundary is not None else len(settings), update)
+    update.set('{'+W+'}val', 'true')
+    count, stack = 0, []
+    for node in tree.iter():
+        if node.tag == '{'+W+'}fldChar':
+            kind = node.get('{'+W+'}fldCharType')
+            if kind == 'begin':
+                stack.append([node, ''])
+            elif kind == 'end' and stack:
+                begin, instruction = stack.pop()
+                if re.match(r'\s*(?:PAGEREF|PAGE|NUMPAGES|TOC)\b', instruction, re.I):
+                    begin.set('{'+W+'}dirty', 'true')
+                    begin.set('{'+W+'}fldLock', 'false')
+                    count += 1
+        elif node.tag == '{'+W+'}instrText' and stack:
+            stack[-1][1] += node.text or ''
+    parts['word/settings.xml'] = _xml(settings)
+    return {'automatic_update_on_open': True, 'page_fields_marked_dirty': count,
+            'cached_page_numbers_verified': False,
+            'scope': 'Word pagination fields; technical values and template geometry preserved.'}
+
+
 def generate_report(bundle, output_docx, *, manual_answers=None, template_path=None, logo=None,
                     identity_manifest=None, identity_environment=None):
     """Write an exclusive new DOCX and return traceability/coverage/validation."""
@@ -716,6 +748,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     licenses = LicenseData(resolver).groups or [{}]
     output_nodes, contexts, origin_rules, bookmarks = [], {}, {}, {}
     emitted, expansions, instances, emitted_paragraphs = [], [], [], []
+    empty_inventory_sections = set()
     from .remaining_data import RemainingData
     from .remaining_sections import catalog as remaining_catalog, render as render_remaining
     remaining_model=RemainingData(resolver)
@@ -739,10 +772,40 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
             output_nodes.append(node);contexts[node]=context
             origin_rules[node]={'original_index':origin,'table':None}
             remaining_nodes.add(node)
-        for record in mapping['cells']:
-            emitted.append({**record,'source_field':record['field'],'normalized_field':normalize_field(record['field']),
-                            'section':key,'location':'remaining:'+record.get('answer_key',record['field']),
-                            'host':context.get('host'),'required':True,'rendered':record.get('value') or 'To be confirmed'})
+        if key == 'support':
+            bindings = []
+            for record in mapping['cells']:
+                marker = ('{{support.sites}}' if record['field'] == 'support.sites[].number'
+                          else 'Technical support is included with this SAS software license.')
+                candidates = []
+                for raw, node in zip(remaining_specs[key]['nodes'], nodes):
+                    original_paragraphs = list(etree.fromstring(raw.encode()).iter('{'+W+'}p'))
+                    rendered_paragraphs = list(node.iter('{'+W+'}p'))
+                    candidates.extend(rendered_paragraphs[index] for index, original in enumerate(original_paragraphs)
+                                      if marker in text_of(original))
+                if len(candidates) != 1:
+                    raise ValueError('Support field does not have a unique document location.')
+                bindings.append(candidates[0])
+        else:
+            table = next(node for node in nodes if node.tag == '{'+W+'}tbl')
+            data_rows = table.findall('w:tr', NS)[1:]
+            cells = ([row.findall('w:tc', NS)[1] for row in data_rows]
+                     if remaining_specs[key]['columns'] is None else
+                     [cell for row in data_rows for cell in row.findall('w:tc', NS)])
+            bindings = [cell.find('w:p', NS) for cell in cells]
+            if len(bindings) != len(mapping['cells']):
+                raise ValueError('Technical section cells differ from their field mapping.')
+        for record, paragraph in zip(mapping['cells'], bindings):
+            default = '' if key == 'services' or (key == 'balancing' and record.get('status') == 'not_applicable') else MISSING
+            rendered = str(record.get('display_value', record.get('value')) or default)
+            entry = {**record,'source_field':record['field'],'normalized_field':normalize_field(record['field']),
+                     'section':key,'location':'remaining:'+record.get('answer_key',record['field']),
+                     'host':context.get('host'),'required':True,'rendered':rendered,
+                     'whole_cell': key != 'support',
+                     'expected_highlight': bool(record.get('highlight') or
+                         (key != 'support' and (not record.get('value') or record.get('status') in {'inferred','conflict'})))}
+            emitted.append(entry)
+            emitted_paragraphs.append((entry, paragraph))
 
     def append_product_record(row,path_field,context,section):
         record=row.get('product_record')
@@ -785,6 +848,8 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                     if metadata[proto].get('original_index') == 358:
                         from .log_locations import LogData, render as render_logs
                         log_nodes, log_origins, log_rows = render_logs(LogData(resolver), context['host'])
+                        if not log_rows:
+                            empty_inventory_sections.add('4 Location of SAS log files')
                         for log_node, log_origin in zip(log_nodes, log_origins):
                             output_nodes.append(log_node)
                             contexts[log_node] = context
@@ -797,12 +862,15 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                                             'source_field': 'server_01.logs.item.path',
                                             'normalized_field': normalize_field(field), 'section': '4 Location of SAS log files',
                                             'location': 'log-locations:' + str(number), 'host': context['host'],
-                                            'required': True, 'rendered': record.get('value') or 'To be confirmed', **record})
+                                            'required': True, 'product_label': row['product'],
+                                            'rendered': record.get('display_value', record.get('value')) or 'To be confirmed', **record})
                     continue
                 if kind == 'server' and metadata[proto].get('original_index') in {354,355,356}:
                     if metadata[proto].get('original_index') == 354:
                         from .product_repositories import RepositoryData, render as render_repositories
                         repo_nodes, repo_origins, repo_rows = render_repositories(RepositoryData(resolver), context['host'])
+                        if not repo_rows:
+                            empty_inventory_sections.add('4 SAS Product Repositories')
                         for repo_node, repo_origin in zip(repo_nodes, repo_origins):
                             output_nodes.append(repo_node)
                             contexts[repo_node] = context
@@ -815,7 +883,9 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                                             'source_field':'server_01.repositories.item.path',
                                             'normalized_field':normalize_field(field), 'section':'4 SAS Product Repositories',
                                             'location':'product-repositories:'+str(number), 'host':context['host'],
-                                            'required':True, 'rendered':record.get('value') or 'To be confirmed', **record})
+                                            'required':True, 'product_label': row['product'],
+                                            'required_location': row.get('required', False),
+                                            'rendered':record.get('value') or 'To be confirmed', **record})
                     continue
                 if kind == 'server' and metadata[proto].get('original_index') in {350,351,352}:
                     if metadata[proto].get('original_index') == 350:
@@ -833,7 +903,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                                      'normalized_field':normalize_field(field), 'section':'4 Key Configuration Files',
                                      'location':'key-configuration:'+row['group']+':'+str(row['row']),
                                      'answer_key':row['answer_key'],'label':row['product']+' · '+str(row.get('required_file') or ''),
-                                     'host':context['host'],'required':True,
+                                     'host':context['host'],'required':True,'product_label':row['product'],
                                      'rendered':record.get('value') or 'To be confirmed', **record}
                             emitted.append(entry)
                     continue
@@ -896,7 +966,10 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                     value = cover_printable(rec.get('value'))
                 elif normalize_field(field).startswith(('software_order.', 'licenses[].')) or normalize_field(field) in HISTORY_FIELDS or normalize_field(field) in ENGAGEMENT_FIELDS or normalize_field(field) in INSTALLATION_FIELDS or field in {'engagement.knowledge_transfer', 'licensing.summary'}:
                     value = str(rec['value']) if rec['value'] is not None else 'To be confirmed'
-                elif normalize_field(field).startswith(('servers[].summary.', 'servers[].hotfixes.', 'servers[].installation_folders.')):
+                elif normalize_field(field).startswith('servers[].summary.'):
+                    from .general_summary import summary_value
+                    value = summary_value(rec)
+                elif normalize_field(field).startswith(('servers[].hotfixes.', 'servers[].installation_folders.')):
                     value = str(rec['value']) if rec['value'] is not None else 'To be confirmed'
                 else:
                     value = _printable(rec.get('value'))
@@ -967,6 +1040,13 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                             row_scope = dict(context, row_id=row_id, row_context=row_context)
                             fill(row, row_scope, f'template-table-{rule["table"]}:row-{i+1}', values)
                         expansions.append({'template_table': rule['table'], 'host': context.get('host'), 'rows': len(items)})
+                    elif rule['kind'] == 'installation_folders':
+                        # This is an optional location inventory. Preserve the
+                        # original section/header, without manufacturing a
+                        # missing product from its empty repeatable prototype.
+                        for candidate in candidates:
+                            node.remove(candidate)
+                        expansions.append({'template_table': rule['table'], 'host': context.get('host'), 'rows': 0})
             fill(node, context, f'template-table-{rule["table"]}')
         else:
             if origin_rule.get('original_index') == 341:
@@ -1096,9 +1176,17 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     apply_architecture(parts, tree, architecture_mapping)
     from .toc import refresh_labels
     toc_mapping = refresh_labels(tree)
+    page_fields = _prepare_page_field_updates(tree, parts)
     parts['word/document.xml'] = _xml(tree)
     format_audit = _format_audit([etree.fromstring(original_parts[name]) for name in roots], list(roots.values()))
     format_audit['allowed_changes'].append('Section 3.4 uses source-backed overview and inline host panels; controlled styles and template binary unchanged.')
+    # OOXML property ordering is structural, not a typography change. Preserve
+    # each property/value and all technical text while removing a dependency on
+    # an operator running the separate Word review utility after generation.
+    from .word_review import canonical_properties
+    property_order_repairs = {name: canonical_properties(root) for name, root in roots.items()}
+    for name, root in roots.items():
+        parts[name] = _xml(root)
     source_map = {s['id']: s for s in bundle.get('sources', [])}
     source_checks = 0
     for entry in emitted:
@@ -1190,11 +1278,30 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
         sections.append({'section': section, 'status': state, 'populated': len(known), 'required': len(required),
                          'missing': len(required)-len(known)})
     status_counts = dict(Counter(x['status'] for x in emitted))
+    # Optional row omission is a presentation choice, not proof that every
+    # location was recovered. Keep an empty section represented in coverage;
+    # its detailed evidence and exclusion reasons remain in the section mapping.
+    for section in sorted(empty_inventory_sections):
+        existing = next((row for row in sections if row['section'] == section), None)
+        if existing:
+            existing['optional_rows_omitted_on_some_hosts'] = True
+            if existing['status'] == 'complete':
+                existing['status'] = 'partial'
+        else:
+            sections.append({'section': section, 'status': 'partial', 'populated': 0,
+                             'required': 0, 'missing': 0, 'optional_rows_omitted': True})
+    sections.sort(key=lambda row: row['section'])
+    from .document_validation import validate_document
+    document_validation = validate_document(output, fields=emitted, expected_hosts=len(hosts),
+        identity=identity_check, architecture_mapping=architecture_mapping, sections=sections)
     validation = {'status': 'passed', 'template_sha256': contract['neutral_template_sha256'],
                   'document_sha256': hashlib.sha256(output.read_bytes()).hexdigest(), 'body_tables': len(body.findall('w:tbl', NS)),
                   'original_template_tables': 63, 'server_instances': len(hosts), 'license_instances': len(licenses),
                   'bookmarks_balanced': True, 'unresolved_tokens': 0, 'immutable_styles_numbering_theme': True,
                   'paragraph_identifier_repair': paragraph_ids,
+                  'property_order_repairs': property_order_repairs, 'page_fields': page_fields,
+                  'document_validation': document_validation,
+                  'publication_status': document_validation['publication_status'],
                   'architecture': architecture_check, 'confidentiality': confidentiality,
                   'machine_identity': identity_check,
                   'final_content_provenance_checked': len(emitted_paragraphs),

@@ -194,3 +194,19 @@ all 33 Pre-production paths (including descendant entries for directories).
 Its environment binding is awaiting the owner's answer. It is retained as
 supplementary corroboration with hash/line coordinates, not silently promoted
 to confirmed host-bound evidence. It does not prove Production paths.
+
+## File-location evidence amendment — 11 December 2026
+
+The owner requires verified path existence to remain independent from content
+collection/parsing. A local Collector file observation with an exact original
+path, file hash, byte count and runtime lifecycle can establish a configuration
+file's location even when its containing application-context discovery remains
+a candidate. This does not certify the component's operation or the file content.
+The mapping retains both the component classification and content parse status.
+
+Remote-host observations, historical/reference files, failed reads and unqualified
+candidate paths do not clear highlights. Explicit configured locations remain
+distinct from observed existence; conventional paths without evidence remain
+inferred. Regression tests in `test_sas94_configuration_evidence_contract.py`
+include empty files, excluded/unparsed contents, two application contexts, negative
+source controls and inspection of the actual generated DOCX highlights.

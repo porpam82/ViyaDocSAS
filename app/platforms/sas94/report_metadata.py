@@ -4,6 +4,8 @@ This is configuration evidence, not discovery of current host/service state.
 Raw Notes and unrestricted Property defaults are never projected.
 """
 from collections import defaultdict
+import hashlib
+import json
 import re
 import shlex
 
@@ -23,6 +25,18 @@ ASSOCIATIONS = {'AssociatedMachine', 'SourceConnections', 'ProviderConnections',
                 'Domain', 'IdentityGroups', 'MemberIdentities'}
 PROPERTY_NAMES = {'LogDir', 'LogExt', 'OutputDir', 'OutDir', 'WorkingDirectory', 'Directory',
                   'Command', 'CmdLine', 'LoadBalancing', 'LoadBalance', 'ServerType'}
+LAUNCH_PROJECTION = 'METADATA_GETATTR; launch-script projection only; command arguments omitted'
+
+
+def projected_launch_script(row):
+    """Read only the collector's typed literal path projection, never argv."""
+    value = row.get('value')
+    if (not isinstance(value, str) or row.get('record_source') != LAUNCH_PROJECTION
+            or not value.startswith('/') or not value.endswith('.sh')
+            or safe_value(value) != value
+            or re.search(r'[\x00-\x1f\x7f`$\\;|&<>()\"\']|(^|/)\.\.(/|$)|\.sh\s', value)):
+        return None
+    return value
 
 
 def note_allowed(key, cls):
@@ -129,42 +143,198 @@ def project(objects, out):
 class Metadata:
     def __init__(self,resolver):
         self.r=resolver
+        self.source_catalog = {source['id']: source for source in resolver.bundle.get('sources', [])}
+        self._object_scopes = defaultdict(set)
+        self._object_aliases = defaultdict(set)
+        self._qualified_literals = {}
+        self._qualified_scopes = {}
+        self._scope_content = defaultdict(set)
+        self._scope_tokens = {}
+        # Metadata object IDs are local to a repository/query capture. Retain
+        # their ordinary spelling for a single capture, but isolate repeated
+        # IDs before any graph traversal can join complementary old/new facts.
+        for category in ('report_metadata_nodes', 'report_metadata_edges',
+                         'report_metadata_properties', 'metadata_rows'):
+            for row in resolver.inventory.get(category, []):
+                if row.get('status') != 'confirmed':
+                    continue
+                scope = self.capture_scope(row)
+                checksum = row.get('source', {}).get('sha256')
+                if checksum:
+                    self._scope_content[scope].add(checksum)
+                for key in ('object_id', 'target_id', 'uri', 'target_uri'):
+                    oid = self.literal_id(row.get(key))
+                    if oid:
+                        self._object_scopes[oid].add(scope)
+        for oid, scopes in self._object_scopes.items():
+            for scope in scopes:
+                self._object_aliases[oid].add(self._qualified_id(oid, scope))
         self.nodes=defaultdict(list);self.edges=[];self.properties=defaultdict(list)
         for row in resolver.inventory.get('report_metadata_nodes',[]):
-            if row.get('status')=='confirmed':self.nodes[row['object_id']].append(row)
-        self.edges=[r for r in resolver.inventory.get('report_metadata_edges',[]) if r.get('status')=='confirmed']
+            if row.get('status')=='confirmed':
+                oid = self.object_id(row['object_id'], row)
+                self.nodes[oid].append({**row, 'object_id': oid, 'original_object_id': row['object_id']})
+        for row in resolver.inventory.get('report_metadata_edges', []):
+            if row.get('status') == 'confirmed':
+                self.edges.append({**row, 'object_id': self.object_id(row['object_id'], row),
+                    'target_id': self.object_id(row['target_id'], row),
+                    'original_object_id': row['object_id'], 'original_target_id': row['target_id']})
         for row in resolver.inventory.get('report_metadata_properties',[]):
-            if row.get('status')=='confirmed':self.properties[(row['object_id'],row['key'])].append(row)
+            if row.get('status')=='confirmed':
+                oid = self.object_id(row['object_id'], row)
+                self.properties[(oid,row['key'])].append({**row, 'object_id': oid, 'original_object_id': row['object_id']})
         self.import_queries()
         from .solution_configuration import import_lasr_properties
         import_lasr_properties(self)
 
+    @staticmethod
+    def literal_id(value):
+        match = re.search(r'([A-Za-z0-9]+\.[A-Za-z0-9]+)$', value or '')
+        return match[1] if match else value
+
+    def capture_scope(self, row):
+        from .capture_scope import query_capture_scope
+        return query_capture_scope(row, self.source_catalog)
+
+    def _qualified_id(self, oid, scope):
+        if len(self._object_scopes.get(oid, ())) <= 1:
+            return oid
+        if scope not in self._scope_tokens:
+            self._scope_tokens[scope] = hashlib.sha256(json.dumps(scope, ensure_ascii=False).encode()).hexdigest()
+        qualified = oid + '@capture:' + self._scope_tokens[scope]
+        self._qualified_literals[qualified] = oid
+        self._qualified_scopes[qualified] = scope
+        return qualified
+
+    def object_id(self, value, row):
+        oid = self.literal_id(value)
+        return self._qualified_id(oid, self.capture_scope(row)) if oid else oid
+
+    def _ids_for(self, oid):
+        # A caller may ask for all direct observations of a literal ID. Graph
+        # iterators return qualified IDs, so their subsequent lookups stay in
+        # one capture and never use this aggregate compatibility view.
+        return self._object_aliases.get(oid) or {oid}
+
+    def _conflicting_observations(self, oid, local, select, value):
+        """Scoping cannot turn conflicting versions of a scalar into facts.
+
+        A missing local scalar stays missing. When this capture does contain
+        the scalar, contradictory observations of the same literal object ID
+        remain an explicit conflict with all evidence, as before graph scoping.
+        """
+        literal = self._qualified_literals.get(oid)
+        if not literal or not local:
+            return local
+        observed = [row for identity in sorted(self._object_aliases[literal], key=self.presentation_key) for row in select(identity)]
+        distinct = {str(value(row)) for row in observed if value(row) not in (None, '')}
+        return observed if len(distinct) > 1 else local
+
     def import_queries(self):
         """The portable query uses the same selected identities and edges."""
-        def ident(value):
-            # SAS URIs often prefix the repository object ID with OMSOBJ:type/.
-            m=re.search(r'([A-Za-z0-9]+\.[A-Za-z0-9]+)$',value or '')
-            return m[1] if m else value
+        ident = self.literal_id
         rows=self.r.inventory.get('metadata_rows',[])
         for row in rows:
             if row.get('status')!='confirmed':continue
-            oid=ident(row.get('uri'));typ=row.get('query_type')
+            original = ident(row.get('uri')); oid=self.object_id(original,row);typ=row.get('query_type')
             if not oid or typ not in TYPES:continue
             attr=row.get('attribute');value=row.get('value')
             if (attr in ATTRIBUTES or typ=='IdentityGroup' and attr=='Desc') and row.get('record_status')=='ok' and str(row.get('return_code')) in {'0','0.0'}:
-                self.nodes[oid].append({**row,'object_id':oid,'type':typ,'attributes':{attr:value}})
+                self.nodes[oid].append({**row,'object_id':oid,'original_object_id':original,
+                                        'type':typ,'attributes':{attr:value}})
             if row.get('association') in ASSOCIATIONS and row.get('target_uri'):
-                self.edges.append({**row,'object_id':oid,'object_type':typ,'target_id':ident(row['target_uri'])})
+                self.edges.append({**row,'object_id':oid,'original_object_id':original,'object_type':typ,
+                    'target_id':self.object_id(row['target_uri'],row),'original_target_id':ident(row['target_uri'])})
         for row in rows:
-            attr=row.get('attribute') or '';oid=ident(row.get('uri'))
+            attr=row.get('attribute') or '';oid=self.object_id(row.get('uri'),row)
             if (row.get('status')=='confirmed' and attr.startswith(('ReportProperty:','RepositoryPath:')) and row.get('record_status')=='ok'
                     and str(row.get('return_code')) in {'0','0.0'}):
                 key=attr.split(':',1)[1];cls=(self.attr(oid,'ClassIdentifier').get('value') or '').casefold()
                 if note_allowed(key,cls):
-                    self.properties[(oid,key)].append({**row,'object_id':oid,'key':key,'value':row.get('value')})
+                    self.properties[(oid,key)].append({**row,'object_id':oid,'original_object_id':ident(row.get('uri')),
+                                                       'key':key,'value':row.get('value')})
+        self.import_property_queries(rows, ident)
+
+    def import_property_queries(self, rows, ident):
+        """Join technical Property defaults through their recorded owner edge.
+
+        Query source groups include the package and CSV directory. A URI from
+        another package/query host cannot supply a missing name or value. The
+        reported query host is a query boundary, not the object's physical host.
+        """
+        owner_types = {'SoftwareComponent', 'ServerComponent', 'LogicalServer', 'ServiceComponent'}
+        attributes, links = defaultdict(list), []
+        self.query_property_issues = []
+        def context(row):
+            group = row.get('scope', {}).get('source_group')
+            host = row.get('host')
+            if not group or not host:
+                return None
+            return self.capture_scope(row)
+        for row in rows:
+            if row.get('status') != 'confirmed':
+                continue
+            scope = context(row)
+            if not scope:
+                continue
+            if (row.get('query_type') in owner_types
+                    and row.get('association') in {'Properties', 'CustomizedProperties'}
+                    and row.get('uri') and row.get('target_uri')):
+                links.append((scope, row))
+            if (row.get('query_type') == 'Property' and row.get('record_status') == 'ok'
+                    and str(row.get('return_code')) in {'0', '0.0'}
+                    and row.get('attribute') in {'PropertyName', 'DefaultValue'}):
+                attributes[(scope, ident(row.get('uri')), row['attribute'])].append(row)
+        for scope, link in links:
+            oid, target = self.object_id(link['uri'], link), ident(link['target_uri'])
+            names = attributes[(scope, target, 'PropertyName')]
+            keys = {row.get('value') for row in names if isinstance(row.get('value'), str)}
+            if len(keys) != 1:
+                if keys:
+                    self.query_property_issues.append({'object_id': oid, 'property_object_id': target,
+                        'reason': 'conflicting_property_names', 'sources': [r['source'] for r in [link, *names]]})
+                continue
+            key = next(iter(keys))
+            if key not in PROPERTY_NAMES:
+                continue
+            for row in attributes[(scope, target, 'DefaultValue')]:
+                value = row.get('value')
+                if not isinstance(value, str) or not value or safe_value(value) != value:
+                    continue
+                normalized_key = key
+                if key in {'Command', 'CmdLine'}:
+                    # The collector deliberately exports a typed executable
+                    # projection. Do not accept old/arbitrary command operands.
+                    if projected_launch_script(row) is None:
+                        continue
+                    normalized_key = 'LaunchScript'
+                related = [r['source'] for r in [link, *names] if r.get('source')]
+                reference = {**row['source'], 'related_sources': related,
+                             'derivation': 'Property DefaultValue joined through explicit owner and PropertyName in one query set.'}
+                self.properties[(oid, normalized_key)].append({**row, 'object_id': oid,
+                    'original_object_id': ident(link['uri']),
+                    'key': normalized_key, 'value': value, 'source': reference, 'sources': related,
+                    'property_object_id': target, 'property_association': link['association'],
+                    'arguments_exported': False, 'evidence_class': 'configured_metadata'})
+
+    def presentation_key(self, oid):
+        """Order technical observations independently of archive storage paths.
+
+        Capture IDs retain their complete isolation boundary. Only presentation
+        uses the original package hash (or original-file content hashes), query
+        group/host and capture time; generated source IDs and upload paths have
+        no effect on row order.
+        """
+        literal = self._qualified_literals.get(oid, oid)
+        scope = self._qualified_scopes.get(oid)
+        if scope is None:
+            return literal, ''
+        identity, group, host, when = scope
+        content = identity[2] if identity[0] == 'package' else sorted(self._scope_content[scope])
+        return literal, json.dumps((identity[0], content, group, host, when), ensure_ascii=False)
 
     def ids(self,typ):
-        return sorted(oid for oid,rows in self.nodes.items() if any(r['type']==typ for r in rows))
+        return sorted((oid for oid,rows in self.nodes.items() if any(r['type']==typ for r in rows)), key=self.presentation_key)
 
     def record(self,rows,values,reason):
         from .report import _source_record
@@ -180,31 +350,39 @@ class Metadata:
         return result
 
     def attr(self,oid,key):
-        rows=[r for r in self.nodes.get(oid,[]) if key in r['attributes']]
+        select = lambda identity: [r for r in self.nodes.get(identity,[]) if key in r['attributes']]
+        rows=[r for identity in sorted(self._ids_for(oid), key=self.presentation_key) for r in select(identity)]
+        rows = self._conflicting_observations(oid, rows, select, lambda row: row['attributes'][key])
         return self.record(rows,[r['attributes'][key] for r in rows],'Explicit Metadata attribute '+key)
 
     def prop(self,oid,key):
         rows=[]
-        for row in self.properties.get((oid,key),[]):
+        select = lambda identity: self.properties.get((identity,key), [])
+        local = [r for identity in sorted(self._ids_for(oid), key=self.presentation_key) for r in select(identity)]
+        for row in self._conflicting_observations(oid, local, select, lambda row: row['value']):
             source=dict(row.get('source') or {})
-            source.update(object_id=oid,property=key)
+            source.update(object_id=row.get('original_object_id',oid),property=key)
             if row.get('property_line') is not None:source['property_line']=row['property_line']
             if row.get('record_source'):source['record_source']=row['record_source']
             rows.append({**row,'source':source})
         return self.record(rows,[r['value'] for r in rows],'Explicit Metadata property '+key)
 
     def targets(self,oid,association):
-        return sorted({r['target_id'] for r in self.edges if r['object_id']==oid and r['association']==association})
+        identities = self._ids_for(oid)
+        return sorted({r['target_id'] for r in self.edges if r['object_id'] in identities and r['association']==association}, key=self.presentation_key)
 
     def refs(self,oid,association,target=None):
-        return [r for r in self.edges if r['object_id']==oid and r['association']==association
-                and (target is None or r['target_id']==target)]
+        identities = self._ids_for(oid)
+        targets = self._ids_for(target) if target is not None else None
+        return [r for r in self.edges if r['object_id'] in identities and r['association']==association
+                and (targets is None or r['target_id'] in targets)]
 
     def sources(self,oid):
-        return self.nodes.get(oid,[])
+        return [row for identity in sorted(self._ids_for(oid), key=self.presentation_key) for row in self.nodes.get(identity,[])]
 
     def owners(self,oid,association):
-        return sorted({r['object_id'] for r in self.edges if r['target_id']==oid and r['association']==association})
+        identities = self._ids_for(oid)
+        return sorted({r['object_id'] for r in self.edges if r['target_id'] in identities and r['association']==association}, key=self.presentation_key)
 
     def class_ids(self,cls):
-        return [oid for oid in self.nodes if (self.attr(oid,'ClassIdentifier').get('value') or '').casefold()==cls.casefold()]
+        return sorted((oid for oid in self.nodes if (self.attr(oid,'ClassIdentifier').get('value') or '').casefold()==cls.casefold()), key=self.presentation_key)

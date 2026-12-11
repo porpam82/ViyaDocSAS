@@ -20,6 +20,8 @@ from zipfile import ZipFile
 
 from lxml import etree
 
+from app import json_storage
+
 from .parsers import SECRET_KEY, safe_value, parse_source, _sas_date, sas_query_timestamp
 
 
@@ -27,6 +29,10 @@ SCHEMA = 'sas94-evidence-v1'
 MAX_FILES = 10000
 MAX_FILE_BYTES = 16 * 1024 * 1024
 MAX_TOTAL_BYTES = 512 * 1024 * 1024
+# Only the versioned, length/hash-checked normalized JSON envelope may exceed
+# the raw member limit. Its logical expansion uses json_storage's explicit cap.
+MAX_NORMALIZED_STORED_BYTES = 128 * 1024 * 1024
+_ENCODED_PREFIX = ('{"' + json_storage.ENCODING_KEY + '":"' + json_storage.ENCODING + '"').encode('ascii')
 EXCLUDED = {'reports', 'reference', 'diagnostics', 'report-templates', 'collectors',
             '.git', '.venv', '__pycache__', '.pytest_cache', 'node_modules'}
 STATUSES = {'confirmed', 'inferred', 'not_found', 'not_applicable', 'error', 'conflict'}
@@ -47,6 +53,15 @@ def _hash(raw):
 
 def _identifier(*values):
     return _hash(_json(values).encode('utf-8'))[:24]
+
+
+def _package_reference(package):
+    """Keep one full verification in collection_packages, with a checked link."""
+    reference = {key: value for key, value in package.items() if key != 'verification'}
+    if 'verification' in package:
+        reference['verification_ref'] = {'path': package.get('path'), 'sha256': package.get('sha256'),
+            'verification_sha256': _hash(_json(package['verification']).encode('utf-8'))}
+    return reference
 
 
 def _blank_bundle(client, environment, *, allow_missing_client=False):
@@ -118,6 +133,8 @@ class _Output:
                      'relative_path': self.source['relative_path'], 'sha256': self.source['sha256'],
                      'locator': locator, 'line': line, 'command': self.source.get('command'),
                      'collected_at': self.source.get('collected_at'), **extra}
+        if self.source.get('hash_basis'):
+            reference.setdefault('hash_basis', self.source['hash_basis'])
         if self.source.get('input_sources'):
             reference['input_sources'] = self.source['input_sources']
         return reference
@@ -177,7 +194,7 @@ def _operator_context(bundle, *, package_source=None, collected_at=None):
               'bytes': len(raw), 'collected_at': when, 'analyzed_at': bundle['analyzed_utc'],
               'note': 'Explicit client/environment selections; not a server observation or authenticity proof.'}
     if package_source:
-        source['package'] = package_source
+        source['package'] = _package_reference(package_source)
     bundle['sources'].append(source)
     out = _Output(bundle, source)
     if values['client'] is not None:
@@ -314,6 +331,7 @@ def _derive_metadata_csv(bundle):
     library or a connection. Rebuilding our own derived rows makes consolidation
     idempotent while allowing attributes arriving in separate files to join.
     """
+    from .capture_scope import query_capture_scope
     marker = 'metadata_csv_join_v1'
     derived_ids = {fact['id'] for fact in bundle['facts']
                    if isinstance(fact.get('value'), dict) and fact['value'].get('derivation') == marker}
@@ -331,7 +349,8 @@ def _derive_metadata_csv(bundle):
             # Status probes can retain the previous URI while a different
             # query type is being enumerated. They are not object definitions.
             continue
-        context = (row['scope']['source_group'], row.get('host'))
+        capture, group, host, collected_at = query_capture_scope(row, sources)
+        context = (group, host, collected_at, capture)
         sets[context][row['uri']].append(row)
 
     def reference(row, *related, derivation=None):
@@ -371,6 +390,7 @@ def _derive_metadata_csv(bundle):
                 bundle['events'].append({'kind': 'metadata_type_conflict', 'derivation': marker,
                                          'source_group': context[0], 'uri': uri, 'types': sorted(declared)})
 
+        _derive_query_configuration(bundle, context, objects, attributes, types, conflicts, associations, sources, reference, marker)
         for uri in sorted(objects):
             kind = types[uri]
             if kind not in {'IdentityGroup', 'SASLibrary', 'TCPIPConnection', 'SASClientConnection'}:
@@ -438,6 +458,145 @@ def _derive_metadata_csv(bundle):
                 out.record('endpoints', row, field_sources=refs, **common)
 
 
+def _derive_query_configuration(bundle, context, objects, attributes, types, conflicts, associations, sources, reference, marker):
+    """Configuration roots require a selected launcher and explicit owner host.
+
+    The query session host never becomes the component host. Unknown bindings
+    remain unassigned just as in the offline XML configuration inventory.
+    """
+    from .parsers import metadata_component_kind
+    from .report_metadata import projected_launch_script
+    for uri in sorted(objects):
+        if types[uri] != 'ServerComponent' or set(conflicts[uri]) & {'PublicType', 'ClassIdentifier'}:
+            continue
+        attr = attributes[uri]
+        kind = metadata_component_kind(attr.get('PublicType', {}).get('value'),
+                                       attr.get('ClassIdentifier', {}).get('value'))
+        if not kind:
+            continue
+        # Cite only attributes that actually establish the selected kind. A
+        # generic PublicType may coexist with a recognized ClassIdentifier.
+        kind_sources = [row for name, row in attr.items()
+                        if (name == 'PublicType' and metadata_component_kind(row.get('value')) == kind)
+                        or (name == 'ClassIdentifier' and metadata_component_kind(
+                            class_identifier=row.get('value')) == kind)]
+        owner = kind_sources[0]
+        machine_edges = associations[uri].get('AssociatedMachine', [])
+        host_rows, display_rows = [], []
+        for edge in machine_edges:
+            target = edge['target_uri']
+            if (types.get(target) != 'Machine'
+                    or set(conflicts.get(target, [])) & {'DNSName', 'HostName', 'Name'}):
+                continue
+            for key in ('DNSName', 'HostName'):
+                row = attributes[target].get(key)
+                if row and row.get('value'):
+                    host_rows.append((row, edge))
+            row = attributes[target].get('Name')
+            if row and row.get('value'):
+                display_rows.append((row, edge))
+        basis = 'AssociatedMachine explicit DNSName/HostName'
+        if not host_rows:
+            for edge in associations[uri].get('SourceConnections', []):
+                target = edge['target_uri']
+                if types.get(target) != 'TCPIPConnection':
+                    continue
+                address = attributes[target].get('HostName')
+                if address:
+                    host_rows.extend((row, machine_edge, address, edge)
+                                     for row, machine_edge in display_rows
+                                     if row['value'] == address.get('value'))
+            basis = 'AssociatedMachine Name corroborated by the same component SourceConnection HostName; recorded Metadata association, not observed locality'
+        names = {rows[0]['value'] for rows in host_rows}
+        resolved_machines = {rows[1]['target_uri'] for rows in host_rows}
+        complete_host = bool(machine_edges) and all(edge['target_uri'] in resolved_machines for edge in machine_edges)
+        host = next(iter(names)) if len(names) == 1 and complete_host else None
+        roots, complete_roots = [], True
+        for association in ('Properties', 'CustomizedProperties'):
+            for edge in associations[uri].get(association, []):
+                target = edge['target_uri']
+                if types.get(target) != 'Property':
+                    continue
+                name = attributes[target].get('PropertyName')
+                default = attributes[target].get('DefaultValue')
+                if 'PropertyName' in conflicts.get(target, []):
+                    complete_roots = False
+                if not name or name.get('value') not in {'Command', 'CmdLine'}:
+                    continue
+                script = projected_launch_script(default or {})
+                if script:
+                    roots.append((str(PurePosixPath(script).parent), default, name, edge))
+                else:
+                    complete_roots = False
+        directories = {row[0] for row in roots}
+        root = next(iter(directories)) if len(directories) == 1 and complete_roots else None
+        refs = {'kind': reference(owner, *kind_sources[1:])}
+        if host:
+            primary, *related = host_rows[0]
+            related.extend(row for group in host_rows[1:] for row in group)
+            refs['registered_host'] = reference(primary, *related, derivation=basis)
+        if root:
+            _, primary, *related = roots[0]
+            related.extend(row for group in roots[1:] for row in group[1:])
+            refs['configuration_root'] = reference(primary, *related,
+                derivation='Parent of the typed absolute launch-script projection, joined through explicit PropertyName and owner association; file existence not tested')
+        if 'Name' in attr:
+            refs['component_name'] = reference(attr['Name'])
+        for field, values in (('registered_host', names), ('configuration_root', directories)):
+            if len(values) > 1:
+                bundle['events'].append({'kind': 'metadata_component_binding_conflict', 'derivation': marker,
+                    'source_group': context[0], 'query_session_host': context[1], 'uri': uri, 'field': field,
+                    'resolution': 'No value selected from contradictory owner bindings.'})
+        out = _Output(bundle, sources[owner['source']['source_id']])
+        out.record('metadata_configuration_components',
+            {'component_id': uri, 'component_name': attr.get('Name', {}).get('value'), 'kind': kind,
+             'registered_host': host, 'configuration_root': root, 'host_association_basis': basis,
+             'configuration_root_basis': 'Parent of the recorded absolute SAS launch script; file existence not tested',
+             'operationally_tested': False, 'derivation': marker, 'query_session_host': context[1]},
+            host=host, evidence_class='configured_metadata', field_sources=refs,
+            line=owner['source'].get('line'), locator=owner['source'].get('locator'),
+            recorded_at=sas_query_timestamp(owner.get('timestamp')))
+
+
+_FILE_RECORD_CONTEXT_FIELDS = {
+    'sas.log_locations': ('appender', 'property', 'record_type'),
+    'system.resource_limits': ('domain', 'limit_type', 'item'),
+    'collection.file_parse': ('mode',),
+    'sas.metadata_backup': ('record_type', 'configuration_element', 'property'),
+    'sas.logging.appenders': ('record_type', 'appender'),
+    'sas.logging.references': ('record_type', 'owner_type', 'owner', 'target_appender'),
+    'sas.environment_references': ('record_type', 'environment_element', 'interface_type'),
+}
+
+
+def _scalar_identity(fact):
+    """Compare settings within their declared file/record applicability.
+
+    Host facts (OS, identity, SAS version, etc.) still conflict across files.
+    A setting in one server's configuration cannot invalidate another server
+    instance's setting on the same physical machine.
+    """
+    scope, key = fact.get('scope', {}), fact['key']
+    path, item = None, None
+    value = fact.get('value')
+    if key.startswith('configuration.') or key in _FILE_RECORD_CONTEXT_FIELDS:
+        path = fact.get('source', {}).get('path')
+        if key.startswith('configuration.'):
+            locator = fact.get('source', {}).get('locator') or ''
+            # Ant task branches declare alternative/conditional values. Their
+            # recorded branch is context, never proof a condition executed.
+            branches = list(re.finditer(r'/(?:if|then|else|elseif|target|condition)\[\d+\]', locator))
+            if locator.startswith('/') and branches:
+                item = _json({'xml_declaration_context': locator[:branches[-1].end()],
+                              'applicability_evaluated': False})
+        if isinstance(value, dict):
+            names = _FILE_RECORD_CONTEXT_FIELDS.get(key, ())
+            item = _json({name: value.get(name) for name in names}) if names else None
+    return (key, scope.get('host'), scope.get('component'),
+            scope.get('source_group') if not scope.get('host') else None,
+            fact.get('evidence_class'), path, item)
+
+
 def _finish(bundle):
     # A supplied directory binding contradicted by a local-host declaration is
     # not a trustworthy binding for the adjacent unlabelled registry either.
@@ -474,8 +633,8 @@ def _finish(bundle):
         # that every unhashed original file has identical content.
         if source.get('hash_basis') != 'collection_payload':
             origin = (source['path'], source.get('collection_host'))
-            # The collector keeps a source record per field locator. Repeated
-            # coordinates in one file are not additional duplicate files.
+            # Legacy collectors kept one source record per field locator.
+            # Repeated coordinates are not additional duplicate files.
             if origin not in source_origins[source['sha256']]:
                 source_origins[source['sha256']].add(origin)
                 source_groups[source['sha256']].append(source['id'])
@@ -486,20 +645,22 @@ def _finish(bundle):
         facts_by_value[_json([fact['key'], scope, fact.get('value'), fact.get('evidence_class')])].append(fact['id'])
         if (not fact['key'].startswith('inventory.')
                 and fact['key'] not in {'sas.plan_step', 'configuration.MACHINE_SELECTION'}
+                and not (fact['key'] == 'configuration.include'
+                         and fact.get('source', {}).get('locator') == '%include literal')
                 and fact['status'] in {'confirmed', 'conflict'}):
-            ident = (fact['key'], scope.get('host'), scope.get('component'),
-                     scope.get('source_group') if not scope.get('host') else None, fact.get('evidence_class'))
+            ident = _scalar_identity(fact)
             scalar_groups[ident].append(fact)
     conflicts = []
     for ident, facts in scalar_groups.items():
         if len({_json(f['value']) for f in facts}) > 1:
             conflicts.append({'key': ident[0], 'host': ident[1], 'component': ident[2],
                               'source_group': ident[3], 'evidence_class': ident[4],
+                              'source_path': ident[5], 'record_context': ident[6],
                               'fact_ids': [f['id'] for f in facts],
                               'resolution': 'No automatic winner; source context and explicit confirmation required.'})
             for fact in facts:
                 fact['status'] = 'conflict'
-                fact['validation'] = {'status': 'conflicting_observations'}
+                fact['validation'] = {**fact.get('validation', {}), 'status': 'conflicting_observations'}
     comparisons = []
     sources = {s['id']: s for s in bundle['sources']}
     by_group = defaultdict(lambda: defaultdict(set))
@@ -536,15 +697,37 @@ def _finish(bundle):
 
 def validate_bundle(bundle):
     errors = []
+    # Every record still undergoes the same safety and integrity checks. Only
+    # repeated immutable strings share sanitation work inside this one call;
+    # dictionaries/lists and subsequent validations are always re-evaluated.
+    string_cache = {}
+    def checked_value(value):
+        return safe_value(value, _string_cache=string_cache)
     if bundle.get('schema') != SCHEMA:
         errors.append('unsupported_schema')
+    verification_records = set()
+    for number, package in enumerate(bundle.get('collection_packages', [])):
+        if not isinstance(package, dict) or checked_value(package) != package:
+            errors.append('unsafe_collection_package:' + str(number))
+        if not isinstance(package, dict):
+            continue
+        if 'verification' in package:
+            verification_records.add(_json([package.get('path'), package.get('sha256'),
+                _hash(_json(package['verification']).encode('utf-8'))]))
     sources = {}
     for source in bundle.get('sources', []):
         if source.get('id') in sources:
             errors.append('duplicate_source_id:' + str(source.get('id')))
         sources[source.get('id')] = source
-        if safe_value(source) != source:
+        if checked_value(source) != source:
             errors.append('unsafe_source_metadata:' + str(source.get('id')))
+        package = source.get('package') or {}
+        if 'verification_ref' in package:
+            ref = package['verification_ref']
+            if (not isinstance(ref, dict) or ref.get('path') != package.get('path')
+                    or ref.get('sha256') != package.get('sha256')
+                    or _json([ref.get('path'), ref.get('sha256'), ref.get('verification_sha256')]) not in verification_records):
+                errors.append('source_package_verification_mismatch:' + str(source.get('id')))
         if source.get('record_sha256'):
             expected = _hash(_json({k: v for k, v in source.items() if k != 'record_sha256'}).encode('utf-8'))
             if source['record_sha256'] != expected:
@@ -565,6 +748,9 @@ def validate_bundle(bundle):
                 errors.append('fact_source_hash_mismatch:' + str(fact.get('id')))
             if fact['source'].get('path') != declared.get('path'):
                 errors.append('fact_source_path_mismatch:' + str(fact.get('id')))
+            if (fact['source'].get('hash_basis')
+                    and fact['source']['hash_basis'] != declared.get('hash_basis')):
+                errors.append('fact_source_hash_basis_mismatch:' + str(fact.get('id')))
         if fact.get('id') in fact_ids:
             errors.append('duplicate_fact_id:' + str(fact.get('id')))
         fact_ids.add(fact.get('id'))
@@ -575,9 +761,9 @@ def validate_bundle(bundle):
             expected = _hash(_json({k: v for k, v in fact.items() if k != 'record_sha256'}).encode('utf-8'))
             if fact['record_sha256'] != expected:
                 errors.append('fact_record_integrity:' + str(fact.get('id')))
-        if SECRET_KEY.search(fact.get('key', '')) or safe_value(fact.get('value')) != fact.get('value'):
+        if SECRET_KEY.search(fact.get('key', '')) or checked_value(fact.get('value')) != fact.get('value'):
             errors.append('unsafe_fact_value:' + str(fact.get('id')))
-        if safe_value(fact.get('scope')) != fact.get('scope') or safe_value(fact.get('source')) != fact.get('source'):
+        if checked_value(fact.get('scope')) != fact.get('scope') or checked_value(fact.get('source')) != fact.get('source'):
             errors.append('unsafe_fact_context:' + str(fact.get('id')))
     for category, rows in bundle.get('inventories', {}).items():
         for row in rows:
@@ -607,9 +793,11 @@ def validate_bundle(bundle):
                             break
                         declared = sources.get(current.get('source_id'))
                         if (key not in fact['value'] or not declared
-                                or safe_value(current) != current
+                                or checked_value(current) != current
                                 or current.get('sha256') != declared.get('sha256')
                                 or current.get('path') != declared.get('path')
+                                or (current.get('hash_basis')
+                                    and current['hash_basis'] != declared.get('hash_basis'))
                                 or not (current.get('locator') or current.get('line') or current.get('command'))):
                             errors.append('inventory_field_source_mismatch:' + category)
                         related = current.get('related_sources', [])
@@ -666,6 +854,7 @@ def _adapt_collection(collection, package_source):
     hostname = collection.get('hostname')
     when = collection.get('collected_utc')
     package_id = collection.get('collection_id') or _identifier(package_source, when)
+    package_reference = _package_reference(package_source)
     source_index = {}
     configuration_by_file = defaultdict(lambda: defaultdict(list))
     for item in collection.get('facts', []):
@@ -675,7 +864,13 @@ def _adapt_collection(collection, package_source):
     for item in collection.get('facts', []):
         src = item.get('source') or {}
         host = item.get('host')
-        source_key = _json([src, package_id])
+        # A source identifies one captured file/command. Per-observation
+        # coordinates belong in fact references, not repeated catalog entries.
+        # Joined input graphs can include distinct source coordinates and stay
+        # separate so their full provenance remains attached unchanged.
+        capture = src if src.get('related_sources') else {k: v for k, v in src.items() if k not in {'line', 'locator'}}
+        source_key = _json([capture, package_id, package_source.get('path'),
+                            package_source.get('sha256'), when])
         source = source_index.get(source_key)
         if source is None:
             command = src.get('command')
@@ -693,7 +888,7 @@ def _adapt_collection(collection, package_source):
                       'bytes': None, 'parser': parser, 'status': 'parsed',
                       'collected_at': src.get('collected_utc') or when, 'analyzed_at': bundle['analyzed_utc'],
                       'collection_host': src.get('collection_host') or hostname,
-                      'package': package_source, 'command': safe_value(command)}
+                      'package': package_reference, 'command': safe_value(command)}
             if isinstance(src.get('related_sources'), list) and src['related_sources']:
                 primary = {key: value for key, value in src.items() if key != 'related_sources'}
                 payload = (item.get('validation') or {}).get('shell_payload')
@@ -850,6 +1045,8 @@ def _adapt_collection(collection, package_source):
                                       'collected_utc': when,
                                       'collector_version': collection.get('collector_version')}]
     bundle['collector_validation'] = safe_value(collection.get('validation', {}))
+    from .registry_details import enrich_current_registry
+    enrich_current_registry(bundle, package_id)
     _operator_context(bundle, package_source=package_source, collected_at=when)
     _finish(bundle)
     return bundle
@@ -877,6 +1074,49 @@ def _package_files(root):
             yield path
 
 
+def _encoded_prefix(raw):
+    return raw.startswith(_ENCODED_PREFIX)
+
+
+def _normalized_envelope_path(path):
+    candidate = path / 'collection.json' if path.is_dir() else path
+    if candidate.suffix.lower() != '.json' or not candidate.is_file():
+        return False
+    _check_local_path(candidate)
+    with candidate.open('rb') as stream:
+        return _encoded_prefix(stream.read(len(_ENCODED_PREFIX)))
+
+
+def _member_limit(name, prefix):
+    if PurePosixPath(name).name == 'collection.json' and _encoded_prefix(prefix):
+        return min(MAX_NORMALIZED_STORED_BYTES, MAX_TOTAL_BYTES)
+    return MAX_FILE_BYTES
+
+
+def _collection_json(raw):
+    collection = json_storage.decode_database_json(raw)
+    if not isinstance(collection, dict):
+        raise ValueError('Collection JSON must contain an object')
+    if _encoded_prefix(raw) and collection.get('schema') != SCHEMA:
+        raise ValueError('Compressed collection must contain normalized evidence')
+    return collection
+
+
+def write_collection_json(bundle, path):
+    """Keep legacy small JSON and encode large normalized evidence losslessly."""
+    encoded = json_storage.encode_database_json(bundle).encode('utf-8')
+    limit = (min(MAX_NORMALIZED_STORED_BYTES, MAX_TOTAL_BYTES)
+             if _encoded_prefix(encoded) else MAX_FILE_BYTES)
+    if len(encoded) + 1 > limit:
+        raise ValueError('Normalized collection exceeds its stored byte limit')
+    path = Path(path)
+    with path.open('xb') as stream:
+        path.chmod(0o600)
+        stream.write(encoded)
+        stream.write(b'\n')
+    return path
+
+
 def _verified_payloads(path):
     """Read a package without extraction; verify manifest and all SHA256SUMS."""
     path = _check_local_path(path)
@@ -886,14 +1126,16 @@ def _verified_payloads(path):
             relative = file.relative_to(path).as_posix()
             before = file.stat()
             total = sum(len(v) for v in payloads.values())
-            if before.st_size > MAX_FILE_BYTES:
-                raise ValueError('Package member byte limit')
             if total + before.st_size > MAX_TOTAL_BYTES:
                 raise ValueError('Package total byte limit')
             with file.open('rb') as handle:
-                raw = handle.read(min(MAX_FILE_BYTES, MAX_TOTAL_BYTES - total) + 1)
+                prefix = handle.read(len(_ENCODED_PREFIX))
+                limit = _member_limit(relative, prefix)
+                if before.st_size > limit:
+                    raise ValueError('Package member byte limit')
+                raw = prefix + handle.read(min(limit, MAX_TOTAL_BYTES - total) + 1 - len(prefix))
             after = file.stat()
-            if len(raw) > MAX_FILE_BYTES or total + len(raw) > MAX_TOTAL_BYTES:
+            if len(raw) > limit or total + len(raw) > MAX_TOTAL_BYTES:
                 raise ValueError('Package byte limit while reading')
             if before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns:
                 raise ValueError('Package changed while reading')
@@ -912,11 +1154,17 @@ def _verified_payloads(path):
                     raise ValueError('Links and special ZIP members are not supported')
                 if entry.is_dir():
                     continue
-                if entry.file_size > MAX_FILE_BYTES:
-                    raise ValueError('Package member byte limit')
                 if sum(len(v) for v in payloads.values()) + entry.file_size > MAX_TOTAL_BYTES:
                     raise ValueError('Package expanded byte limit')
-                payloads[entry.filename] = archive.read(entry)
+                with archive.open(entry) as stream:
+                    prefix = stream.read(len(_ENCODED_PREFIX))
+                    limit = _member_limit(entry.filename, prefix)
+                    if entry.file_size > limit:
+                        raise ValueError('Package member byte limit')
+                    raw = prefix + stream.read(limit + 1 - len(prefix))
+                if len(raw) != entry.file_size or len(raw) > limit:
+                    raise ValueError('Package member byte limit while reading')
+                payloads[entry.filename] = raw
     if sum(len(v) for v in payloads.values()) > MAX_TOTAL_BYTES:
         raise ValueError('Package total byte limit')
     if 'collection.json' not in payloads:
@@ -924,6 +1172,8 @@ def _verified_payloads(path):
         if len(prefixes) == 1:
             prefix = next(iter(prefixes)) + '/'
             payloads = {name[len(prefix):]: raw for name, raw in payloads.items() if name.startswith(prefix)}
+    if any(name != 'collection.json' and len(raw) > MAX_FILE_BYTES for name, raw in payloads.items()):
+        raise ValueError('Package member byte limit outside normalized collection')
     if not {'collection.json', 'manifest.json', 'SHA256SUMS'}.issubset(payloads):
         raise ValueError('Collection package requires collection.json, manifest.json and SHA256SUMS')
     manifest = json.loads(payloads['manifest.json'])
@@ -957,7 +1207,7 @@ def load_collection(path, *, temp_parent=None, _package_origin=None):
         from .sevenzip import load_sevenzip
         return load_sevenzip(path, temp_parent=temp_parent)
     from .shell_collection import is_shell_collection, read_shell_collection
-    if is_shell_collection(path):
+    if not _normalized_envelope_path(path) and is_shell_collection(path):
         collection, source = read_shell_collection(path)
         if _package_origin:
             source.update(_package_origin)
@@ -966,11 +1216,22 @@ def load_collection(path, *, temp_parent=None, _package_origin=None):
             raise ValueError('Shell collection failed normalized evidence integrity checks')
         bundle['package_verification'] = copy.deepcopy(source['verification'])
         return bundle
-    if path.is_file() and path.suffix.lower() == '.json':
-        if path.stat().st_size > MAX_FILE_BYTES:
+    if path.is_file() and path.name == 'collection.json' and (path.parent / 'manifest.json').exists():
+        # Authenticate packaged bytes before allocating the normalized object;
+        # do not decode a large collection twice to recognize its envelope.
+        payloads = _verified_payloads(path.parent)
+    elif path.is_file() and path.suffix.lower() == '.json':
+        limit = (min(MAX_NORMALIZED_STORED_BYTES, MAX_TOTAL_BYTES)
+                 if _normalized_envelope_path(path) else MAX_FILE_BYTES)
+        before = path.stat()
+        if before.st_size > limit:
             raise ValueError('Evidence JSON exceeds byte limit')
-        raw = path.read_bytes()
-        data = json.loads(raw)
+        with path.open('rb') as stream:
+            raw = stream.read(limit + 1)
+        after = path.stat()
+        if len(raw) > limit or before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns:
+            raise ValueError('Evidence JSON changed or exceeded its byte limit while reading')
+        data = _collection_json(raw)
         if data.get('schema') == SCHEMA and not (path.parent / 'manifest.json').exists():
             report = validate_bundle(data)
             if not report['passed']:
@@ -978,12 +1239,13 @@ def load_collection(path, *, temp_parent=None, _package_origin=None):
             data['package_verification'] = {'verified': False, 'reason': 'Standalone JSON; structural checks only, no package envelope.'}
             return data
         if path.name == 'collection.json' or data.get('schema') == SCHEMA:
+            del data
             payloads = _verified_payloads(path.parent)
         else:
             raise ValueError('Unsupported JSON source')
     else:
         payloads = _verified_payloads(path)
-    collection = json.loads(payloads['collection.json'])
+    collection = _collection_json(payloads['collection.json'])
     if collection.get('schema') == SCHEMA:
         report = validate_bundle(collection)
         if not report['passed']:
@@ -999,11 +1261,47 @@ def load_collection(path, *, temp_parent=None, _package_origin=None):
     return _adapt_collection(collection, source)
 
 
-def consolidate(packages):
+def validate_consolidation_identities(bundles):
+    """Refuse ambiguous shared host scopes in every interface.
+
+    A host-record ``fqdn`` is only a configured name and may be a SAS alias.
+    Matching original OS facts can prove that different configured names refer
+    to one physical host. Without that evidence, contradictory names cannot
+    safely be collapsed into a single short-name scope.
+    """
+    canonical = lambda value: str(value or '').strip().casefold().rstrip('.')
+    grouped = defaultdict(list)
+    for bundle in bundles:
+        for host in bundle.get('hosts', []):
+            name = canonical(host.get('hostname'))
+            if not name:
+                continue
+            scope_names = {name, canonical(host.get('fqdn'))} - {''}
+            physical = {canonical(fact.get('value')) for fact in bundle.get('facts', [])
+                        if fact.get('key') == 'system.fqdn' and fact.get('status') == 'confirmed'
+                        and fact.get('evidence_class') in {'live_system', 'supplied_linux_capture'}
+                        and canonical(fact.get('scope', {}).get('host')) in scope_names
+                        and isinstance(fact.get('value'), str) and fact['value']}
+            grouped[name].append((canonical(host.get('fqdn')), physical))
+    for claims in grouped.values():
+        if len(claims) < 2:
+            continue
+        physical = set().union(*(claim[1] for claim in claims))
+        hints = {claim[0] for claim in claims if claim[0]}
+        if len(physical) > 1 or (len(hints) > 1 and not all(len(claim[1]) == 1 for claim in claims)):
+            raise ValueError('Conflicting machine identities share one host scope; '
+                             'resolve the original hostname/FQDN evidence before consolidation.')
+
+
+def consolidate(packages, *, copy_inputs=True):
     """Merge observations after matching client/environment, retaining conflicts."""
-    bundles = [copy.deepcopy(item) if isinstance(item, dict) else load_collection(item) for item in packages]
+    # Normal callers retain independently mutable inputs. The shared loader can
+    # transfer ownership of newly loaded bundles to avoid a second full copy.
+    bundles = [(copy.deepcopy(item) if copy_inputs else item) if isinstance(item, dict)
+               else load_collection(item) for item in packages]
     if not bundles:
         raise ValueError('At least one collection is required')
+    validate_consolidation_identities(bundles)
     environments = {str(b.get('environment', '')).strip().casefold() for b in bundles}
     clients = {str(b['client']).strip().casefold() for b in bundles if b.get('client')}
     if (len(environments) != 1 or not next(iter(environments)) or len(clients) > 1
@@ -1013,7 +1311,7 @@ def consolidate(packages):
     result = _blank_bundle(owner.get('client'), owner['environment'], allow_missing_client=not clients)
     if not clients:
         result['report_identity_pending'] = True
-    source_ids, fact_ids, row_ids, hosts = set(), set(), set(), {}
+    source_ids, fact_ids, row_ids, hosts = {}, {}, set(), {}
     def stable_body(record):
         return {k: v for k, v in record.items() if k not in {'analyzed_at', 'record_sha256'}}
     for bundle in bundles:
@@ -1021,20 +1319,20 @@ def consolidate(packages):
             raise ValueError('Cannot consolidate an invalid evidence bundle')
         for source in bundle['sources']:
             if source['id'] not in source_ids:
-                result['sources'].append(source); source_ids.add(source['id'])
-            elif stable_body(source) != stable_body(next(s for s in result['sources'] if s['id'] == source['id'])):
+                result['sources'].append(source); source_ids[source['id']] = source
+            elif stable_body(source) != stable_body(source_ids[source['id']]):
                 raise ValueError('Different source bodies share one identity')
         for fact in bundle['facts']:
             if fact['id'] not in fact_ids:
-                result['facts'].append(fact); fact_ids.add(fact['id'])
-            elif stable_body(fact) != stable_body(next(f for f in result['facts'] if f['id'] == fact['id'])):
+                result['facts'].append(fact); fact_ids[fact['id']] = fact
+            elif stable_body(fact) != stable_body(fact_ids[fact['id']]):
                 raise ValueError('Different fact bodies share one identity')
         for category, rows in bundle['inventories'].items():
             for row in rows:
                 if row['fact_id'] not in row_ids:
                     result['inventories'].setdefault(category, []).append(row); row_ids.add(row['fact_id'])
         for host in bundle['hosts']:
-            name = host['hostname'].casefold()
+            name = host['hostname'].casefold().rstrip('.')
             if name not in hosts:
                 hosts[name] = host
             else:
@@ -1080,9 +1378,9 @@ def write_bundle(bundle, output_dir):
         raise ValueError('Cannot write invalid evidence bundle')
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=False)
-    (output / 'collection.json').write_text(json.dumps(bundle, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    (output / 'validation.json').write_text(json.dumps(bundle['validation'], ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
-    (output / 'sources.json').write_text(json.dumps(bundle['sources'], ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    write_collection_json(bundle, output / 'collection.json')
+    json_storage.write_json_artifact(output / 'validation.json', bundle['validation'])
+    json_storage.write_json_artifact(output / 'sources.json', bundle['sources'])
     files = [{'path': path.name, 'sha256': _hash(path.read_bytes()), 'bytes': path.stat().st_size}
              for path in sorted(output.iterdir()) if path.is_file()]
     manifest = {'schema': 'sas94-collection-manifest-v1', 'files': files}

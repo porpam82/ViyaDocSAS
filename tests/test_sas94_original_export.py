@@ -26,7 +26,7 @@ def result_directory(destination):
     return result
 
 
-def test_default_mode_copies_exact_configs_including_previously_unexported_local_cfg(tmp_path):
+def test_explicit_original_mode_copies_exact_configs_including_unexported_local_cfg(tmp_path):
     tools = tools_path(tmp_path, optional=('sha256sum', 'gzip', 'cmp'))
     home = tmp_path / "João's SASHome"
     foundation = home / 'SASFoundation/9.4'
@@ -85,32 +85,38 @@ def test_default_mode_copies_exact_configs_including_previously_unexported_local
     assert_restricted_modes(destination)
 
 
-def test_original_mode_is_default_and_extracts_remains_explicit(tmp_path):
+def test_sanitized_extracts_are_default_and_original_remains_explicit(tmp_path):
     source = tmp_path / 'config/Lev1/SASApp/sasv9.cfg'
     source.parent.mkdir(parents=True)
     source.write_text('-MEMSIZE 4G\n-METAPASS ' + SECRET + '\n')
+    (source.parent / 'service.properties').write_text(
+        'service.name=synthetic-service\napi.token=SYNTHETIC_TOKEN_MUST_NOT_EXPORT\n')
+    (source.parent / 'private.pem').write_text(
+        '-----BEGIN PRIVATE KEY-----\nSYNTHETIC_PRIVATE_KEY_MUST_NOT_EXPORT\n-----END PRIVATE KEY-----\n')
     tools = tools_path(tmp_path, optional=('sha256sum',))
     # Invoke the entrypoint directly so compatibility defaults in old test
     # harnesses cannot mask a regression of the actual CLI default.
-    destination = tmp_path / 'original-results'
+    destination = tmp_path / 'extract-results'
     command = ['/bin/sh', str(SCRIPT), '--non-interactive', '--yes', '--offline',
         '--client', 'Original Fixture', '--environment', 'TEST', '--roles', 'all',
         '--config-root', str(source.parents[1]), '--output-root', str(destination),
         '--scan-seconds', '5', '--command-timeout', '1']
     completed = subprocess.run(command, env=environment(tools, tmp_path), capture_output=True, text=True, timeout=60)
     assert completed.returncode == 0, completed.stderr
-    original = result_directory(destination)
-    assert (original / ('ficheiros' + str(source))).read_bytes() == source.read_bytes()
-    extracted_destination = tmp_path / 'extract-results'
-    command[command.index(str(destination))] = str(extracted_destination)
-    completed = subprocess.run(command + ['--file-content', 'extracts'], env=environment(tools, tmp_path),
-                               capture_output=True, text=True, timeout=60)
-    assert completed.returncode == 0, completed.stderr
-    extracted = result_directory(extracted_destination)
+    extracted = result_directory(destination)
     assert not records(extracted / 'evidence/original-files.jsonl')
     assert list((extracted / 'evidence/configuration').glob('*.jsonl'))
     assert not (extracted / ('ficheiros' + str(source))).exists()
-    assert SECRET not in b''.join(p.read_bytes() for p in extracted.rglob('*') if p.is_file()).decode()
+    payload = b''.join(p.read_bytes() for p in extracted.rglob('*') if p.is_file()).decode()
+    assert all(secret not in payload for secret in (
+        SECRET, 'SYNTHETIC_TOKEN_MUST_NOT_EXPORT', 'SYNTHETIC_PRIVATE_KEY_MUST_NOT_EXPORT'))
+    original_destination = tmp_path / 'original-results'
+    command[command.index(str(destination))] = str(original_destination)
+    completed = subprocess.run(command + ['--file-content', 'original'], env=environment(tools, tmp_path),
+                               capture_output=True, text=True, timeout=60)
+    assert completed.returncode == 0, completed.stderr
+    original = result_directory(original_destination)
+    assert (original / ('ficheiros' + str(source))).read_bytes() == source.read_bytes()
     read_shell_collection(original)
     read_shell_collection(extracted)
 
@@ -125,6 +131,7 @@ def helper_script():
         main[main.index('clean_text() {'):main.index('# The selected SAS launcher')],
         main[main.index('protect_dir() {'):main.index('section() {')],
         main[main.index('bytes() {'):main.index('inventory() {')],
+        discovery[discovery.index('discovery_lower_path() {'):discovery.index('report_file_allowed() {')],
         discovery[discovery.index('report_file_allowed() {'):discovery.index('discovery_report_candidate() {')],
         main[main.index('export_original_file() {'):main.index('export_file_content() {')],
     ])

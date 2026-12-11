@@ -44,6 +44,21 @@ ROLE_NAMES = {'metadata': 'Metadata', 'compute': 'Compute', 'workspace': 'Worksp
               'shared-infrastructure': 'Shared infrastructure', 'database': 'Database',
               'storage': 'Shared storage', 'visual-analytics': 'Visual Analytics', 'lasr': 'LASR', 'vaar': 'VAAR'}
 
+# Broad host roles from identified component placement, never product licensing
+# or arbitrary directory names. Logical instances remain inside their host.
+COMPONENT_ROLES = {
+    'metadata_server': 'Metadata',
+    **{kind: 'Compute' for kind in ('workspace_server', 'pooled_workspace_server',
+       'stored_process_server', 'batch_server', 'object_spawner', 'connect_server',
+       'connect_spawner', 'olap_server', 'scheduling_server')},
+    **{kind: 'Midtier' for kind in ('web_app_server', 'web_server', 'web_database',
+       'cache_locator', 'jms_broker', 'remote_services', 'environment_manager')},
+    'postgresql_data_server': 'Database', 'lsf_control': 'Grid Control',
+    'lsf_execution': 'Grid Node', 'lsf_cluster': 'Grid (controller/node role not specified)',
+    'sas_grid_server': 'Grid (controller/node role not specified)',
+    'lasr_server': 'LASR', 'visual_analytics': 'Visual Analytics', 'vaar': 'VAAR',
+}
+
 
 def evidence_state(rows):
     classes = {row.get('evidence_class') for row in rows}
@@ -142,12 +157,46 @@ class ArchitectureData:
                             if supplied_roles:
                                 rec['resolution'] = {'type':'explicit_manual_roles','previous':deepcopy(role_rows)}
                             roles.append(rec)
+            from .component_scope import identified_component
+            components = []
+            for row in r.inventory.get('discovered_components', []):
+                state = identified_component(row, self.accepted)
+                if (not state or not belongs(row) or row.get('type') not in COMPONENT_ROLES
+                        or (row.get('host') and not r.same_host(row['host'], row.get('scope', {}).get('host')))):
+                    continue
+                components.append((row, state))
+            grouped = {}
+            for row, state in components:
+                grouped.setdefault(COMPONENT_ROLES[row['type']], []).append((row, state))
+            if not supplied_roles:
+                for label, observations in grouped.items():
+                    existing = next((record for record in roles if record['value'] == label), None)
+                    evidence = [row for row, _ in observations]
+                    record = dict(self.record(label, evidence, derivation=
+                        'Identified local component markers or explicitly attributed process evidence; '
+                        'no service-health or complete-deployment claim.'),
+                        evidence_state='observed' if any(state == 'observed' for _, state in observations) else 'configured')
+                    if existing:
+                        record['corroborated_declaration'] = existing
+                        roles[roles.index(existing)] = record
+                    else:
+                        roles.append(record)
+            for row, _ in components:
+                level = (row.get('paths') or {}).get('level')
+                if isinstance(level, str) and level.startswith('/') and not any(rec['value'] == level for rec in levels):
+                    levels.append(self.record(level, [row], derivation='Configuration level recorded for an identified local component.'))
+            coverage = (self.record('Local roles evidenced: ' + ', '.join(sorted(grouped)) +
+                                   '. Exhaustive installation coverage is not established.',
+                                   [row for row, _ in components], derivation=
+                                   'Positive source-qualified placement; component collection status is retained without declaring complete discovery.')
+                        if components else missing('Local Metadata, Object Spawner, Workspace and other service placements require component-specific configuration/Metadata associations; registry and licence names are insufficient.'))
             result.append({'hostname': identity,
                            'aliases': aliases, 'operating_system': os_record, 'sas_home': home,
                            'roles': roles,
                            'configuration_roots': levels, 'installed_components': products,
                            'web_instances': instances, 'registry_component_count':len(registry),
-                           'configuration_coverage': missing('Local Metadata, Object Spawner, Workspace and other service placements require component-specific configuration/Metadata associations; registry and licence names are insufficient.')})
+                           'configuration_coverage': coverage,
+                           'component_placement_evidence': [row for row, _ in components]})
         return result
 
     def mapping(self):

@@ -7,6 +7,8 @@ import re
 
 RULES = [
     ('sasinfrastructuredata', 'iomsrv.webinfdsvrc.userid', 'SAS Web Infrastructure Platform Database Administrator'),
+    ('sasinfrastructuredata', 'aacmndbsvrc.dbms.admin.userid', 'SAS Advanced Analytics Common Data Server Administrator'),
+    ('sasinfrastructuredata', 'dcmcomdsvrc.admin.userid', 'SAS Decision Manager Common Data Server Administrator'),
     ('webappsrv', 'webappsrv.dbms.admin.userid', 'SAS Web Infrastructure Platform Database Administrator'),
     ('webinfpltfm', 'dbms.biservmid.admin.userid', 'SAS Web Infrastructure Platform Database Administrator'),
     ('webappsrv', 'webappsrv.dbms.userid', 'SAS Web Infrastructure Platform Database User'),

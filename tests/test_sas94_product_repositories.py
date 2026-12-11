@@ -62,7 +62,11 @@ def test_conflicting_duplicates_are_not_silently_selected(tmp_path):
     assert row['path']['status'] == 'conflict' and row['path']['value'] is None
     assert row['path']['candidates'] == ['/one', '/two']
     nodes, _, _ = render(model, 'node-a')
-    assert nodes[-1].xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)
+    # The December 2026 owner amendment omits optional unresolved locations
+    # from this technical table; the conflict and candidates remain above.
+    assert len(nodes[-1].findall('w:tr', NS)) == 1
+    assert model.report_rows('node-a') == []
+    assert model.mapping()['hosts'][0]['omitted_rows'][0]['row']['path']['status'] == 'conflict'
     assert model.mapping()['hosts'][0]['status'] == 'partial'
 
 

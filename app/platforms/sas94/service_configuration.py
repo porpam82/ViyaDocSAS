@@ -95,6 +95,14 @@ def startup_rows(model, host):
             'run_as':missing('SERVERUSER alone does not prove the account used by a child script; collect explicit execution configuration.'),
             'depends_on':missing('Startup sequence alone is not a dependency declaration.')})
 
+    # A source call graph can document conditional references without proving
+    # effective membership. Its visible qualification and incomplete-list gap
+    # are preserved; explicit owner/direct rows keep their existing precedence.
+    from .startup_declarations import declared_startup_rows
+    established = {row['script'].get('value') for row in rows}
+    rows.extend(row for row in declared_startup_rows(model, host)
+                if row['script'].get('value') not in established)
+
     # The report owner may authorize a provisional review while the actual
     # controller is missing. This is a case/host-specific assumption, never the
     # default for future clients or a replacement for an available startup list.
@@ -140,6 +148,12 @@ def startup_rows(model, host):
         reason=('The complete sas.servers startup list has not been established. '
                 'Collect the original sas.servers and invoked companion scripts for this host/level. '
                 'Metadata launchers and file inventory are not startup membership.')
+        if any(row['script'].get('mapping_basis') == 'static_declared_reference' for row in rows):
+            reason=('The complete sas.servers startup list has not been established. '
+                    'The collected controller declares the conditional references listed here, '
+                    'but its external, dynamic or conditional flow remains unresolved. '
+                    'Confirm the effective service list from attributed configuration; '
+                    'script presence and declared call order do not prove startup membership.')
         if not provisional:
             rows.append({key:missing(reason) for key in ('type','script','operands','run_as','depends_on')})
         model.issues.append({'section':'services','host':host,'reason':reason})
@@ -173,6 +187,7 @@ def startup_rows(model, host):
 
     # Service-manager fields can enrich an existing member, never add unrelated
     # units or assign the aggregate sas.servers unit to every child service.
+    declared_evidence = None
     for result in rows:
         path=result['script'].get('value')
         if not path:continue
@@ -180,6 +195,16 @@ def startup_rows(model, host):
                if r.get('status') in model.scope.accepted
                and model.scope.belongs(r.get('scope',{}).get('host'),host)
                and path in {r.get('script_location'),r.get('init_script'),r.get('executable')}]
+        if units and result['script'].get('mapping_basis') == 'static_declared_reference':
+            from .startup_declarations import _Evidence
+            if declared_evidence is None:
+                declared_evidence = _Evidence(model, host)
+            script = result['script']
+            capture = tuple(script.get('declaration_capture') or ())
+            if not declared_evidence.file(capture, path, script.get('observed_script_sha256')):
+                units = []
+            else:
+                units = [unit for unit in units if declared_evidence.capture(unit) == capture]
         for key in ('run_as','depends_on'):
             candidates=[]
             for unit in units:

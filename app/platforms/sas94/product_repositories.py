@@ -3,7 +3,7 @@ from collections import Counter, defaultdict
 from copy import deepcopy
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -25,6 +25,23 @@ EXACT = {'svrbakupevm.shared.vault.dir': 'svrbakupevm',
          'iomsrv.metadatasrv.backup.dir': 'metadatasrv'}
 METADATA_CLASS = '0217e202-b560-11db-ad91-001083ff6836'
 MISSING = 'To be confirmed'
+
+
+def repository_path(value):
+    """Accept a literal Linux location, never a diagnostic or an expression."""
+    from .parsers import safe_value
+    return (absolute(value) and value == value.strip() and safe_value(value) == value
+            and not re.search(r'[\x00-\x1f\x7f`]|\$\(|\{\{|\}\}', value)
+            and not re.search(r'\s[([](?:relative|absolute|runtime|unverified|configured)\b', value, re.I))
+
+
+def relative_repository_path(value):
+    """A literal relative path can be joined only after proving its base."""
+    from .parsers import safe_value
+    return (isinstance(value, str) and bool(value) and value == value.strip()
+            and not value.startswith('/') and safe_value(value) == value
+            and not re.search(r'[\x00-\x1f\x7f`$@{}\\]', value)
+            and '..' not in PurePosixPath(value).parts)
 
 
 def owner_product(kind, identifier):
@@ -82,7 +99,7 @@ def parse_metadata_repositories(objects, out):
                 if product_for(prop['key']) != cls:
                     continue
                 path = safe_value(prop.get('value'))
-                valid = absolute(path)
+                valid = repository_path(path)
                 out.record('product_repositories', {
                     'product_id': cls, 'product': PRODUCTS[cls], 'property': prop['key'],
                     'path': path if valid else None, 'component_id': owner.get('Id'),
@@ -108,9 +125,16 @@ def catalog():
 
 
 class RepositoryData:
-    def __init__(self, resolver):
+    def __init__(self, resolver, *, required_properties=()):
         self.r = resolver
         self.scope = ConfigurationData(resolver)
+        # The approved section is a location inventory. A caller implementing
+        # an explicit mandatory-field contract can retain required gaps without
+        # turning every installed product into a mandatory repository question.
+        self.required_properties = frozenset(required_properties)
+        if any(product_for(key) is None for key in self.required_properties):
+            raise ValueError('Unknown mandatory repository property.')
+        self.metadata_manifest_records = []
         self.records = list(resolver.inventory.get('product_repositories', []))
         # The collector exports only selected properties from local files.
         for row in resolver.inventory.get('configuration', []):
@@ -121,15 +145,112 @@ class RepositoryData:
                                      'registered_host': row.get('scope', {}).get('host'),
                                      'existence_verified': False})
         self.records.extend(self.query_records())
+        self.backup_policies = self.backup_policy_records()
+        self.records.extend(row for row in self.backup_policies if row.get('property') == 'BackupLocation')
+
+    def backup_policy_records(self):
+        """Bind current policy to an evidenced Metadata instance, not snapshots."""
+        from .component_scope import identified_component, current_component_source
+        from .parsers import safe_value
+        components = [row for row in self.r.inventory.get('discovered_components', [])
+                      if row.get('type') == 'metadata_server' and identified_component(row, self.scope.accepted)]
+        records = []
+        manifests = []
+        source_catalog = {source['id']: source for source in self.r.bundle.get('sources', [])}
+        for fact in self.r.facts:
+            value = fact.get('value')
+            path = fact.get('source', {}).get('path') or ''
+            if (fact.get('key') != 'sas.metadata_backup' or not isinstance(value, dict)
+                    or fact.get('status') not in self.scope.accepted
+                    or fact.get('evidence_class') != 'file_configuration'):
+                continue
+            record_type = value.get('record_type')
+            expected_name = ('/MetadataServerBackupManifest.xml' if record_type in
+                             {'manifest_server', 'manifest_repository'} else
+                             '/Backups/MetadataServerBackupConfiguration.xml')
+            owners = [row for row in components
+                      if self.scope.belongs(row.get('scope', {}).get('host'), fact.get('scope', {}).get('host'))
+                      and current_component_source(row, path, self.scope.accepted)
+                      and path == row['paths']['root'].rstrip('/') + expected_name]
+            roots = {row['paths']['root'] for row in owners}
+            if len(roots) != 1:
+                continue
+            literal = value.get('value')
+            if not isinstance(literal, str) or not literal or safe_value(literal) != literal:
+                continue
+            record = {**fact, **value, 'product_id': 'metadatasrv',
+                            'product': PRODUCTS['metadatasrv'], 'path': literal,
+                            'component_id': next(iter(roots)),
+                            'registered_host': fact.get('scope', {}).get('host'),
+                            'directory_purpose': 'metadata_backup', 'configuration_source': 'metadata_backup_policy',
+                            'component_sources': [row['source'] for row in owners],
+                            'existence_verified': False, 'runtime_verified': False}
+            (manifests if record_type in {'manifest_server', 'manifest_repository'} else records).append(record)
+        self.metadata_manifest_records = manifests
+
+        def source_capture(reference):
+            source = source_catalog.get(reference.get('source_id')) or {}
+            package = source.get('package') or {}
+            if (not package.get('path') or not re.fullmatch(r'[0-9a-f]{64}', package.get('sha256') or '')
+                    or not reference.get('collected_at')
+                    or source.get('sha256') != reference.get('sha256')
+                    or source.get('path') != reference.get('path')
+                    or not re.fullmatch(r'[0-9a-f]{64}', reference.get('sha256') or '')):
+                return None
+            return (package['path'], package['sha256'], reference['collected_at'])
+
+        def capture(row):
+            identity = source_capture(row.get('source') or {})
+            if identity is None or not any(source_capture(source) == identity
+                                           for source in row.get('component_sources', [])):
+                return None
+            return (*identity, row.get('scope', {}).get('host'), row['component_id'])
+
+        def one(rows, prop):
+            matches = [row for row in rows if row.get('property') == prop]
+            values = {row.get('path') for row in matches}
+            return (next(iter(values)), matches) if len(values) == 1 else (None, matches)
+
+        for record in records:
+            if record.get('record_type') != 'policy' or record.get('property') != 'BackupLocation':
+                continue
+            literal = record['path']
+            if not relative_repository_path(literal) or capture(record) is None:
+                continue
+            related = [row for row in records if row.get('record_type') == 'policy_server'
+                       and capture(row) == capture(record)
+                       and row.get('source', {}).get('source_id') == record.get('source', {}).get('source_id')]
+            manifest = [row for row in manifests if row.get('record_type') == 'manifest_server'
+                        and capture(row) == capture(record)]
+            if len({row.get('source', {}).get('source_id') for row in manifest}) != 1:
+                record['resolution_reason'] = 'No unique current manifest capture establishes the relative backup base.'
+                continue
+            policy_guid, policy_sources = one(related, 'GUID')
+            manifest_guid, guid_sources = one(manifest, 'GUID')
+            base, base_sources = one(manifest, 'Pathname')
+            backup, backup_sources = one(manifest, 'BackupLocation')
+            if (not policy_guid or policy_guid != manifest_guid or base != record['component_id']
+                    or not repository_path(base) or backup != literal):
+                record['resolution_reason'] = 'Current policy and manifest do not establish one matching instance, base and backup value.'
+                continue
+            resolved = str(PurePosixPath(base) / literal)
+            if repository_path(resolved):
+                record.update(path=resolved, literal_path=literal, base_directory=base,
+                              resolution='current_metadata_manifest',
+                              sources=[r['source'] for r in policy_sources + guid_sources + base_sources + backup_sources],
+                              resolution_evidence=policy_sources + guid_sources + base_sources + backup_sources)
+        return records
 
     def query_records(self):
         """Join the bounded collector projection; query host is not object host."""
+        from .capture_scope import query_capture_scope
+        sources = {source['id']: source for source in self.r.bundle.get('sources', [])}
         sets = defaultdict(list)
         for row in self.r.inventory.get('metadata_rows', []):
             if row.get('status') == 'confirmed':
-                sets[(row['scope']['source_group'], row.get('host'))].append(row)
+                sets[query_capture_scope(row, sources)].append(row)
         result = []
-        for (_, query_host), rows in sets.items():
+        for (_, _, query_host, _), rows in sets.items():
             attrs = defaultdict(list)
             for row in rows:
                 if row.get('attribute') and str(row.get('return_code')) in {'0', '0.0'} and row.get('record_status') == 'ok':
@@ -199,37 +320,73 @@ class RepositoryData:
             groups[(row['product_id'], row['property'], component)].append(row)
         result = []
         for (cls, key, component), observations in groups.items():
-            values = {r.get('path') for r in observations if absolute(r.get('path')) and r.get('status') in self.scope.accepted}
-            if len(values) == 1 and all(r.get('status') in self.scope.accepted and absolute(r.get('path')) for r in observations):
-                record = _source_record(next(iter(values)), observations, derivation='Explicit product repository property; no live filesystem test.')
+            policy = all(row.get('configuration_source') == 'metadata_backup_policy' for row in observations)
+            def valid(row):
+                path = row.get('path')
+                return repository_path(path) or (policy and relative_repository_path(path))
+            values = {r.get('path') for r in observations if valid(r) and r.get('status') in self.scope.accepted}
+            if len(values) == 1 and all(r.get('status') in self.scope.accepted and valid(r) for r in observations):
+                record = _source_record(next(iter(values)), observations, derivation=
+                    'Current Metadata backup policy; relative values are resolved only with a matching current manifest instance, base and backup value. No live test.'
+                    if policy else 'Explicit product repository property; no live filesystem test.')
+                if policy:
+                    resolved = repository_path(record['value'])
+                    record.update(highlight=not resolved, directory_resolved=resolved,
+                                  location_scope='absolute' if resolved else 'relative_or_variable',
+                                  existence_verified=False, runtime_verified=False)
+                    if not resolved:
+                        record['reason'] = 'Relative backup-policy value; its absolute destination has not been established.'
             else:
                 record = missing('Conflicting or unavailable repository property values; collect this product property on the owning host.')
                 if len(values) > 1:
                     record.update(status='conflict', candidates=sorted(values))
                 record['sources'] = [r['source'] for r in observations]
-            result.append({'product': PRODUCTS[cls], 'product_id': cls, 'property': key,
+            result.append({'product': PRODUCTS[cls] + (' (backup policy)' if policy else ''), 'product_id': cls, 'property': key,
                            'component_id': component, 'path': record, 'evidence': observations})
+        # Policy and selected Metadata properties are separate observations of
+        # the backup destination. Contradictory absolute values stay explicit.
+        backup = [row for row in result if row.get('product_id') == 'metadatasrv'
+                  and row.get('property') in {'BackupLocation', 'iomsrv.metadatasrv.backup.dir'}]
+        for policy_row in [row for row in backup if row.get('property') == 'BackupLocation']:
+            root = policy_row.get('component_id') or ''
+            related = [row for row in backup if row is policy_row or
+                       (row.get('component_id') == root or all(
+                           evidence.get('source', {}).get('path', '').startswith(root.rstrip('/') + '/')
+                           for evidence in row['evidence']))]
+            paths = {row['path'].get('value') for row in related if absolute(row['path'].get('value'))}
+            if len(paths) > 1:
+                for row in related:
+                    row['path'].update(status='conflict', highlight=True, candidates=sorted(paths),
+                                       reason='Current backup policy and Metadata properties disagree; neither value is selected as effective.')
         # Evidence of an installed product is not evidence of a repository path.
         expected = {p.get('product_id') for p in self.r.rows('products', host)
                     if p.get('status') in self.scope.accepted and p.get('product_id') in PRODUCTS}
         for cls in sorted(expected - {r['product_id'] for r in result}):
             result.append({'product': PRODUCTS[cls], 'product_id': cls, 'property': None,
                            'path': missing('Repository properties have not been collected for this installed product.'), 'evidence': []})
+        for key in sorted(self.required_properties - {row.get('property') for row in result}):
+            cls = product_for(key)
+            result.append({'product': PRODUCTS[cls], 'product_id': cls, 'property': key,
+                           'path': missing('The explicitly required repository property has not been established.'),
+                           'evidence': []})
         if not result:
             result = [{'product': MISSING, 'property': None, 'path': missing('No host-scoped product repository evidence is available.'), 'evidence': []}]
         # Identical paths for one product need only one table row, retaining all sources.
         unique = {}
         for row in sorted(result, key=lambda r: (r['product'].casefold(), r['path'].get('value') or '', r.get('property') or '')):
+            row['required'] = row.get('property') in self.required_properties
             signature = (row['product'], row['path'].get('value'), row['path']['status'])
             if signature in unique and row['path'].get('value'):
                 unique[signature]['evidence'].extend(row['evidence'])
                 unique[signature]['path']['sources'].extend(row['path'].get('sources', []))
+                unique[signature]['required'] |= row['required']
             else:
                 unique[signature if row['path'].get('value') else (*signature, len(unique))] = row
         rows = list(unique.values())
         from .report import scoped_answer_key
         field = 'servers[' + host + '].repositories.item.path'
         for row in rows:
+            row['required'] = row.get('required', False) or row.get('property') in self.required_properties
             row['answer_key'] = scoped_answer_key(field, [host,row['product'],row.get('product_id'),row.get('property'),row.get('component_id')])
             row['path'] = self.r.manual_record(row['answer_key'], row['path'], field=field,
                                              aliases=(field,) if len(rows) == 1 else ())
@@ -243,15 +400,60 @@ class RepositoryData:
                          'path':path,'answer_key':path['answer_key'],'evidence':[]})
         return rows
 
+    def report_rows(self, host):
+        """Project the location inventory while retaining all findings in rows()."""
+        output = []
+        unique = {}
+        for original in self.rows(host):
+            row = deepcopy(original)
+            record = row['path']
+            usable = (record.get('status') in self.scope.accepted
+                      and repository_path(record.get('value')))
+            if not usable:
+                if not row.get('required'):
+                    continue
+                # Required unresolved fields use the established missing-value
+                # presentation, never diagnostic prose or an unresolved path.
+                record.update(value=None, highlight=True)
+                output.append(row)
+                continue
+            if row.get('product_id') == 'metadatasrv':
+                row['product'] = PRODUCTS['metadatasrv']
+            normalized = str(PurePosixPath(record['value']))
+            signature = (row.get('product_id') or row['product'], normalized)
+            if signature in unique:
+                target = unique[signature]
+                target['required'] = target.get('required', False) or row.get('required', False)
+                for field in ('evidence',):
+                    target[field].extend(item for item in row.get(field, []) if item not in target[field])
+                for field in ('sources', 'fact_ids'):
+                    target['path'].setdefault(field, [])
+                    target['path'][field].extend(item for item in record.get(field, [])
+                                                 if item not in target['path'][field])
+                target.setdefault('merged_answer_keys', [target.get('answer_key')]).append(row.get('answer_key'))
+            else:
+                record['value'] = normalized
+                unique[signature] = row
+                output.append(row)
+        return sorted(output, key=lambda row: (row['product'].casefold(), row['path'].get('value') or ''))
+
     def mapping(self):
         hosts = []
         for h in self.r.hosts or [{'hostname': 'unidentified'}]:
             host = h.get('hostname') or h.get('fqdn'); rows = self.rows(host)
-            hosts.append({'host': host, 'rows': rows, 'path_statuses': dict(Counter(r['path']['status'] for r in rows)),
+            displayed = self.report_rows(host)
+            displayed_keys = {key for row in displayed for key in
+                              [row.get('answer_key'), *row.get('merged_answer_keys', [])]}
+            omitted = [{'row': row, 'reason': 'optional_unresolved_location'} for row in rows
+                       if row.get('answer_key') not in displayed_keys]
+            hosts.append({'host': host, 'rows': rows, 'report_rows': displayed, 'omitted_rows': omitted,
+                          'path_statuses': dict(Counter(r['path']['status'] for r in rows)),
                           'status': 'recorded' if all(r['path'].get('value') and not r['path'].get('highlight') for r in rows) else 'partial'})
         return {'section_id': '4.1.5 SAS Product Repositories', 'language': 'en', 'hosts': hosts,
                 'source_template_sha256': catalog()['source_template_sha256'],
                 'unassigned_properties': [r for r in self.records if not any(self.assigned(r, h['host']) for h in hosts)],
+                'metadata_backup_policy': self.backup_policies,
+                'metadata_manifest_records': self.metadata_manifest_records,
                 'deployment': self.scope.topology,
                 'limitations': ['Recorded directory properties do not prove filesystem existence, permissions, service health or exhaustive repository discovery.',
                                 'A missing property is not evidence that no repositories were registered.',
@@ -265,13 +467,16 @@ def render(model, host):
     data = catalog()
     nodes = [etree.fromstring(data[key].encode()) for key in ['intro_xml', 'blank_xml', 'table_xml']]
     table = nodes[-1]; prototype = table.findall('w:tr', NS)[1]; table.remove(prototype)
-    rows = model.rows(host)
+    rows = model.report_rows(host)
     for row in rows:
         clone = deepcopy(prototype)
         for p in clone.findall('.//w:p', NS):
+            location_cell = '{{path}}' in text_of(p)
             for match in reversed(list(TAG.finditer(text_of(p)))):
                 value = row['product'] if match[1] == 'product' else row['path'].get('value') or MISSING
                 replace_range(p, match.start(), match.end(), str(value).replace('{{', '{ {').replace('}}', '} }'))
+            if location_cell and row['path'].get('highlight'):
+                highlight_phrases(p, text_of(p))
             highlight_phrases(p, MISSING)
         table.append(clone)
     for node in nodes:

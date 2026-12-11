@@ -128,7 +128,7 @@ utility_plan_variants	all	config	Utilities/plan*.xml	xml	optional	yes	Dated conf
 utility_config_bundle	all	config	Utilities/configBundle.xml	xml	optional	yes	Strict selected XML fields; unsupported schemas remain partial
 config_metadata_connection	metadata	config	metadataConfig.xml	xml	optional	yes	Level Metadata connection fields; authentication secrets omitted
 metadata_backup_configuration	metadata	config	*/MetadataServer/Backups/MetadataServerBackupConfiguration.xml	xml	optional	yes	Backup policy XML; selected attributes only and no backup payloads
-metadata_backup_manifest	metadata	config	*/MetadataServer/MetadataServerBackupManifest.xml	xml	optional	yes	Backup manifest selected fields; does not prove a restore test
+metadata_backup_manifest	metadata	config	*/MetadataServer/MetadataServerBackupManifest.xml	xml	optional	yes	Current direct MetadataServer GUID Pathname and BackupLocation only; no historical File payloads or restore claim
 backup_policy_xml	all	config	Backup/*.xml	xml	optional	yes	Backup policy or status XML outside payload boundaries; unknown schema partial
 backup_dropzone_xml	all	config	*/dropzone/*.xml	xml	optional	yes	Dropzone policy or manifest XML; no generic content exclusion
 metadata_trust_peers	metadata	config	*/MetadataServer/trustedPeers.xml	xml	optional	yes	Selected trust configuration XML; unsupported structures partial

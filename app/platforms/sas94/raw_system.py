@@ -10,6 +10,7 @@ from .original_files import parse_system
 
 _SCALARS = {
     'hostname': ('uname', ['-n'], 'system.hostname'),
+    'hostname_short': ('hostname', ['-s'], 'system.short_hostname'),
     'kernel': ('uname', ['-r'], 'system.kernel'),
     'architecture': ('uname', ['-m'], 'system.architecture'),
     'fqdn': ('hostname', ['-f'], 'system.fqdn'),
@@ -87,11 +88,17 @@ def parse_system_sources(payloads, entries, *, timeout=120):
 
     def scalar(name, entry, key, *, successful=True):
         value = _text(payloads[name]) if successful else ''
-        return parse(name, entry, 'scalar', variables={
+        rows = parse(name, entry, 'scalar', variables={
             'S94_KEY': key, 'S94_VALUE': value, 'S94_CLASS': 'live_system',
             'S94_LOCATOR': 'whole captured output; interpreted on analysis machine',
             'S94_STATUS': 'confirmed' if value else 'not_found',
         })
+        # Preserve the exact coordinate of a one-line identity capture. Do not
+        # claim line 1 for outputs whose surrounding blank lines were stripped.
+        if value and len(payloads[name].splitlines()) == 1:
+            for row in rows:
+                row['source']['line'] = 1
+        return rows
 
     link_sources = [(name, entry) for name, entry, argv in commands
                     if entry.get('probe') == 'network_links' and _successful(entry)

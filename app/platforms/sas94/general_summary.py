@@ -211,6 +211,13 @@ class SummaryData:
                     if '.' in value:r=dict(fqdn,value=value.split('.',1)[1],derivation=GUIDANCE[name])
         value=r.get('value')
         if value is None:return r
+        if name=='sas_configuration_file' and any(
+                fact.get('key')=='sas.paths.batch_config' for fact in self.r.facts_for(r)):
+            # Selecting a readable Collector config does not establish the
+            # active Workspace/Metadata configuration. Keep the path intact
+            # for provenance and expose its narrower scope in rendered text.
+            r=dict(r,evidence_scope='collector_batch_session',
+                   scope_note='Collector batch session only; active server configuration not verified.')
         if name=='manufacturer_model':
             manufacturer=self.pick('system.manufacturer',host,LINUX)
             return self.combine([manufacturer,r],' / ') if manufacturer.get('value') else r
@@ -268,6 +275,12 @@ class SummaryData:
                                   'locator':'word/document.xml body child 337; standard prose, not installation evidence'}}
 
 
+def summary_value(record):
+    value=str(record.get('value') if record.get('value') is not None else MISSING)
+    note=record.get('scope_note')
+    return value+'\n'+note if note and record.get('value') is not None else value
+
+
 def fill_paragraph(node,index,model,host):
     from .report import NS
     prototype=etree.fromstring(catalog()['paragraphs'][str(index)].encode())
@@ -314,7 +327,7 @@ def revise_summary(bundle,base_docx,output_docx,*,manual_answers=None):
             for p in row.findall('.//w:p',NS):
                 for match in reversed(list(re.finditer(r'{{([^}]+)}}',text_of(p)))):
                     field=normalize_field(match[1]).removeprefix(PREFIX);record=model.resolve(field,name)
-                    value=str(record.get('value') or MISSING).replace('{{','{ {').replace('}}','} }')
+                    value=summary_value(record).replace('{{','{ {').replace('}}','} }')
                     replace_range(p,match.start(),match.end(),value)
                     if record.get('highlight'):highlight_phrases(p,value)
                 highlight_phrases(p,MISSING)
@@ -343,5 +356,5 @@ def mapping_markdown(mapping):
     lines=['# General Summary — mapping','',mapping['rule'],'','| Field | Value / status | Source | Collection / missing action |','|---|---|---|---|']
     for f in mapping['fields']:
         r=f['record'];source='; '.join(f"{s.get('path',s.get('type'))}: {s.get('locator','')}, line {s.get('line') or 'not recorded'}" for s in r.get('sources',[]))
-        lines.append('| '+' | '.join(map(cell,(f['field'],str(r.get('value') or MISSING)+' ('+r['status']+')',source,f['collection'])))+' |')
+        lines.append('| '+' | '.join(map(cell,(f['field'],summary_value(r)+' ('+r['status']+')',source,f['collection'])))+' |')
     return '\n'.join(lines+[''])

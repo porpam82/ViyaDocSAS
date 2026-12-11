@@ -1,9 +1,15 @@
-"""Literal template prose and section boundaries for Product Bundle folders."""
+"""Evidence-backed installation folders and literal original template prose.
+
+The installed-product inventory is deliberately broader than this presentation:
+an update can be installed without an independently recorded folder. Omitting
+that optional folder row must never remove the installed-product observation.
+"""
 from collections import Counter
 from copy import deepcopy
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
+import re
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from lxml import etree
@@ -11,6 +17,239 @@ from lxml import etree
 from ...documents.text_ranges import text_of
 from ...documents.word import body_child_spans
 from .template import DEFAULT_TEMPLATE, load_contract
+
+
+def normalized_installation_path(value):
+    """Normalize spelling only; never resolve links or invent an absolute base.
+
+The original template permits explicitly recorded partial registry paths.
+Parent components are retained because resolving ``..`` across a symbolic link
+without filesystem evidence can change the destination.
+"""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    value = value.strip()
+    if (any(ord(char) < 32 for char in value)
+            or value.casefold() in {'to be confirmed', 'por confirmar', 'unknown',
+                                   'none', 'null', 'n/a', 'not applicable'}
+            or re.search(r'\$\{|\$[A-Za-z_]|@[^/@]+@|%[A-Za-z_][A-Za-z0-9_]*%|[<>]', value)
+            or re.search(r'\[(?:redacted|withheld)', value, re.I)
+            or re.match(r'^[A-Za-z][A-Za-z0-9+.-]*://', value)):
+        return None
+    if re.match(r'^[A-Za-z]:[/\\]', value) or value.startswith('\\\\'):
+        return str(PureWindowsPath(value))
+    if '\\' in value or not (value.startswith('/') or '/' in value):
+        return None
+    return str(PurePosixPath(re.sub(r'/+', '/', value)))
+
+
+class ProductFolderData:
+    """One folder presentation contract shared by generation and its mapping."""
+
+    def __init__(self, resolver):
+        self.r = resolver
+
+    @staticmethod
+    def _required(row):
+        # An optional inventory member is not mandatory merely because the
+        # template column itself is required. Only an explicit requirement can
+        # keep a missing product-specific location in the technical table.
+        return row.get('installation_location_required') is True
+
+    @staticmethod
+    def _legacy_keys(host, product, location):
+        """Preserve edits made before presentation filtering/deduplication.
+
+        These are the exact generic row identities previously published by the
+        Word renderer. They are aliases only; new identities do not depend on
+        observed values changing after an explicit manual answer.
+        """
+        from .report import _printable
+        prefix = 'servers[].installation_folders.item.'
+        values = {prefix + 'product_bundle': product, prefix + 'installation_folder': location}
+        known = {key: record['value'] for key, record in values.items() if record.get('value') is not None}
+        sources = [source for record in values.values() for source in record.get('sources', [])]
+        coordinates = sorted({(source.get('relative_path') or source.get('path') or '',
+                               source.get('locator') or '', _printable(source.get('command') or ''))
+                              for source in sources})
+        keys = []
+        for rule in load_contract()['table_rules']:
+            if rule['kind'] != 'installation_folders':
+                continue
+            identity = {'template_family': 'installation_folders', 'template_table': rule['table'],
+                        'host': host, 'license_site': None, 'known_values': known,
+                        'source_coordinates': coordinates}
+            keys.append(hashlib.sha256(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20])
+        return keys
+
+    def _manual_location(self, key, location, aliases, field):
+        """An existing optional-row answer is resolved before row eligibility."""
+        from .report import _missing
+        selected = [alias for alias in dict.fromkeys(aliases) if alias in self.r.manual]
+        if key in self.r.manual or len(selected) <= 1:
+            record = self.r.manual_record(key, location, field=field, aliases=selected)
+            if key in self.r.manual and selected:
+                record = dict(record, superseded_alias_resolutions=[
+                    {'answer_key': alias, 'record': self.r.manual_record(alias, location, field=field)}
+                    for alias in selected])
+        else:
+            decisions = [self.r.manual_record(alias, location, field=field) for alias in selected]
+            signatures = {(json.dumps(item.get('value'), sort_keys=True), item.get('status') == 'conflict')
+                          for item in decisions}
+            if len(signatures) > 1:
+                record = dict(_missing('Conflicting historical answers require an explicit row resolution.'),
+                              status='conflict', highlight=True, sources=location.get('sources', []),
+                              fact_ids=location.get('fact_ids', []),
+                              resolution={'type': 'conflicting_historical_row_answers', 'previous': deepcopy(location),
+                                          'answers': list(zip(selected, decisions))})
+            else:
+                record = self._combined(decisions)
+                record['historical_answer_resolutions'] = list(zip(selected, decisions))
+        return dict(record, answer_key=key, answer_key_aliases=list(dict.fromkeys(aliases)))
+
+    def entries(self, host):
+        from .report import ACCEPTED, _missing, scoped_answer_key
+        result = []
+        prepared = []
+        groups = {}
+        field = 'servers[' + host + '].installation_folders.item.installation_folder'
+        for row in self.r.rows('products', host):
+            product = self.r._row_value(row, 'name')
+            location = self.r._row_value(row, 'installation_path')
+            identity = [host, 'installation_folders', row.get('product_id') or product.get('value'),
+                        product.get('value'), row.get('version'), row.get('installation_variant'),
+                        normalized_installation_path(location.get('value')) or location.get('value')]
+            key = scoped_answer_key(field, identity)
+            entry = {'row': row, 'product': product, 'location': location, 'key': key}
+            prepared.append(entry)
+            groups.setdefault(key, []).append(entry)
+        for entry in prepared:
+            row, product, location, key = (entry[name] for name in ('row', 'product', 'location', 'key'))
+            group = groups[key]
+            grouped_product = self._combined([item['product'] for item in group])
+            grouped_location = self._combined([item['location'] for item in group])
+            normalized_group_path = normalized_installation_path(grouped_location.get('value'))
+            if normalized_group_path:
+                grouped_location['value'] = normalized_group_path
+            legacy_ids = [value for item in group for value in
+                          self._legacy_keys(host, item['product'], item['location'])]
+            legacy_ids += self._legacy_keys(host, grouped_product, grouped_location)
+            aliases = [field + '@row:' + value for value in legacy_ids]
+            product_field = field.rsplit('.', 1)[0] + '.product_bundle'
+            product_key = product_field + '@row:' + key.split('@row:', 1)[1]
+            product = self._manual_location(product_key, product,
+                [product_field + '@row:' + value for value in legacy_ids], product_field)
+            location = self._manual_location(key, location, aliases, field)
+            normalized = normalized_installation_path(location.get('value'))
+            reason = None
+            if row.get('independent_installation_directory') is False and location.get('method') != 'manual':
+                reason = 'no_independent_installation_directory'
+            elif product.get('value') is None or product.get('status') not in ACCEPTED:
+                reason = 'unresolved_product_identity'
+            elif location.get('status') not in ACCEPTED or normalized is None:
+                reason = 'no_reliable_installation_location'
+            required = self._required(row)
+            if reason:
+                # Keep the actual evidence and reason in the mapping, rather
+                # than putting diagnostic text into the Installation Folder.
+                if required:
+                    location = dict(_missing('Required installation location is unresolved.'),
+                                    sources=location.get('sources', []),
+                                    fact_ids=location.get('fact_ids', []),
+                                    answer_key=key, answer_key_aliases=aliases,
+                                    candidate_record=location, highlight=True,
+                                    requirement='mandatory_installation_location')
+                result.append({'product': product, 'location': location,
+                               'required': required, 'visible': required,
+                               'reason': reason, 'source_record': row})
+                continue
+            if normalized != location['value']:
+                location = dict(location, value=normalized, raw_value=location['value'],
+                                method='derived', derivation='Lexical path normalization; no filesystem or base-directory inference.')
+            result.append({'product': product, 'location': location,
+                           'required': required, 'visible': True, 'reason': None,
+                           'source_record': row})
+        return result
+
+    @staticmethod
+    def _combined(records):
+        record = deepcopy(records[0])
+        record['sources'] = []
+        record['fact_ids'] = []
+        for original in records:
+            for source in original.get('sources', []):
+                if source not in record['sources']:
+                    record['sources'].append(source)
+            for fact in original.get('fact_ids', []):
+                if fact not in record['fact_ids']:
+                    record['fact_ids'].append(fact)
+        aliases = list(dict.fromkeys(alias for original in records
+                                    for alias in original.get('answer_key_aliases', [])))
+        if aliases:
+            record['answer_key_aliases'] = aliases
+        resolutions = [deepcopy(original['resolution']) for original in records if original.get('resolution')]
+        if resolutions:
+            record['supporting_resolutions'] = resolutions
+        return record
+
+    def rows(self, host):
+        from .report import _missing
+        observed = self.entries(host)
+        if not observed:
+            # No inventory is a collection gap, not proof that this server has
+            # no product directories. Only known optional members may vanish.
+            gap = dict(_missing('No host-bound installed-product inventory was supplied.'),
+                       highlight=True, requirement='mandatory_product_inventory')
+            return [{'product_bundle': deepcopy(gap), 'installation_folder': deepcopy(gap)}]
+        groups = {}
+        for index, entry in enumerate(observed):
+            if not entry['visible']:
+                continue
+            source = entry['source_record']
+            product = entry['product'].get('value')
+            location = entry['location'].get('value')
+            # Registry target-platform codes are not independent installation
+            # variants when they resolve to the same product and folder.
+            # Preserve explicitly declared installed variants and versions.
+            identity = source.get('product_id') or product
+            variant = (source.get('version'), source.get('installation_variant'))
+            key = (identity, product, location, variant) if product and location else ('unresolved', index)
+            groups.setdefault(key, []).append(entry)
+        rows = []
+        for entries in groups.values():
+            product = self._combined([entry['product'] for entry in entries])
+            location = self._combined([entry['location'] for entry in entries])
+            source_rows = [entry['source_record'] for entry in entries]
+            for record in (product, location):
+                record['supporting_product_records'] = source_rows
+                record['presentation_rule'] = 'same_host_product_normalized_folder_and_installed_variant'
+            rows.append({'product_bundle': product, 'installation_folder': location})
+        return sorted(rows, key=lambda row: (
+            str(row['product_bundle'].get('value') or '').casefold(),
+            str(row['installation_folder'].get('value') or '').casefold(),
+            str(row['product_bundle'].get('value') or ''),
+            str(row['installation_folder'].get('value') or '')))
+
+    def row_items(self, host):
+        return [{'servers[].installation_folders.item.' + key: record
+                 for key, record in row.items()} for row in self.rows(host)]
+
+    def mapping(self):
+        hosts = []
+        for host in self.r.hosts or [{'hostname': 'unidentified'}]:
+            name = host.get('hostname') or host.get('fqdn')
+            entries = self.entries(name)
+            rows = self.row_items(name)
+            hosts.append({'host': name, 'rows': rows, 'product_folder_rows': len(rows),
+                          'product_observations': len(entries),
+                          'inventory_status': 'observed' if entries else 'missing_required_inventory',
+                          'omitted_optional': [entry for entry in entries if not entry['visible']],
+                          'mandatory_gaps': [entry for entry in entries if entry['required'] and entry['reason']],
+                          'entries': entries})
+        return {'section_id': '4.1.2 SAS Product Bundle installation folders', 'language': 'en',
+                'standard': catalog(), 'hosts': hosts,
+                'collection': 'Host-bound registry product displayname and location, including proven current-registry input joins.',
+                'rule': 'Keep literal template prose; show reliably established product locations once per host/product/folder/installed variant. Omit optional unresolved rows while retaining all inventory evidence and diagnostics. Explicit mandatory location gaps remain visible.'}
 
 
 def catalog():
@@ -26,15 +265,7 @@ def restore_intro(node):
 
 
 def mapping(resolver):
-    hosts = []
-    for host in resolver.hosts or [{'hostname': 'unidentified'}]:
-        name = host.get('hostname') or host.get('fqdn')
-        rows = resolver.row_items({'table': 12, 'kind': 'installation_folders'}, {'host': name})
-        hosts.append({'host': name, 'rows': rows, 'product_folder_rows': len(rows)})
-    return {'section_id': '4.1.2 SAS Product Bundle installation folders', 'language': 'en',
-            'standard': catalog(), 'hosts': hosts,
-            'collection': 'Existing host-bound registry.xml product displayname and location fields; no extra collector question.',
-            'rule': 'Static text and section elements must match the original table-based template. Only evidenced dynamic cells and host identity vary. No additional prose without an explicit owner instruction.'}
+    return ProductFolderData(resolver).mapping()
 
 
 def revise_product_folders(bundle, base_docx, output_docx):

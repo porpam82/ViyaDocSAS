@@ -171,7 +171,12 @@ def build_identity_manifest(bundle, evidence_files, destination):
     for host in bundle.get('hosts', []):
         name = host.get('hostname') or host.get('fqdn')
         selected = {}
-        for key, target in [('system.hostname', 'machine_short_name'), ('system.fqdn', 'machine_fqdn')]:
+        short_key = ('system.short_hostname' if any(
+            fact.get('key') == 'system.short_hostname'
+            and resolver.same_host(fact.get('scope', {}).get('host'), name)
+            and fact.get('evidence_class') in {'live_system', 'supplied_linux_capture'}
+            for fact in bundle.get('facts', [])) else 'system.hostname')
+        for key, target in [(short_key, 'machine_short_name'), ('system.fqdn', 'machine_fqdn')]:
             candidates = [f for f in bundle.get('facts', []) if f.get('key') == key
                           and resolver.same_host(f.get('scope', {}).get('host'), name)
                           and f.get('evidence_class') in {'live_system', 'supplied_linux_capture'}]

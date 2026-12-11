@@ -1,3 +1,49 @@
+## Permanent destination-column contract — December 2026 amendment
+
+The current report-owner instruction supersedes the historical permission below
+to print unresolved filenames, non-file appender explanations and inventory
+qualifiers inside section 4.1.6. Existing evidence and review decisions remain
+available; this amendment changes the reusable presentation contract.
+
+`LogData.rows()` remains the complete host-scoped evidence/review inventory.
+`LogData.report_projection()` returns report rows and explicitly reasoned
+omissions. Both full generation and the targeted renderer use `report_rows()`.
+The structured mapping includes `rows`, `report_rows` and `omitted_rows`.
+
+- The Word column accepts an established absolute directory, file or path with
+  dynamic filename tokens. Directory variables, standalone filenames,
+  configuration-source paths and diagnostic descriptions do not qualify.
+- Variable resolution uses accepted records for the same host, component and
+  collection scope. An identified application context can resolve its own
+  `config.lev.appservercontext.dir`; a Scheduling component cannot borrow a
+  different context because an unused template mentions WorkspaceServer.
+- PostgreSQL `log_filename` can use its explicitly recorded absolute
+  `log_directory`. No universal source-file-directory or conventional `Logs`
+  base is assumed for other relative settings.
+- A same-component `logconfigloc` or `SAS_LOG_CONFIG` selection takes precedence
+  over default configuration. Named alternatives such as trace/APM require an
+  explicit selection. Merely collecting default `logconfig.xml` establishes a
+  configuration observation, never proof of active logging.
+- Non-file routes, unresolved values and selection conflicts remain internal.
+  Omission does not claim that their original collection gaps were recovered.
+- An observed log directory is useful without its individual filename pattern.
+  Its activity/existence qualifications stay in evidence, not appended to the
+  location column. Operational log contents are unnecessary.
+- Identical product/destination rows on one host are merged for presentation;
+  all evidence, original rows and edit keys are retained. Different products,
+  hosts, directories and filename patterns remain distinct.
+
+Executable regression contract:
+`tests/test_sas94_log_destination_contract.py`, including positive/negative
+location tests, source isolation, alternatives, variable/base resolution,
+deduplication and inspection of the actual generated DOCX table and highlights.
+`tests/test_sas94_observed_log_directories.py` retains the inventory provenance
+checks and verifies that its diagnostic qualification remains internal.
+
+The original template structure, introduction and table styles are unchanged.
+Historical case-specific approvals below are records of those deliveries; they
+are not defaults for new installations.
+
 ## v42 — logical application names
 
 The operator requested logical names instead of WAR identifiers, removal of

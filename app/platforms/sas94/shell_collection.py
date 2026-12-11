@@ -298,8 +298,22 @@ def _operation_outcome(row, reason_key):
     if 'outcome' not in row:
         return  # Legacy packages retain their recorded states.
     state, reason = row.get('status'), row.get(reason_key)
+    # New diagnostic classes distinguish deliberate exclusions and optional
+    # catalog omissions from real incompleteness. Require the exact reason;
+    # never trust an arbitrary SKIPPED label or let it mask a failed operation.
+    category = ('failure' if state in ('failed', 'error') else
+                'expected_exclusion' if isinstance(reason, str) and re.fullmatch(
+                    r'(reference|historical_candidate|payload)_(subtree_not_inspected|content_not_interpreted_or_used_as_live_configuration)', reason) else
+                'optional_omission' if reason == 'not_found_within_selected_roots_and_bounds;optional' else
+                'operator_skip' if reason in ('explicitly_skipped', 'optional_not_supplied',
+                                             'operator_excluded_additional_component') else
+                'not_applicable' if state == 'not_applicable' else
+                'success' if state in ('completed', 'confirmed') else 'significant_warning')
+    if 'diagnostic_class' in row and row['diagnostic_class'] != category:
+        raise ValueError('Inconsistent shell diagnostic class')
+    informational = 'diagnostic_class' in row and category in ('expected_exclusion', 'optional_omission')
     expected = ('FAILED' if state in ('failed', 'error') else
-                'SKIPPED' if reason in ('explicitly_skipped', 'optional_not_supplied',
+                'SKIPPED' if informational or reason in ('explicitly_skipped', 'optional_not_supplied',
                                        'operator_excluded_additional_component') else
                 'NOT_APPLICABLE' if state == 'not_applicable' else
                 'SUCCESS' if state in ('completed', 'confirmed') else 'WARNING')

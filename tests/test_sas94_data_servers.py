@@ -4,7 +4,7 @@ import json
 
 from tests.test_sas94_component_classifier import components, entry, run as classify
 from tests.test_sas94_discovery import write
-from tests.test_sas94_shell_entry import package, run, tools_path
+from tests.test_sas94_shell_entry import assert_log_metadata_only, package, run, tools_path
 
 
 DATA_TYPES = {'web_database', 'postgresql_data_server'}
@@ -89,6 +89,7 @@ def test_collector_imports_data_servers_and_launchers_without_database_payloads(
     ]
     sources = []
     excluded = []
+    log_inventory = []
     for number, (name, launcher, _) in enumerate(definitions):
         sources.append(write(config, name + '/' + launcher,
                              'SASCONFIG=/fixture/Lev1\ncase "$1" in\nstart) : ;;\nstop) : ;;\nesac\n'))
@@ -99,12 +100,12 @@ def test_collector_imports_data_servers_and_launchers_without_database_payloads(
         for directory in ('base/12345', 'global', 'pg_xlog', 'pg_tblspc', 'pg_wal'):
             excluded.append(write(config, name + '/data/' + directory + '/secrets.conf',
                                   'PAYLOAD_MUST_NOT_APPEAR\nport = 6666\n'))
-        excluded.append(write(config, name + '/data/pg_log/postgresql.log', 'PAYLOAD_MUST_NOT_APPEAR\n'))
+        log_inventory.append(write(config, name + '/data/pg_log/postgresql.log', 'PAYLOAD_MUST_NOT_APPEAR\n'))
     # A folder called base without PG_VERSION is still searched for SAS config.
     ordinary = write(config, 'Ordinary/base/sasv9.cfg', '-MEMSIZE 5G\n')
     # Even an explicitly selected root below an old snapshot must stay historical.
     historical = write(config, 'snapshot.old/Archive Store/data/postgresql.conf', 'port = 7777\n')
-    hashes = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in (*sources, *excluded, ordinary, historical)}
+    hashes = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in (*sources, *excluded, *log_inventory, ordinary, historical)}
     tools = tools_path(tmp_path, optional=('sha256sum',))
     result, output = run(tmp_path, '--offline', '--roles', 'compute', '--config-root', config,
                          '--additional', config / 'AdvancedAnalyticsCommonDataServer/data/base',
@@ -122,7 +123,10 @@ def test_collector_imports_data_servers_and_launchers_without_database_payloads(
         assert inventory[str(path)]['collected_content']
         assert inventory[str(path)]['sha256'] == hashes[str(path)]
     assert not set(map(str, excluded)) & inventory.keys()
+    for path in log_inventory:
+        assert sum(row['path'] == str(path) for row in records) == 1
+        assert_log_metadata_only(inventory[str(path)], path.stat().st_size)
     text = '\n'.join(path.read_text() for path in directory.rglob('*') if path.is_file())
     assert 'PAYLOAD_MUST_NOT_APPEAR' not in text
     assert 'entry_limit' not in (directory / 'validation/events.jsonl').read_text()
-    assert {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in (*sources, *excluded, ordinary, historical)} == hashes
+    assert {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in (*sources, *excluded, *log_inventory, ordinary, historical)} == hashes

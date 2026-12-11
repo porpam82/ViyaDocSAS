@@ -20,12 +20,21 @@ def instance(host, root, *, name=None, kind='postgresql_data_server', configurat
         return {'key': key, 'value': value, 'host': host, 'status': 'confirmed',
                 'evidence_class': evidence_class,
                 'source': {'file': source, 'sha256': 'a' * 64, 'line': 1, 'locator': 'fixture'}}
+    marker = root + '/' + configurations[0][0] if configurations else '/collector/processes.txt'
+    # A component label/root alone does not establish a configured instance.
+    # Supply the same source-qualified file or current-process boundary emitted
+    # by discovery, independently of whether its contents yielded log settings.
+    placement = ({'files': [{'path': marker, 'kind': 'file', 'lifecycle': 'runtime',
+                             'sha256': 'a' * 64}]} if configurations else
+                 {'processes': [{'status': 'observed', 'association': 'longest_path_prefix',
+                                  'matched_path': root,
+                                  'source': {'command': 'ps -eo pid,args', 'sha256': 'a' * 64}}]})
     facts = [fact('system.hostname', host, '/etc/hostname', 'live_system'),
              fact('deployment.type', 'Multi-Machine Deployment', 'operator_prompt', 'manual_user'),
              fact('sas.components', {'type': kind, 'name': name or Path(root).name,
                   'paths': {'root': root}, 'host': host, 'locality': locality,
-                  'identification_status': identification, 'collection_status': 'partial'},
-                  '/collector/components.jsonl', 'filesystem_inventory')]
+                  'identification_status': identification, 'collection_status': 'partial', **placement},
+                  marker, 'component_discovery')]
     for relative, body, mode in configurations:
         facts.extend(parse(body, mode, host=host, source=root + '/' + relative)[0])
     return _adapt_collection({'schema': 'sas94-collection-v1', 'client': 'Example', 'environment': 'TEST',
@@ -85,21 +94,33 @@ def test_postgresql_logs_keep_instance_ownership_and_relative_runtime_limitation
         assert value['sources'] and value['usage_limitation']
         assert row['component_id'] == row['configuration_root']
     assert not model.mapping()['unassigned_locations']
-    nodes, origins, _ = render_logs(model, 'node-b')
+    # Relative settings remain inspectable above, but the amended Word contract
+    # only accepts an established absolute directory or a based filename.
+    assert {r['path']['value'] for r in model.report_rows('node-a')} == {
+        '/var/log/analytics', '/var/log/analytics/analytics-%Y-%m.log'}
+    nodes, origins, rendered_rows = render_logs(model, 'node-b')
     assert origins == [358, 359, 360]
     text = ''.join(text_of(n) for n in nodes)
-    assert 'DecisionStore' in text and 'AnalyticsStore' not in text and 'pg_log' in text
+    assert rendered_rows == [] and model.report_rows('node-b') == []
+    assert 'DecisionStore' not in text and 'AnalyticsStore' not in text and 'pg_log' not in text
     assert '/database-platform/Green/data/pg_log' not in text
+    mapped = next(h for h in model.mapping()['hosts'] if h['host'] == 'node-b')
+    assert len(mapped['rows']) == len(mapped['omitted_rows']) == 2
+    assert all(r['reason'] == 'unresolved_directory_or_invalid_location' for r in mapped['omitted_rows'])
 
 
 def test_same_named_instances_keep_separate_sources_even_with_shared_log_destination():
     bundles = [instance('node-a', root, name='Auxiliary', configurations=[
         ('postgresql.conf', "log_directory='/shared/logs'\n", 'postgresql')])
         for root in ('/custom/Blue', '/custom/Green')]
-    rows = LogData(Resolver(consolidate(bundles), {})).rows('node-a')
+    model = LogData(Resolver(consolidate(bundles), {}))
+    rows = model.rows('node-a')
     assert len(rows) == 2
     assert {r['component_id'] for r in rows} == {'/custom/Blue', '/custom/Green'}
     assert all(r['path']['value'] == '/shared/logs' for r in rows)
+    displayed, = model.report_rows('node-a')
+    assert {r['component_id'] for r in [displayed, *displayed['presentation_members']]} == {
+        '/custom/Blue', '/custom/Green'}
 
 
 def test_instance_without_config_or_logs_stays_visible_without_invented_paths():
@@ -122,6 +143,27 @@ def test_candidate_or_remote_component_cannot_assign_local_postgresql_files(kwar
     logs = LogData(Resolver(bundle, {}))
     assert all(r['path'].get('value') is None for r in logs.rows('node-a'))
     assert logs.mapping()['unassigned_locations']
+
+
+@pytest.mark.parametrize('gap', ['placement', 'classification', 'source_hash', 'lifecycle'])
+def test_unqualified_component_label_cannot_assign_postgresql_files(gap):
+    bundle = instance('node-a', '/custom/Unqualified', configurations=[
+        ('postgresql.conf', "log_directory='/unqualified/logs'\n", 'postgresql')])
+    for row in bundle['inventories']['discovered_components']:
+        if gap == 'placement':
+            row.pop('files', None)
+            row.pop('processes', None)
+        elif gap == 'classification':
+            row['evidence_class'] = 'filesystem_inventory'
+        elif gap == 'source_hash':
+            row['source']['sha256'] = 'c' * 64
+        else:
+            row['files'][0]['lifecycle'] = 'reference'
+    configuration = ConfigurationData(Resolver(bundle, {}))
+    assert configuration.components('node-a') == []
+    assert all(row['path']['value'] is None for _, rows in configuration.groups('node-a') for row in rows)
+    logs = LogData(Resolver(bundle, {}))
+    assert not logs.report_rows('node-a') and logs.mapping()['unassigned_locations']
 
 
 def test_wip_keeps_its_original_table_label_and_standard_file_specifications():

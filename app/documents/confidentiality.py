@@ -276,6 +276,8 @@ def validate_docx_confidentiality(path_or_contents):
             names = archive.namelist()
             if len(names) != len(set(names)):
                 raise ValueError('Duplicate document package parts.')
+            if archive.comment or any(info.comment or info.extra for info in archive.infolist()):
+                raise ValueError('Unprojected ZIP metadata in generated document.')
             parts = {name: archive.read(name) for name in names}
     original = dict(parts)
     audit = sanitize_docx(parts)

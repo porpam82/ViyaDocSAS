@@ -3,7 +3,7 @@ from collections import Counter, defaultdict
 from copy import deepcopy
 import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -43,6 +43,7 @@ KINDS = {'metadata_context': 'SAS Metadata Server Configuration', 'metadata_serv
          'web_app_server': 'SAS Web Application Server', 'web_server': 'SAS Web Server Configuration',
          'web_database': 'SAS Web Infrastructure Platform Data Server Configuration',
          'scheduling_server': 'Operating System Services Scheduling Server',
+         'connect_server': 'SAS/CONNECT Server', 'connect_spawner': 'SAS/CONNECT Spawner',
          'information_retrieval_studio': 'SAS Information Retrieval Studio for SAS'}
 
 
@@ -60,6 +61,27 @@ def valid_location(value):
 
 def absolute_location(value):
     return valid_location(value) and value.startswith('/') and not re.search(r'\$(?!\{HOSTNAME\})|@', value)
+
+
+def report_location(value):
+    """A location-column value, not a diagnostic or unresolved directory.
+
+    Dynamic SAS/Log4j filename tokens remain literal. A dynamic directory is
+    deliberately not accepted: its owning directory has not been established.
+    This checks syntax only; report projection separately checks evidence.
+    """
+    if not absolute_location(value) or value != value.strip():
+        return False
+    directory, _, filename = value.rstrip('/').rpartition('/')
+    if re.search(r'[$%@#{}]', directory):
+        return False
+    if re.search(r'\$(?!\{HOSTNAME\})|@[A-Za-z_]|\{\{|\}\}', filename):
+        return False
+    if re.search(r'(?i)(?:logconfig[^/]*\.xml|log4j[^/]*\.(?:xml|properties)|sasv9[^/]*\.cfg)$', filename):
+        return False
+    if re.search(r'(?i)(?:;\s*(?:configuration|runtime)|\((?:observed files|relative policy)|runtime not verified|configured appender)', value):
+        return False
+    return bool(filename)
 
 
 def parse_log_path_inventory(raw, out):
@@ -168,14 +190,88 @@ class LogData:
                 self.records.append({**fact, **(v if isinstance(v, dict) else {'path': v}),
                                      'registered_host': fact.get('scope', {}).get('host')})
         self.records.extend(self.query_records())
+        self.non_file_records = [fact for fact in resolver.facts
+                                 if fact.get('key') == 'sas.logging.appenders']
+        self.non_file_references = defaultdict(list)
+        for fact in resolver.facts:
+            value = fact.get('value')
+            if (fact.get('key') == 'sas.logging.references' and isinstance(value, dict)
+                    and fact.get('status') in self.scope.accepted
+                    and fact.get('evidence_class') == 'file_configuration'):
+                self.non_file_references[self.logging_capture(fact), value.get('target_appender')].append(fact)
+
+    @staticmethod
+    def logging_capture(fact):
+        source = fact.get('source') or {}
+        return (json.dumps(fact.get('scope'), sort_keys=True),
+                *(source.get(key) for key in ('source_id', 'path', 'sha256', 'collected_at')))
+
+    def non_file_rows(self, host, components):
+        """Present configured non-file routes without inventing OS file paths."""
+        from .component_scope import metadata_snapshot, current_component_source
+        from .report import _source_record
+        classes = {'UNXFacilityAppender': ('syslog', 'System logger (syslog)'),
+                   'sLogAppender': ('sas_session', 'SAS session log'),
+                   'ARMAppender': ('arm', 'ARM instrumentation')}
+        result = []
+        for fact in self.non_file_records:
+            value = fact.get('value')
+            path = fact.get('source', {}).get('path') or ''
+            if (fact.get('status') not in self.scope.accepted
+                    or fact.get('evidence_class') != 'file_configuration'
+                    or not self.scope.belongs(fact.get('scope', {}).get('host'), host)
+                    or not isinstance(value, dict) or value.get('record_type') != 'non_file_appender'
+                    or value.get('class') not in classes):
+                continue
+            if metadata_snapshot(path) and not any(
+                    current_component_source(row, path, self.scope.accepted)
+                    and self.scope.belongs(row.get('scope', {}).get('host'), host)
+                    for row in self.r.inventory.get('discovered_components', [])):
+                continue
+            kind, label = classes[value['class']]
+            if value.get('destination_kind') != kind or not valid_location(value.get('appender')):
+                continue
+            product = self.label_for_source(fact, host, components=components)
+            if not product:
+                continue
+            count = value.get('reference_count')
+            if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+                continue
+            linked = self.non_file_references[self.logging_capture(fact), value['appender']]
+            # An unreferenced definition cannot satisfy a missing route. Keep it
+            # in the mapping's explicit unassigned evidence for investigation.
+            if count == 0 or len(linked) != count:
+                continue
+            parameters = value.get('parameters') or {}
+            allowed_parameters = {'syslog': {'facility', 'facilitycode'}, 'sas_session': {'logname', 'level'},
+                                  'arm': {'gettimes', 'appname', 'groupname'}}[kind]
+            if (not isinstance(parameters, dict) or any(not isinstance(key, str) or key.casefold() not in allowed_parameters
+                                                       for key in parameters)):
+                continue
+            details = '; '.join(str(key) + '=' + str(item) for key, item in sorted(parameters.items()))
+            text = label + ' — configured appender ' + value['appender']
+            if details:
+                text += ' (' + details + ')'
+            text += '; configuration: ' + path + '; runtime not verified'
+            record = _source_record(text, [fact, *linked], derivation=
+                'Selected non-file SAS appender with same-capture declared references. '
+                'No file destination, effective filter or service activity is inferred.')
+            record.update(highlight=False, location_scope='non_file', directory_resolved=False,
+                          destination_kind=kind, runtime_verified=False, existence_verified=False)
+            result.append({'product': product, 'component_id': path, 'property': value['appender'],
+                           'path': record, 'evidence': [fact, *linked],
+                           'non_file_destination': True, 'configured_parameters': value.get('parameters', {})})
+        return result
 
     def query_records(self):
+        from .capture_scope import query_capture_scope
+        sources = {source['id']: source for source in self.r.bundle.get('sources', [])}
         groups = defaultdict(list)
         for row in self.r.inventory.get('metadata_rows', []):
             if row.get('status') == 'confirmed':
-                groups[(row['scope']['source_group'], row.get('host'))].append(row)
+                groups[query_capture_scope(row, sources)].append(row)
         records = []
-        for (_, query_host), rows in groups.items():
+        for (_, _, query_host, _), rows in groups.items():
             attrs = defaultdict(list)
             for row in rows:
                 if row.get('record_status') == 'ok' and str(row.get('return_code')) in {'0','0.0'}:
@@ -216,16 +312,30 @@ class LogData:
         return records
 
     def assigned(self, row, host):
-        return self.ownership.assigned(row, host)
+        return self.current_source(row, host) and self.ownership.assigned(row, host)
 
-    def label_for_source(self, row, host):
+    def current_source(self, row, host):
+        from .component_scope import simulation_workspace_template_root, current_component_source
+        path = row.get('source', {}).get('path') or ''
+        if not simulation_workspace_template_root(path):
+            return True
+        return any(current_component_source(c, path, self.scope.accepted)
+                   and self.scope.belongs(c.get('scope', {}).get('host') or c.get('host'), host)
+                   for c in self.r.inventory.get('discovered_components', []))
+
+    def label_for_source(self, row, host, *, components=None):
+        from .component_scope import identified_component
+        if not self.current_source(row, host):
+            return None
         if row.get('product') in catalog()['labels']:
             return row['product']
         path = row.get('source', {}).get('path', '')
-        component = self.scope.source_component(path, host)
+        if components is None:
+            components = self.scope.components(host)
+        component = self.scope.source_component(path, host, components)
         if component and component['kind'] == POSTGRESQL_DATA_SERVER:
             return postgresql_label(component)
-        candidates = [(c['root'], KINDS.get(c['kind'])) for c in self.scope.components(host)
+        candidates = [(c['root'], KINDS.get(c['kind'])) for c in components
                       if c.get('root') and path.startswith(c['root'].rstrip('/') + '/') and c['kind'] in KINDS
                       and c['kind'] != 'metadata_context'
                       and c['selection'] != 'standard_root_from_recorded_level']
@@ -233,8 +343,7 @@ class LogData:
         # That level must not assign unrelated Web/custom configurations to Metadata.
         for c in self.r.inventory.get('discovered_components', []):
             root = (c.get('paths') or {}).get('root')
-            if (root and c.get('type') in KINDS and c.get('status') in self.scope.accepted
-                    and c.get('locality') == 'local' and c.get('identification_status') in {'identified','confirmed'}
+            if (root and c.get('type') in KINDS and identified_component(c, self.scope.accepted)
                     and self.scope.belongs(c.get('scope', {}).get('host') or c.get('host'), host)
                     and path.startswith(root.rstrip('/') + '/')):
                 candidates.append((root, KINDS[c['type']]))
@@ -245,20 +354,23 @@ class LogData:
                 return labels.pop()
         return None
 
-    def rows(self, host):
+    def rows(self, host, *, _components=None):
         from .report import _source_record
         from .engagement import missing
+        # Reuse one host snapshot within this read-only operation. A later
+        # rows/mapping call rebuilds it, so changed evidence is re-evaluated.
+        components = self.scope.components(host) if _components is None else _components
         groups = defaultdict(list)
         for row in self.records:
             if self.assigned(row, host):
-                product = self.label_for_source(row, host)
+                product = self.label_for_source(row, host, components=components)
                 if product:
                     # Different owners/properties may legitimately use different destinations.
                     key = (product, row.get('component_id') or row.get('source', {}).get('path'),
-                           row.get('property') or row.get('appender') or row.get('path'))
+                           row.get('property') or row.get('appender') or row.get('path'), row.get('appender'), row.get('record_type'))
                     groups[key].append(row)
-        result = []
-        for (product, component, key), records in groups.items():
+        result = self.non_file_rows(host, components)
+        for (product, component, key, appender, record_type), records in groups.items():
             values = {r.get('path') for r in records if valid_location(r.get('path')) and r.get('status') in self.scope.accepted}
             if len(values) == 1 and all(r.get('status') in self.scope.accepted and valid_location(r.get('path')) for r in records):
                 value = next(iter(values))
@@ -273,8 +385,9 @@ class LogData:
                 if len(values) > 1:
                     record.update(status='conflict', candidates=sorted(values))
                 record['sources'] = [r['source'] for r in records]
-            item = {'product': product, 'component_id': component, 'property': key, 'path': record, 'evidence': records}
-            owner = self.scope.source_component(records[0].get('source', {}).get('path'), host)
+            item = {'product': product, 'component_id': component, 'property': key, 'appender': appender,
+                    'record_type': record_type, 'path': record, 'evidence': records}
+            owner = self.scope.source_component(records[0].get('source', {}).get('path'), host, components)
             if owner and owner['kind'] == POSTGRESQL_DATA_SERVER:
                 item.update(component_id=owner['root'], configuration_root=owner['root'],
                             component_kind=POSTGRESQL_DATA_SERVER)
@@ -285,8 +398,8 @@ class LogData:
             result.append(item)
         expected = {r['name'] for r in self.r.rows('products', host) if r.get('status') in self.scope.accepted
                     and r.get('evidence_class') == 'installation_registry' and r.get('name') in catalog()['labels']}
-        expected.update(KINDS[c['kind']] for c in self.scope.components(host) if c['kind'] in KINDS)
-        for component in self.scope.components(host):
+        expected.update(KINDS[c['kind']] for c in components if c['kind'] in KINDS)
+        for component in components:
             if (component['kind'] == POSTGRESQL_DATA_SERVER
                     and not any(r.get('component_kind') == POSTGRESQL_DATA_SERVER
                                 and r.get('configuration_root') == component['root'] for r in result)):
@@ -296,7 +409,7 @@ class LogData:
                                                'no logging activation or default directory is inferred.'), 'evidence': []})
         # Each web instance needs its own destination. A path listing proves only
         # the listed directory, never a server.log example or a live service.
-        for c in self.scope.components(host):
+        for c in components:
             if c['kind'] != 'web_app_server' or not c['root']:
                 continue
             configured, binding = self.web_application_logs(c['root'], host)
@@ -335,7 +448,7 @@ class LogData:
         result.extend(self.web_application_rows(host))
         # A listed Apache log directory is sufficient for this location table;
         # it does not establish individual filenames or active logging settings.
-        for component in self.scope.components(host):
+        for component in components:
             label = KINDS.get(component['kind'])
             if (component['kind'] != 'web_server' or not component['root']
                     or any(r['product'] == label for r in result)):
@@ -357,6 +470,11 @@ class LogData:
         unique = {}
         for r in sorted(result, key=lambda r: (r['product'].casefold(), r['path'].get('value') or '', r.get('component_id') or '')):
             signature = (r['product'], r['path'].get('value')) if r['path'].get('value') else (r['product'], r.get('component_id'))
+            if not r['path'].get('value') and r.get('appender'):
+                signature += (r['appender'], r.get('property'), r.get('record_type'))
+            if r.get('non_file_destination'):
+                signature += (r.get('component_id'), r.get('property'),
+                              json.dumps(r.get('configured_parameters') or {}, sort_keys=True))
             if r.get('component_kind') == POSTGRESQL_DATA_SERVER:
                 signature += (r['component_id'], r.get('property'))
             if r.get('property') == 'war_inventory_application_directory':
@@ -369,11 +487,20 @@ class LogData:
         rows = list(unique.values())
         from .report import scoped_answer_key
         field = 'servers[' + host + '].logs.item.path'
+        def old_identity(row):
+            return [host,row['product'],row.get('property'),row.get('component_id'),row.get('application'),row['path'].get('value')]
+        legacy_keys = Counter(scoped_answer_key(field, old_identity(row)) for row in rows)
         for row in rows:
-            identity = [host,row['product'],row.get('property'),row.get('component_id'),row.get('application'),row['path'].get('value')]
+            identity = old_identity(row)
+            legacy = scoped_answer_key(field, identity)
+            if row.get('appender'):
+                identity.extend([row['appender'], row.get('record_type')])
             row['answer_key'] = scoped_answer_key(field, identity)
+            aliases = [legacy] if legacy != row['answer_key'] and legacy_keys[legacy] == 1 else []
+            if len(rows) == 1:
+                aliases.append(field)
             row['path'] = self.r.manual_record(row['answer_key'], row['path'], field=field,
-                                             aliases=(field,) if len(rows) == 1 else ())
+                                             aliases=tuple(aliases))
         from .web_editing import appended_rows
         extras = appended_rows(self.r,'logs',host)
         if extras and len(rows)==1 and rows[0]['product']==MISSING:
@@ -382,7 +509,68 @@ class LogData:
             product,path = added['cells']['product'],added['cells']['path']
             rows.append({'product':product.get('value') or MISSING,'product_record':product,'property':None,
                          'path':path,'answer_key':path['answer_key'],'evidence':[]})
-        return rows
+        return self.inventory_directory_rows(rows, host, components)
+
+    def inventory_directory_rows(self, rows, host, components):
+        """Summarize file-name inventories without turning them into configuration.
+
+        Keep the original rows, including every source and old answer key, in
+        each summary. Manual answers and configured destinations stay separate.
+        """
+        from .report import _source_record, scoped_answer_key
+        grouped = defaultdict(list)
+        retained = []
+        for row in rows:
+            record = row['path']
+            filename = record.get('value')
+            evidence = row.get('evidence') or []
+            if (record.get('method') == 'manual' or record.get('status') == 'provided'
+                    or record.get('status') not in self.scope.accepted or record.get('highlight')
+                    or not absolute_location(filename) or not evidence
+                    or not all(item.get('key') == 'sas.log_locations'
+                               and item.get('evidence_class') == 'filesystem_inventory'
+                               and item.get('status') in self.scope.accepted
+                               and isinstance(item.get('value'), str)
+                               and item['value'] == filename
+                               and item.get('source', {}).get('path') == filename
+                               and self.scope.belongs(item.get('scope', {}).get('host'), host)
+                               for item in evidence)):
+                retained.append(row)
+                continue
+            captures = {(item.get('scope', {}).get('source_group'),
+                         item['source'].get('collected_at'),
+                         json.dumps(item['source'].get('command'), sort_keys=True)) for item in evidence}
+            if len(captures) != 1 or not next(iter(captures))[0]:
+                retained.append(row)
+                continue
+            directory = str(PurePosixPath(filename).parent)
+            owner = self.scope.source_component(filename, host, components)
+            component = owner['root'] if owner else row.get('configuration_root')
+            capture = next(iter(captures))
+            grouped[(row['product'], component, directory, capture)].append(row)
+        for (product, component, directory, capture), members in grouped.items():
+            evidence = [item for row in members for item in row['evidence']]
+            record = _source_record(directory, evidence, derivation=
+                'Parent directory of host-bound filesystem log-file inventory entries. '
+                'Observed filenames are retained in inventory_members; no configured destination or active logging is inferred.')
+            record.update(display_value=directory + ' (observed files only; active logging not verified)',
+                          highlight=False, directory_resolved=True, location_scope='observed_directory',
+                          existence_verified=False, configured_destination_verified=False,
+                          active_logging_verified=False, log_kind='observed_file_inventory_directory')
+            field = 'servers[' + host + '].logs.item.path'
+            identity = [host, product, component, directory, 'observed_file_inventory_directory', capture]
+            answer_key = scoped_answer_key(field, identity)
+            record = self.r.manual_record(answer_key, record, field=field)
+            retained.append({'product': product, 'component_id': component, 'configuration_root': component,
+                             'property': 'observed_inventory_directory', 'record_type': 'observed_file_inventory_directory',
+                             'path': record, 'evidence': evidence, 'inventory_members': members,
+                             'observed_file_count': len({row['path']['value'] for row in members}),
+                             'inventory_source_capture': {'source_group': capture[0], 'collected_at': capture[1],
+                                                          'command': json.loads(capture[2])},
+                             'answer_key': answer_key})
+        return sorted(retained, key=lambda row: (row['product'].casefold(), row['path'].get('value') or '',
+                                                row.get('component_id') or '', row.get('record_type') or '',
+                                                row.get('answer_key') or ''))
 
     def listed_log_directory(self, path, host):
         return [r for r in self.r.inventory.get('configuration_file_references', [])
@@ -549,22 +737,227 @@ class LogData:
                                  for s in record.get('sources', [])]})
         return rows
 
+    def report_projection(self, host, *, rows=None, components=None):
+        """Separate useful locations from the complete editable evidence view.
+
+        No files are opened here. Every substitution uses collected, host-bound
+        configuration or an explicitly identified application context. Omitted
+        rows, conflicts, manual answers and all source coordinates remain in
+        the mapping; omission is not a claim that a collection gap was solved.
+        """
+        from .report import _source_record
+        components = self.scope.components(host) if components is None else components
+        rows = self.rows(host, _components=components) if rows is None else rows
+        configured = [item for item in self.r.inventory.get('configuration', [])
+                      if self.scope.belongs(item.get('scope', {}).get('host'), host)]
+        owner_cache = {}
+        binding_cache = {}
+        sources = {source.get('id'): source for source in self.r.bundle.get('sources', [])}
+
+        def owner(path):
+            if path not in owner_cache:
+                owner_cache[path] = self.scope.source_component(path, host, components)
+            return owner_cache[path]
+
+        def same_capture(first, second):
+            from .capture_scope import same_capture as matches_capture
+            return matches_capture(first, second, sources)
+
+        def related(item, evidence):
+            source = item.get('source', {}).get('path')
+            other = evidence.get('source', {}).get('path')
+            left, right = owner(source), owner(other)
+            return (same_capture(item, evidence) and
+                    (source == other or (left and right and left['root'] == right['root'])))
+
+        def bindings(evidence):
+            cache_key = self.logging_capture(evidence)
+            if cache_key in binding_cache:
+                return binding_cache[cache_key]
+            result = defaultdict(list)
+            for item in configured:
+                if related(item, evidence) and isinstance(item.get('key'), str):
+                    result[item['key']].append(item)
+            # A context root must be directly identified, not a standard-root
+            # inference or a similarly named context on another host.
+            component = owner(evidence.get('source', {}).get('path'))
+            if component:
+                contexts = [c for c in components if c['kind'] == 'application_context'
+                            and c.get('root') and component.get('root')
+                            and same_capture(c['evidence'], evidence)
+                            and component['root'].startswith(c['root'].rstrip('/') + '/')
+                            and c['selection'] not in {'standard_root_from_recorded_level',
+                                                      'declared_tier_file_verification_required'}]
+                roots = {c['root'] for c in contexts}
+                if len(roots) == 1:
+                    for context in contexts:
+                        result['config.lev.appservercontext.dir'].append({
+                            **context['evidence'], 'value': context['root'],
+                            'context_binding': True})
+            binding_cache[cache_key] = result
+            return result
+
+        def substitute(value, options):
+            used = []
+            pattern = re.compile(r'@([A-Za-z_][A-Za-z0-9_.]*)@|\$\{([A-Za-z_][A-Za-z0-9_.]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)')
+            def replacement(match):
+                name = next(part for part in match.groups() if part is not None)
+                # HOSTNAME in the basename is a runtime filename placeholder.
+                if name == 'HOSTNAME':
+                    return match[0]
+                candidates = options.get(name, [])
+                values = {item.get('value') for item in candidates if isinstance(item.get('value'), str)}
+                if (len(values) == 1 and all(valid_location(v) for v in values)
+                        and all(item.get('status') in self.scope.accepted for item in candidates)):
+                    used.extend(item for item in candidates if item not in used)
+                    return next(iter(values))
+                return match[0]
+            for _ in range(8):
+                updated = pattern.sub(replacement, value)
+                if updated == value:
+                    break
+                value = updated
+            return value, used
+
+        def selected(evidence, options):
+            """Explicit launcher selection wins; named alternatives need it."""
+            source = evidence.get('source', {}).get('path') or ''
+            name = PurePosixPath(source).name.lower()
+            if not re.fullmatch(r'logconfig(?:\.[^.]+)*\.xml', name):
+                return True, []
+            selectors = [item for key, items in options.items()
+                         if key.lower().lstrip('-') in {'logconfigloc', 'sas_log_config'} for item in items]
+            if any(item.get('status') not in self.scope.accepted for item in selectors):
+                return False, selectors
+            values = set()
+            used = []
+            for item in selectors:
+                value = item.get('value')
+                if not isinstance(value, str):
+                    return False, selectors
+                value, variables = substitute(value, options)
+                if absolute_location(value):
+                    values.add(str(PurePosixPath(value)))
+                    used.extend([item, *variables])
+                else:
+                    return False, selectors
+            if values:
+                return values == {str(PurePosixPath(source))}, used
+            # A default filename establishes a configured source only. It is
+            # never advertised as proof of active or effective logging.
+            return name == 'logconfig.xml', []
+
+        included, omitted = [], []
+        for row in rows:
+            record = row['path']
+            value = record.get('value')
+            reason = None
+            supporting = []
+            resolved_values = set()
+            manual = record.get('method') == 'manual' and record.get('status') in self.scope.accepted
+            if row.get('non_file_destination'):
+                reason = 'non_file_appender'
+            elif record.get('status') not in self.scope.accepted or record.get('highlight') and not value:
+                reason = 'unresolved_or_conflicting_destination'
+            elif not valid_location(value):
+                reason = 'missing_or_invalid_destination'
+            elif manual:
+                resolved_values.add(value)
+            else:
+                for evidence in row.get('evidence', []):
+                    options = bindings(evidence)
+                    eligible, selectors = selected(evidence, options)
+                    if not eligible:
+                        continue
+                    candidate, variables = substitute(value, options)
+                    # PostgreSQL explicitly defines log_filename relative to
+                    # log_directory. Other relative settings have no universal
+                    # base and are not joined to their source-file directory.
+                    if not candidate.startswith('/') and str(row.get('property')).lower() == 'log_filename':
+                        bases = options.get('log_directory', [])
+                        directories = {item.get('value') for item in bases if report_location(item.get('value'))}
+                        if len(directories) == 1 and all(item.get('status') in self.scope.accepted for item in bases):
+                            candidate = next(iter(directories)).rstrip('/') + '/' + candidate
+                            variables.extend(bases)
+                    if report_location(candidate):
+                        resolved_values.add(str(PurePosixPath(candidate)))
+                        supporting.extend([evidence, *variables, *selectors])
+                if not resolved_values:
+                    reason = ('unselected_logging_configuration' if any(
+                        not selected(e, bindings(e))[0] for e in row.get('evidence', []))
+                        else 'unresolved_directory_or_invalid_location')
+            if not reason and (len(resolved_values) != 1 or not all(report_location(v) for v in resolved_values)):
+                reason = 'conflicting_or_invalid_resolved_location'
+            if not reason:
+                resolved = next(iter(resolved_values))
+                if any(e.get('evidence_class') != 'filesystem_inventory'
+                       and e.get('source', {}).get('path') == resolved for e in row.get('evidence', [])):
+                    reason = 'configuration_source_is_not_a_log_destination'
+            if reason:
+                omitted.append({'answer_key': row.get('answer_key'), 'product': row['product'],
+                                'reason': reason, 'required': bool(row.get('required')),
+                                'row': row})
+                continue
+            projected = deepcopy(row)
+            projected['path'].pop('display_value', None)
+            if resolved != value:
+                projected['path'] = _source_record(resolved, supporting,
+                    derivation='Deterministic host/component-bound configuration-variable or documented relative-base resolution.')
+                projected['path']['original_record'] = deepcopy(record)
+            projected['path'].update(value=resolved, display_value=resolved,
+                                     directory_resolved=True, location_scope='absolute')
+            # A provisional manual value stays visibly provisional. An exact
+            # deterministic resolution does not need a yellow directory flag.
+            if not manual:
+                projected['path']['highlight'] = False
+            projected['path']['active_logging_verified'] = False
+            projected['evidence'] = supporting or projected.get('evidence', [])
+            included.append(projected)
+
+        unique = {}
+        for row in included:
+            signature = row['product'], row['path']['value']
+            if signature not in unique:
+                unique[signature] = row
+                row['presentation_members'] = []
+            else:
+                target = unique[signature]
+                target['presentation_members'].append(row)
+                target['evidence'].extend(e for e in row.get('evidence', []) if e not in target['evidence'])
+                for key in ('sources', 'fact_ids', 'evidence_classes'):
+                    target['path'].setdefault(key, []).extend(item for item in row['path'].get(key, [])
+                        if item not in target['path'].get(key, []))
+                target['path']['highlight'] = bool(target['path'].get('highlight') or row['path'].get('highlight'))
+        return sorted(unique.values(), key=lambda r: (r['product'].casefold(), r['path']['value'])), omitted
+
+    def report_rows(self, host):
+        return self.report_projection(host)[0]
+
     def mapping(self):
         hosts = []
+        contexts = []
         for h in self.r.hosts or [{'hostname': 'unidentified'}]:
-            host = h.get('hostname') or h.get('fqdn'); rows = self.rows(host)
+            host = h.get('hostname') or h.get('fqdn')
+            components = self.scope.components(host)
+            contexts.append((host, components))
+            rows = self.rows(host, _components=components)
+            report_rows, omitted = self.report_projection(host, rows=rows, components=components)
             hosts.append({'host': host, 'rows': rows, 'path_statuses': dict(Counter(r['path']['status'] for r in rows)),
+                          'report_rows': report_rows, 'omitted_rows': omitted,
                           'absolute_locations': sum(bool(r['path'].get('directory_resolved')) for r in rows),
                           'relative_locations': sum(r['path'].get('location_scope') == 'relative_or_variable' for r in rows),
                           'status': 'recorded' if all(r['path'].get('value') and not r['path'].get('highlight') for r in rows) else 'partial'})
-        unassigned = [r for r in self.records if not any(self.assigned(r, h['host']) and self.label_for_source(r, h['host']) for h in hosts)]
+        unassigned = [r for r in self.records if not any(self.assigned(r, host)
+                      and self.label_for_source(r, host, components=components) for host, components in contexts)]
         return {'section_id': '4.1.6 Location of SAS log files', 'language': 'en', 'hosts': hosts,
                 'status': 'partial' if unassigned or any(h['status'] == 'partial' for h in hosts) else 'recorded',
                 'unassigned_locations': unassigned, 'source_template_sha256': catalog()['source_template_sha256'],
+                'non_file_appender_definitions': self.non_file_records,
                 'deployment': self.scope.topology,
-                'limitations': ['Yellow recorded filenames/patterns have unresolved absolute directories; yellow To be confirmed means no destination is recorded.',
+                'limitations': ['The complete evidence view retains unresolved directories and missing values; report_rows contains only useful absolute destinations.',
                     'No template example destinations, filename versions or server instance numbers are used as evidence.',
                     'Directory listings and configuration values do not establish live service operation or log completeness.',
+                    'Non-file destinations identify declared appender routes; OS destinations, effective filters and runtime activity are not inferred.',
                     'PostgreSQL settings retain their observed instance and source; logging activation and effective runtime configuration are not verified.',
                     'Rotation tokens remain literal. Relative destinations are not joined to conventional directories.',
                     'Multi-Machine Metadata values require an explicit owning host; the query host is not object ownership.',
@@ -576,7 +969,7 @@ def render(model, host):
     data = catalog()
     nodes = [etree.fromstring(data[k].encode()) for k in ('intro_xml','blank_xml','table_xml')]
     table = nodes[-1]; prototype = table.findall('w:tr', NS)[1]; table.remove(prototype)
-    rows = model.rows(host)
+    rows = model.report_rows(host)
     for row in rows:
         clone = deepcopy(prototype)
         if row.get('property') == 'war_inventory_application_directory':
@@ -588,7 +981,7 @@ def render(model, host):
         for p in clone.findall('.//w:p', NS):
             is_path = '{{path}}' in text_of(p)
             for m in reversed(list(TAG.finditer(text_of(p)))):
-                value = row['product'] if m[1] == 'product' else row['path'].get('value') or MISSING
+                value = row['product'] if m[1] == 'product' else row['path'].get('display_value', row['path'].get('value')) or MISSING
                 replace_range(p, m.start(), m.end(), str(value).replace('{{','{ {').replace('}}','} }'))
             if is_path and row['path'].get('highlight'):
                 highlight_phrases(p, text_of(p))

@@ -83,7 +83,7 @@ class DistributionData:
         return dict(rec,value=' / '.join(dict.fromkeys(ROLES[str(n).strip()] for n in names)),method='derived')
 
     def recorded_media(self,host):
-        """Join installer location to its own hostname and an explicit alias assertion.
+        """Join installer location to its own evidenced machine identity.
 
         This resolves these installation fields only. It does not rebind the
         source bundle or establish a new physical machine / live filesystem.
@@ -92,6 +92,24 @@ class DistributionData:
         names=aliases.get('value') if isinstance(aliases.get('value'),list) else []
         canonical=lambda name:str(name).rstrip('.').casefold()
         names={canonical(n) for n in names if isinstance(n,str) and n}
+        observation_classes={'live_system','supplied_linux_capture'}
+        short=self.pick('system.hostname',host,observation_classes)
+        fqdn=self.pick('system.fqdn',host,observation_classes)
+        machine_pair=(short.get('status') in self.accepted and fqdn.get('status') in self.accepted
+                      and isinstance(short.get('value'),str) and short['value']
+                      and isinstance(fqdn.get('value'),str) and self.r.same_host(fqdn['value'],host))
+        # The normalized host catalogue may retain only its FQDN. An explicitly
+        # captured short hostname under that same host scope is still evidence;
+        # never reconstruct the relationship by trimming a DNS suffix.
+        if machine_pair and any(f.get('key')=='system.hostname'
+                and f.get('evidence_class') in observation_classes
+                and f.get('status') in self.accepted|{'conflict'}
+                and canonical(f.get('value'))==canonical(short['value'])
+                and f.get('scope',{}).get('host')
+                and not self.r.same_host(f['scope']['host'],host) for f in self.r.facts):
+            machine_pair=False
+        pair_ids=set(short.get('fact_ids',[])+fqdn.get('fact_ids',[])) if machine_pair else set()
+        pair_facts=[f for f in self.r.facts if f.get('id') in pair_ids]
         candidates=[]
         for location in self.r.facts:
             if location.get('key')!='configuration.sas.startup.location':continue
@@ -107,31 +125,50 @@ class DistributionData:
             identities=[f for f in self.r.facts if f.get('key')=='configuration.os.localhost.host.name'
                         and same_file(f)
                         and f.get('evidence_class') in {'file_configuration','recorded_configuration'}]
+            configured_fqdns=[f for f in self.r.facts if f.get('key')=='configuration.os.localhost.fqdn.host.name'
+                              and same_file(f) and self.r.same_host(f.get('scope',{}).get('host'),host)
+                              and f.get('evidence_class') in {'file_configuration','recorded_configuration'}]
+            # uname -n can itself return the complete machine name. In that
+            # case the same install.properties may explicitly pair its short
+            # name with the independently observed FQDN. A service alias in
+            # the configured fqdn property cannot pass this exact comparison.
+            configured_pair=(machine_pair and canonical(short['value'])==canonical(fqdn['value'])
+                and not any(f.get('status')=='conflict' for f in configured_fqdns)
+                and {canonical(f.get('value')) for f in configured_fqdns
+                     if f.get('status') in self.accepted and f.get('value')}=={canonical(fqdn['value'])})
             if any(f.get('status')=='conflict' for f in identities):continue
             for identity in identities:
                 name=identity.get('value')
                 if identity.get('status') not in self.accepted or not isinstance(name,str) or not name:continue
                 direct=self.r.same_host(name,host)
+                observed=(machine_pair and (canonical(name)==canonical(short['value']) or configured_pair)
+                          and self.r.same_host(location.get('scope',{}).get('host'),host)
+                          and self.r.same_host(identity.get('scope',{}).get('host'),host))
                 # A scoped declaration must include the report host as well
                 # as the alternate name; no transitive or suffix matching.
                 declared=canonical(name) in names and any(self.r.same_host(n,host) for n in names)
-                if not direct and not declared:continue
+                if not direct and not declared and not observed:continue
                 if any(self.r.same_host(name,h.get('hostname')) and not self.r.same_host(host,h.get('hostname'))
                        for h in self.r.hosts):continue
                 scoped=location.get('scope',{}).get('host')
                 if scoped and not self.r.same_host(scoped,host) and canonical(scoped) not in names:continue
-                evidence=[location,identity]+([f for f in self.r.facts if f.get('id') in aliases.get('fact_ids',[])] if not direct else [])
-                candidates.append((location,name,evidence))
-        if any(f.get('status')=='conflict' for f,_,_ in candidates):
+                uses_declared_alias=declared and not direct and not observed
+                evidence=[location,identity]+([f for f in self.r.facts if f.get('id') in aliases.get('fact_ids',[])] if uses_declared_alias else [])
+                if observed:evidence.extend(pair_facts)
+                if observed and configured_pair:
+                    evidence.extend(f for f in configured_fqdns if f.get('status') in self.accepted)
+                candidates.append((location,name,evidence,fqdn['value'] if observed else None))
+        if any(f.get('status')=='conflict' for f,_,_,_ in candidates):
             return missing('Conflicting recorded installer locations require selection.','conflict')
-        valid=[(f,n,ev) for f,n,ev in candidates if f.get('status') in self.accepted and f.get('value')]
-        if len({(str(f['value']),n) for f,n,_ in valid})>1:
+        valid=[(f,n,ev,presented) for f,n,ev,presented in candidates if f.get('status') in self.accepted and f.get('value')]
+        if len({(str(f['value']),n) for f,n,_,_ in valid})>1:
             return missing('Recorded installer locations or hostnames disagree.','conflict')
         if not valid:return missing('No installer location with a same-source hostname bound to this report host.')
-        location,name,_=valid[0]
-        record=self.record(location['value'],[item for _,_,ev in valid for item in ev],
-                           derivation='Recorded sas.startup.location joined to os.localhost.host.name in the same install.properties; explicit aliases retain operator provenance. No new filesystem check.')
-        return dict(record,resource_basis='recorded_installer_location',recorded_hostname=name)
+        location,name,_,presented=valid[0]
+        record=self.record(location['value'],[item for _,_,ev,_ in valid for item in ev],
+                           derivation='Recorded sas.startup.location joined to os.localhost.host.name in the same install.properties; captured machine names or explicit aliases retain their provenance. No new filesystem check.')
+        return dict(record,resource_basis='recorded_installer_location',recorded_hostname=name,
+                    presentation_hostname=presented)
 
     def path(self,field,host):
         answer_key=f'servers[{host}].installation.{field}'
@@ -182,8 +219,8 @@ class DistributionData:
         values.update({k:self.path(k,host) for k in ['media_location','plan_file','sid_file']})
         values['media_host']=dict(values['hostname'],derivation='Host of the explicit local Depot-path observation.') if values['media_location'].get('value') else missing('The Depot host is not established without a scoped Depot-path observation.')
         if values['media_location'].get('resource_basis')=='recorded_installer_location':
-            values['media_host']=dict(values['media_location'],value=values['media_location']['recorded_hostname'],
-                                      derivation='Hostname recorded with the installer startup location, associated with this report host by exact identity or an explicit operator alias declaration.')
+            values['media_host']=dict(values['media_location'],value=values['media_location'].get('presentation_hostname') or values['media_location']['recorded_hostname'],
+                                      derivation='Hostname recorded with the installer startup location, associated with this report host by exact identity, captured machine-name evidence or an explicit operator alias declaration. A captured machine FQDN is used for presentation when available.')
         answer_key=f'servers[{host}].installation.media_host'
         if answer_key in self.r.manual:
             values['media_host']=self.r.manual_record(answer_key,values['media_host'])
@@ -199,7 +236,7 @@ class DistributionData:
                 'language':'en','generated_at':self.r.now,'hosts':hosts,'fields':fields,
                 'summary':dict(Counter(f['record']['status'] for f in fields)),
                 'standard_rule':catalog()['rule'],
-                'collector_rule':'Prefer the host-bound collector Plan answer (sas.paths.plan). If no selection is supplied, use the host-bound responsefile CUSTOMIZED_PLAN_PATH as recorded installation evidence; failed/conflicting selections remain unresolved. Collect the selected Plan before general scanning. Depot fallback uses sas.startup.location and os.localhost.host.name from the same install.properties, linked to the report host by exact identity or scoped system.host_aliases operator evidence. Never derive a Depot from a SID pathname. Products remain the distinct host-bound registry names.',
+                'collector_rule':'Prefer the host-bound collector Plan answer (sas.paths.plan). If no selection is supplied, use the host-bound responsefile CUSTOMIZED_PLAN_PATH as recorded installation evidence; failed/conflicting selections remain unresolved. Collect the selected Plan before general scanning. Depot fallback uses sas.startup.location and os.localhost.host.name from the same install.properties, linked to the report host by exact identity, independently captured machine-name evidence or scoped system.host_aliases operator evidence. A configured FQDN must match the independently observed machine FQDN before it can link the same-file short hostname. Never derive a Depot from a SID pathname. Products remain the distinct host-bound registry names.',
                 'limits':'Paths in responsefiles describe recorded installation choices, not a new filesystem test. Installed registry component names are not licensed solution names or proof of running services. Preserve all local product names even when the list spans multiple pages. A supplied plan copy may differ from the plan used at installation.',
                 'historical_plan_paths':[{'fact_id':f.get('id'),'host':f.get('scope',{}).get('host'),
                                          'value':f.get('value'),'status':f.get('status'),'source':f.get('source'),

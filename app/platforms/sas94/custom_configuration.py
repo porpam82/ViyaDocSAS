@@ -21,6 +21,38 @@ def relevant(category,path,row):
     return name.endswith('.cfg') and row.get('key','').upper() in {'WORK','UTILLOC','MEMSIZE','SORTSIZE'}
 
 
+def source_selection(paths,components,accepted):
+    """Keep native retained snapshots out of current configuration by default.
+
+    ``components`` must already be restricted to the candidate's host. A current
+    process attributed to the exact snapshot boundary is an explicit exception;
+    a process at the parent MetadataServer does not activate its backups.
+    Ordinary backup/current/date-only folder names are not lifecycle evidence.
+    """
+    from .component_scope import metadata_snapshot_root, current_component_source, runtime_binding
+    snapshots={path:metadata_snapshot_root(path) for path in paths if path}
+    snapshots={path:root for path,root in snapshots.items() if root}
+    bindings=[];unqualified=[]
+    for path,root in snapshots.items():
+        matches=[row for row in components if current_component_source(row,path,accepted)]
+        if not matches:unqualified.append(path)
+        for row in matches:
+            bindings.append({'path':path,'snapshot_root':root,
+                'component_root':row['paths']['root'],'component_source':row.get('source'),
+                'processes':[{key:link.get(key) for key in ('status','association','matched_path','source')}
+                             for link in row.get('processes',[])
+                             if runtime_binding({'processes':[link]},within=root)]})
+    included=not unqualified
+    return {'included_in_current_configuration':included,
+            'status':('source_configuration' if not snapshots else
+                      'runtime_bound_snapshot' if included else 'retained_metadata_snapshot'),
+            'reason':('Selected source settings; no runtime-effective or historical change claim.' if not snapshots else
+                      'Current process evidence is bound to every exact retained Metadata snapshot source.' if included else
+                      'Native retained Metadata snapshot without an attributable current process inside its exact boundary; retained as evidence, excluded from current configuration.'),
+            'snapshot_roots':sorted(set(snapshots.values())),
+            'unqualified_paths':unqualified,'runtime_bindings':bindings}
+
+
 def setting_lines(observations):
     """Retain source order, repeated assignments and unexpanded expressions."""
     from .remaining_data import rec
@@ -117,5 +149,6 @@ def custom_row(candidate):
         if name.lower()=='sasv9_usermods.cfg':
             change.update(highlight=True,reason='Complete original text has not been collected; this is a selected-field reconstruction.')
     else:change=missing('No permitted source settings collected.')
+    if candidate.get('selection'):change['configuration_selection']=candidate['selection']
     return apply_defaults({'type':policy('Modification','defaults.type'),'directory':candidate['directory'],
             'filename':candidate['filename'],'change':change,'reason':missing('No explicit reason.')})

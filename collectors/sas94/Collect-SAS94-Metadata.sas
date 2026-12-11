@@ -19,13 +19,15 @@
   Exported CSV: context, objects, selected attributes, association URIs,
   and status. No descriptions, logins, unrestricted property exports,
   raw TextStore content, or executable startup commands are exported.
-  Selected product Notes are read into memory only to project repository paths.
+  Selected product Notes are read into memory only to project allowlisted
+  repository, logging and installation-report properties. Known navigation,
+  upgrade and operational-search Notes are recorded as out of scope.
   Property.DefaultValue is requested ONLY for explicitly allowed names.
 
   Optional SAS94_EXTENDED_METADATA=1 adds public Person/AuthenticationDomain
   identities, IdentityGroup membership URIs and connection Domain URIs.
   Names and relationships are inventory, not effective permissions. The
-  default remains the original 16-type scope for existing callers. Neither
+  default remains the existing 18-type scope for existing callers. Neither
   mode requests Login objects, credential attributes or private user details.
 
   Association reference examples: SAS Technical Support Code, repository
@@ -146,7 +148,10 @@
            value $4096 property_name $256 normalized_property $256
            phase $32 status $64 detail $512 probe_name $64 extended_flag $16;
     length repository_class $64 note_uri $256 note_text $32767
-           note_line $4096 repository_key $256;
+           note_line $4096 repository_key $256 note_name $512 note_role $128
+           projection_status $64 command_candidate $4096 command_quote $1;
+    length endpoint_authority $2048 endpoint_host endpoint_label $256
+           endpoint_port_text $8 endpoint_percent_check $4096;
     array types[20] $32 _temporary_
       ('Machine' 'ServerContext' 'LogicalServer' 'ServerComponent'
        'SASClientConnection' 'TCPIPConnection' 'SASLibrary' 'Directory'
@@ -177,7 +182,7 @@
     connection_failed=0;
     timed_out=0;
     stop_requested=0;
-    sensitive=prxparse('/(password|passwd|pwd|metapass|secret|token|api[ _-]?key|private[ _-]?key)\s*(=|:|\s)|:\/\/[^\/\s]*@|jdbc:|[a-z][a-z0-9+.-]*:\/\/\S*[?#]/i');
+    sensitive=prxparse('/(password|passwd|pwd|metapass|secret|token|credential|api[ _-]?key|private[ _-]?key)\s*(=|:|\s)|-----BEGIN .*PRIVATE KEY-----|\{sas00[1-9]\}|:\/\/[^\/\s]*@|jdbc:|[a-z][a-z0-9+.-]*:\/\/\S*[?#]/i');
     host=symget('SYSHOSTNAME');
     if missing(host) then host=sysget('COMPUTERNAME');
     if missing(host) then host=sysget('HOSTNAME');
@@ -374,6 +379,7 @@
               if stop_requested then leave;
               attribute=scan(attribute_list,attribute_index,' ');
               value='';
+              projection_status='';
               attribute_rc=metadata_getattr(uri,attribute,value);
               api_calls+1;
               if attribute='ClassIdentifier' and attribute_rc=0 then repository_class=lowcase(value);
@@ -406,16 +412,22 @@
             if query_type='Property' then do;
               attribute='DefaultValue';
               value='';
+              projection_status='';
               normalized_property=compress(lowcase(property_name),'_- .');
-              /* Do not even request arbitrary or executable property values. */
+              /* Read only reviewed properties. Command values stay in memory
+                 until reduced to a literal script path without arguments. */
               if normalized_property in
                  ('hostname','host','port','tcpport','metaport','serverport',
-                  'configdir','configurationdirectory','workingdirectory','logdir',
-                  'sasroot','sashome','sasconfig','contextname','servertype','smpmode','install','path') then do;
+                  'configdir','configurationdirectory','workingdirectory','logdir','logext',
+                  'outputdir','outdir','directory','loadbalancing','loadbalance',
+                  'command','cmdline','sasroot','sashome','sasconfig','contextname','servertype','smpmode','install','path') or
+                 (normalized_property='vaahpmcurl' and lowcase(property_name)='vaa.hpmc.url') then do;
                 link check_budget;
                 if stop_requested then leave;
                 attribute_rc=metadata_getattr(uri,attribute,value);
                 api_calls+1;
+                if attribute_rc=0 and normalized_property in ('command','cmdline') then link launch_script_value;
+                if attribute_rc=0 and normalized_property='vaahpmcurl' then link hpmc_url_value;
                 link attribute_row;
                 if attribute_rc=-1 then do;
                   connection_failed=1;
@@ -538,8 +550,15 @@
     api_calls+1;
     phase='repository_notes'; probe_name='Notes'; return_code=note_count;
     if note_count<=0 then do;
-      partial=1; status='partial_notes_not_available';
-      detail='Selected repository/log Notes are not visible; no absence claim.';
+      if note_count in (-4,0) then do;
+        status='no_visible_notes';
+        detail='No Notes association is visible to this session. This does not prove installation-wide absence or distinguish authorization; required report fields still need their own source.';
+      end;
+      else do;
+        partial=1; status='partial_notes_not_available';
+        detail='Notes enumeration failed or the owning object is unavailable; no absence claim.';
+        if note_count=-1 then do; connection_failed=1; stop_requested=1; end;
+      end;
       link status_row;
       return;
     end;
@@ -552,9 +571,39 @@
       if stop_requested then leave;
       note_uri='';
       note_rc=metadata_getnasn(uri,'Notes',note_index,note_uri); api_calls+1;
-      note_text='';
+      note_text=''; note_name=''; note_role='';
       if note_rc>0 then do;
+        link check_budget;
+        if stop_requested then leave;
+        note_name_rc=metadata_getattr(note_uri,'Name',note_name); api_calls+1;
+        link check_budget;
+        if stop_requested then leave;
+        note_role_rc=metadata_getattr(note_uri,'TextRole',note_role); api_calls+1;
+        /* These roles are navigation directives or an upgrade marker, not
+           property sources. Do not fetch their stored content. */
+        if note_role_rc=0 and note_role in ('HubDirective','UpgradeLevel') then do;
+          phase='repository_notes'; probe_name='Note_role'; return_code=0;
+          status='not_applicable_note_role';
+          detail='Navigation or upgrade Note role is outside the selected configuration-property projection.';
+          link status_row;
+          continue;
+        end;
+        link check_budget;
+        if stop_requested then leave;
         note_rc=metadata_getattr(note_uri,'StoredText',note_text); api_calls+1;
+      end;
+      /* SearchService Properties can hold a large operational index history.
+         Match both its owner/name and its specific XML root; a differently
+         shaped or unnamed long Note retains the truncation diagnostic. */
+      if note_rc=0 and repository_class='searchsas' and note_name_rc=0 and
+         note_name='SearchService Properties' and
+         prxmatch('/^\s*(<\?xml[^?]*\?>\s*)?<searchStatusProperties(\s|>)/',note_text)>0 then do;
+        phase='repository_notes'; probe_name='StoredText'; return_code=0;
+        status='not_applicable_operational_search_history';
+        detail='Search index status/history is outside installation configuration; no content exported.';
+        link status_row;
+        note_text='';
+        continue;
       end;
       if note_rc ne 0 or lengthn(note_text)>=vlength(note_text) then do;
         partial=1; phase='repository_notes'; probe_name='StoredText'; return_code=note_rc;
@@ -610,7 +659,7 @@
             (repository_class='evmkitevp' and repository_key in ('evmkitevp.db.userid')) or
             (repository_class='flexthemes' and repository_key in ('webapp.flexthemes.db.userid')) or
             (repository_class='hyperagntc' and repository_key in ('hyperagntc.admin.userid','hyperagntc.short.admin.userid')) or
-            (repository_class='sasinfrastructuredata' and repository_key in ('iomsrv.webinfdsvrc.userid')) or
+            (repository_class='sasinfrastructuredata' and repository_key in ('aacmndbsvrc.dbms.admin.userid','dcmcomdsvrc.admin.userid','iomsrv.webinfdsvrc.userid')) or
             (repository_class='searchsas' and repository_key in ('searchsas.login.userid')) or
             (repository_class='vfabrcersvrc' and repository_key in ('vfabrcersvrc.response.user')) or
             (repository_class='vfabrchyperc' and repository_key in ('vfabrchyperc.dbms.admin.userid','vfabrchyperc.server.admin.userid','vfabrchyperc.server.database.user','vfabrchyperc.server.database.userid','vfabrchyperc.server.short.admin.userid')) or
@@ -626,7 +675,7 @@
             (repository_class='hyperagntc' and repository_key in ('hyperagntc.agent.setup.agentPort')) or
             (repository_class='iom spawner' and repository_key in ('spawner.objectspawnr.host','spawner.objectspawnr.portbank.port1','spawner.objectspawnr.portbank.port2','spawner.objectspawnr.portbank.port3')) or
             (repository_class='jps' and repository_key in ('services.rmi.host','services.rmi.port')) or
-            (repository_class='sasinfrastructuredata' and repository_key in ('iomsrv.webinfdsvrc.host','iomsrv.webinfdsvrc.port')) or
+            (repository_class='sasinfrastructuredata' and repository_key in ('dcmcomdsvrc.host','dcmcomdsvrc.port','iomsrv.webinfdsvrc.host','iomsrv.webinfdsvrc.port','server.aacmndbsvrc.host','server.aacmndbsvrc.port')) or
             (repository_class='txainfretsrv' and repository_key in ('txainfretsrv.crawler.admin.port','txainfretsrv.index.builder.port','txainfretsrv.pipeline.server.admin.port','txainfretsrv.pipeline.server.port','txainfretsrv.pipeline.server.web.admin.port','txainfretsrv.proxy.server.admin.port','txainfretsrv.proxy.server.port','txainfretsrv.proxy.server.web.admin.port','txainfretsrv.qs.server.port','txainfretsrv.qs.server.udp.port','txainfretsrv.query.server.port','txainfretsrv.query.web.server.port','txainfretsrv.server.host','txainfretsrv.server.port')) or
             (repository_class='vfabrchyperc' and repository_key in ('vfabrchyperc.dbms.host','vfabrchyperc.server.database.server.port','vfabrchyperc.server.multicast.port','vfabrchyperc.server.webapp.port','vfabrchyperc.server.webapp.secure.port')) or
             (repository_class='wipschedsvcs' and repository_key in ('wipschedsvcs.cache.locator.host','wipschedsvcs.cache.locator.port')) or
@@ -659,10 +708,77 @@
       note_text=''; note_line=''; value='';
     end;
     if repository_paths=0 then do;
-      partial=1; phase='repository_notes'; probe_name='repository_paths'; return_code=0;
-          status='partial_no_repository_paths'; detail='No supported repository/log/report property was exported for this component.';
+      phase='repository_notes'; probe_name='selected_note_properties'; return_code=0;
+      status='completed_no_allowlisted_note_properties';
+      detail='No allowlisted installation property was selected from visible Notes. Read/parse failures, if any, remain separate partial statuses; this is not proof that the component lacks configuration.';
       link status_row;
     end;
+    return;
+
+  launch_script_value:
+    /* A recorded command is never executed. Retain only its first absolute
+       shell-script token; all arguments remain private and are discarded. */
+    if missing(value) then return;
+    if lengthn(value)>=vlength(value) then do;
+      value=''; projection_status='omitted_possible_truncation'; partial=1;
+      return;
+    end;
+    value=strip(value); command_candidate=''; command_quote=substr(value,1,1);
+    if command_quote in ("'",'"') then do;
+      command_end=index(substr(value,2),command_quote);
+      if command_end>1 then do;
+        command_candidate=substr(value,2,command_end-1);
+        if lengthn(value)>command_end+1 and substr(value,command_end+2,1) not in (' ','09'x) then command_candidate='';
+      end;
+    end;
+    else command_candidate=scan(value,1,'2009'x);
+    if substr(command_candidate,1,1) ne '/' or
+       prxmatch('/\.sh$/',strip(command_candidate))=0 or
+       prxmatch('/[\\\x24\x60;&|<>()\x22\x27[:cntrl:]]|(^|\/)\.\.(\/|$)|\.sh\s/',strip(command_candidate))>0 then do;
+      value=''; projection_status='omitted_unsupported_launch_command';
+    end;
+    else value=strip(command_candidate);
+    command_candidate=''; command_quote='';
+    return;
+
+  hpmc_url_value:
+    /* Read only this reviewed Property default. A declaration is not an
+       owning component, an effective endpoint or a request to contact it. */
+    if missing(value) then return;
+    endpoint_invalid=(lengthn(value)>2048 or
+      prxmatch('/[[:cntrl:]]/',value)>0 or
+      prxmatch('#^https?://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?(/[A-Za-z0-9._~%+/-]*)?$#i',trim(value))=0);
+    if not endpoint_invalid then do;
+      endpoint_authority=scan(value,2,'/');
+      endpoint_host=scan(endpoint_authority,1,':');
+      if substr(endpoint_host,lengthn(endpoint_host),1)='.' then
+        endpoint_host=substr(endpoint_host,1,lengthn(endpoint_host)-1);
+      if missing(endpoint_host) or lengthn(endpoint_host)>253 or
+         prxmatch('/(^|\.)-|-(\.|$)|\.\./',trim(endpoint_host))>0 then endpoint_invalid=1;
+      do endpoint_index=1 to countw(endpoint_host,'.','m');
+        endpoint_label=scan(endpoint_host,endpoint_index,'.','m');
+        if missing(endpoint_label) or lengthn(endpoint_label)>63 then endpoint_invalid=1;
+      end;
+      if prxmatch('/^[0-9.]+$/',trim(endpoint_host))>0 then do;
+        if countw(endpoint_host,'.','m') ne 4 then endpoint_invalid=1;
+        do endpoint_index=1 to countw(endpoint_host,'.','m');
+          endpoint_label=scan(endpoint_host,endpoint_index,'.','m');
+          if lengthn(endpoint_label)>3 or input(endpoint_label,?? best32.)>255 then endpoint_invalid=1;
+        end;
+      end;
+      if index(endpoint_authority,':')>0 then do;
+        endpoint_port_text=scan(endpoint_authority,2,':');
+        endpoint_port=input(endpoint_port_text,?? best32.);
+        if missing(endpoint_port) or endpoint_port<1 or endpoint_port>65535 then endpoint_invalid=1;
+      end;
+      endpoint_percent_check=prxchange('s/%[0-9A-Fa-f]{2}//',-1,trim(value));
+      if index(endpoint_percent_check,'%')>0 then endpoint_invalid=1;
+    end;
+    if endpoint_invalid then do;
+      value=''; projection_status='omitted_unsupported_hpmc_url'; partial=1;
+    end;
+    endpoint_authority=''; endpoint_host=''; endpoint_label='';
+    endpoint_port_text=''; endpoint_percent_check='';
     return;
 
   check_budget:
@@ -700,9 +816,16 @@
   attribute_row:
     timestamp=put(datetime(),e8601dt26.6);
     source='METADATA_GETATTR; selected attributes only';
+    if query_type='Property' and attribute='DefaultValue' and normalized_property in ('command','cmdline') then
+      source='METADATA_GETATTR; launch-script projection only; command arguments omitted';
+    if query_type='Property' and attribute='DefaultValue' and normalized_property='vaahpmcurl' then
+      source='METADATA_GETATTR; reviewed HPMC URL default only; owner and effective state not established';
     attributes+1;
     select (attribute_rc);
-      when (0) link safe_value;
+      when (0) do;
+        if not missing(projection_status) then status=projection_status;
+        else link safe_value;
+      end;
       when (-1) do;
         value='';
         status='connection_error';

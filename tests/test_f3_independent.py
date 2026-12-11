@@ -9,7 +9,7 @@ import pytest
 from lxml import etree
 
 from app.platforms.sas94.architecture import ArchitectureData
-from app.platforms.sas94.evidence import add_manual_answers
+from app.platforms.sas94.evidence import _adapt_collection, add_manual_answers, consolidate
 from app.platforms.sas94.host_identity import load_identities, review
 from app.platforms.sas94.report import Resolver, generate_report
 from app.platforms.sas94.remaining_sections import mapped_record
@@ -25,6 +25,29 @@ def document_text(path):
 
 def test_manual_specialized_rows_and_observed_decision_reach_actual_word(tmp_path):
     bundle,identity=installation(tmp_path/'originals',1)
+    # Optional repository/log rows are intentionally omitted without a useful
+    # location. Exercise editing against genuine host-bound synthetic evidence.
+    component_root=tmp_path/'originals'/'Lev7'/'Finance'/'WorkspaceServer'
+    component_root.mkdir(parents=True)
+    marker=component_root/'sasv9.cfg'
+    marker.write_text('bihpgrdc.autoload.dir=/synthetic/autoload\n')
+    logging=component_root/'logconfig.xml'
+    logging.write_text('<logging><appender name="File"><param name="FileNamePattern" value="/synthetic/logs/session_%d.log"/></appender></logging>')
+    marker_hash=hashlib.sha256(marker.read_bytes()).hexdigest()
+    def fact(key,value,path):
+        return {'key':key,'value':value,'host':'synthetic-1','status':'confirmed',
+                'evidence_class':'component_discovery' if key=='sas.components' else 'file_configuration',
+                'source':{'file':str(path),'sha256':hashlib.sha256(path.read_bytes()).hexdigest(),'line':1}}
+    extra=_adapt_collection({'schema':'sas94-collection-v1','client':'Synthetic example',
+        'environment':'TEST','hostname':'synthetic-1','facts':[
+            fact('sas.components',{'type':'workspace_server','locality':'local',
+                'identification_status':'identified','paths':{'root':str(component_root)},
+                'files':[{'path':str(marker),'kind':'file','lifecycle':'runtime','sha256':marker_hash}]},marker),
+            fact('sas.configuration',{'key':'bihpgrdc.autoload.dir','value':'/synthetic/autoload'},marker),
+            fact('sas.log_locations',{'path':'/synthetic/logs/session_%d.log','appender':'File',
+                'property':'FileNamePattern','record_type':'configured_file'},logging)]},
+        {'path':'synthetic-specialized-rows.json','sha256':marker_hash})
+    bundle=consolidate([bundle,extra])
     baseline=generate_report(bundle,tmp_path/'baseline.docx',identity_manifest=identity)
     fields=baseline['coverage']['fields']
     answers={}

@@ -107,3 +107,65 @@ A configuração de logging e a captura `PROC PRINTTO` de produtos/licença exig
 O relatório experimental BIC não prova execução de SAS/LSF, disponibilidade das aplicações, autenticação ou restauro. Esses resultados exigem acesso ao ambiente real e permanecem explícitos. A pré-visualização PDF, quando produzida para revisão, não regrava o Word principal. Rever paginação no Microsoft Word antes da aceitação final.
 
 O Docker inclui o código/contrato/template SAS94 necessários aos comandos da aplicação. O coletor remoto, casos privados, testes e diagnósticos ficam fora da imagem. O serviço continua em `app.main:app`, UID 10001, `/data`, porta 8000 e um worker. Não foi acrescentada seleção SAS94 à interface web nesta fase.
+# Shared CLI and web processing — 11 December 2026
+
+The CLI and web adapters use `app.platforms.sas94.processing` for archive loading,
+consolidation, attributed architecture answers, original identity capture recovery,
+diagrams, Word generation and automatic document validation. No AI service,
+credentials or runtime agent is used. Excel remains optional.
+
+Existing single-input commands remain supported. Multiple native Collector
+archives can be generated directly without manual extraction or an intermediate
+workbook:
+
+```sh
+python -m app.cli sas94 generate /private/metadata.tar.gz /private/new-report \
+  --additional-collection /private/compute.tar.gz \
+  --additional-collection /private/midtier.tar.gz
+```
+
+Use a new output directory for every version. The same archive set and attributed
+answers produce equivalent technical Word content and diagrams through CLI and
+web. ZIP timestamps, execution audit timestamps and publication paths may differ.
+Normalized JSON without original identity captures remains a valid draft input;
+the engine never reads arbitrary recorded server paths to manufacture a final
+identity approval. `hostname -s` is retained as a separate original short-name
+capture when `uname -n` reports a full FQDN.
+
+Consolidation rejects contradictory physical identities sharing one host scope.
+Different configured SAS aliases can refer to one machine only when the original
+OS identity evidence supports that association. Technical facts and their sources
+remain preserved. Large web publications stream JSON and retain unchanged
+in-memory evidence branches instead of duplicating entire bundles for UI metadata.
+
+Private JSON artifacts above 4 MiB use deterministic gzip storage. The publication
+manifest hashes the exact stored bytes; authenticated provenance downloads retain
+the JSON API with HTTP gzip encoding. Large SQLite evidence fields use a versioned
+gzip envelope with logical byte count and SHA-256 verification. Historical plain
+JSON remains supported. Existing memory, expansion and disk limits are retained;
+compression does not discard evidence or bypass a resource limit.
+
+Large CLI normalized exports keep the `collection.json` filename and use the
+same strict `gzip-json-v1` envelope (logical byte count, SHA-256 and base64 gzip
+payload). Small normalized JSON and historical directory/ZIP packages remain
+supported. Both `sas94 consolidate` and report/review exports can be reloaded
+through the shared loader. Only this recognized normalized envelope may exceed
+the 16 MiB raw-source/member cap: its stored limit is 128 MiB, within the unchanged
+512 MiB normalized package total, and its logical expansion is bounded by
+`MAX_EXPANDED_MB` (2048 MiB by default). Unknown envelope versions, incomplete
+metadata, modified hashes and expansion mismatches are refused. The writer
+applies the same stored/logical limits before publishing the collection file.
+Hashes check integrity, not trust or authenticity of the original machine.
+
+Oversized CLI JSON sidecars use `.json.gz`; `manifest.json` remains plain and
+records exact stored bytes. Use `app.json_storage.read_json_artifact(path)` to
+read plain, gzip or versioned JSON artifacts transparently. The original
+Collector archive formats and their limits are unchanged. Normalized inputs
+without original machine identity captures still produce drafts.
+
+Metadata joins use a shared capture boundary: independently recorded package
+path/hash, original query directory, query host and capture time. A repeated
+caller-supplied collection ID cannot link complementary rows from two packages.
+Legacy normalized inputs use their preserved source catalog for the same checks.
+Per-row query timestamps remain provenance; they may legitimately vary during
+one SAS Metadata query and do not identify separate executions by themselves.

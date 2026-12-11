@@ -23,8 +23,11 @@ def sample(host='node-a', kind='workspace_server', topology='Single Machine Depl
         add('deployment.type',topology,'operator_prompt','manual_user')
         if all_in_one and topology=='Single Machine Deployment':
             facts[-1]['source']['locator']='role_selection:all-in-one; scope=complete_environment'
-    add('sas.components',{'type':kind,'host':host,'locality':'local','paths':{'root':root},
-                         'identification_status':'identified','collection_status':'partial'},'/collector/components.json','filesystem_inventory')
+    marker=root+('/MetadataServer.sh' if kind=='metadata_server' else '/WorkspaceServer.sh')
+    add('sas.components',{'type':kind,'name':root.rsplit('/',1)[-1],'host':host,'locality':'local','paths':{'root':root},
+                         'identification_status':'identified','collection_status':'partial',
+                         'files':[{'path':marker,'kind':'file','lifecycle':'runtime','sha256':'a'*64}],
+                         'processes':[],'services':[]},marker,'component_discovery')
     add('sas.configuration',{'key':'MEMSIZE','value':'4G'},root+'/sasv9.cfg','file_configuration')
     return _adapt_collection({'schema':'sas94-collection-v1','client':'Example','environment':'TEST','hostname':host,
                               'collected_utc':'2026-11-11T00:00:00Z','facts':facts},
@@ -201,7 +204,8 @@ def test_shell_discovery_web_instances_feed_report_without_numeric_limits():
         root = '/srv/sas/Lev4/Web/WebAppServer/' + name
         entries.extend([entry(root, kind='directory'), entry(root + '/bin/catalina.sh'),
                         entry(root + '/bin/setenv.sh', parser='shell_env'),
-                        entry(root + '/conf/server.xml', parser='xml')])
+                        entry(root + '/conf/server.xml', parser='xml'),
+                        'outcome\t' + root + '/bin/catalina.sh\tcompleted\tparsed\t' + 'a' * 64 + '\t123'])
     facts = run(entries)
     bundle = _adapt_collection({'schema': 'sas94-collection-v1', 'client': 'Example', 'environment': 'TEST',
                                 'hostname': 'observed-host', 'collected_utc': '2026-11-11T00:00:00Z',

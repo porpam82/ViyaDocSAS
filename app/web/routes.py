@@ -37,8 +37,8 @@ async def http_error(request, exc):
     return response
 
 
-def own_job(request, ident):
-    job = db.get_for_user(ident, request.state.user['id'])
+def own_job(request, ident, *, include_extracted=True):
+    job = db.get_for_user(ident, request.state.user['id'], include_extracted=include_extracted)
     if not job:
         raise HTTPException(404, 'Esta instalação não está disponível para a sua conta.')
     return job
@@ -333,7 +333,7 @@ def detail(request: Request, ident: str):
 
 @router.get('/installations/{ident}/status')
 def status(request: Request, ident: str):
-    job = own_job(request, ident)
+    job = own_job(request, ident, include_extracted=False)
     return {key: job.get(key) for key in ('state','generation','error','stage','heartbeat','revision')}
 
 
@@ -498,7 +498,7 @@ def _version(job, version):
 
 @router.get('/installations/{ident}/reports/{version}')
 def download_report(request: Request, ident: str, version: int):
-    job = own_job(request, ident)
+    job = own_job(request, ident, include_extracted=False)
     found = _version(job, version)
     path = contained(config.DATA_DIR/ident/'reports', found['filename'])
     if not path.is_file():
@@ -511,19 +511,23 @@ def download_report(request: Request, ident: str, version: int):
 
 @router.get('/installations/{ident}/versions/{version}/provenance')
 def download_provenance(request: Request, ident: str, version: int):
-    job = own_job(request, ident)
+    job = own_job(request, ident, include_extracted=False)
     found = _version(job, version)
     report = contained(config.DATA_DIR/ident/'reports', found['filename'])
     path = report.parent/'provenance.json' if found.get('confidentiality_policy') else report.parent/f'v{version}-provenance.json'
+    from ..json_storage import artifact_path
+    path = artifact_path(path)
     if not path.is_file():
         raise HTTPException(404, 'A proveniência desta versão não está disponível.')
-    return FileResponse(path, filename=f'proveniencia-v{version}.json', media_type='application/json',
-                        headers={'X-Artifact-Policy':'restricted-evidence-not-a-sanitized-delivery'})
+    headers = {'X-Artifact-Policy':'restricted-evidence-not-a-sanitized-delivery'}
+    if path.suffix == '.gz':
+        headers['Content-Encoding'] = 'gzip'
+    return FileResponse(path, filename=f'proveniencia-v{version}.json', media_type='application/json', headers=headers)
 
 
 @router.get('/installations/{ident}/collections/{collection_id}')
 def download_collection(request: Request, ident: str, collection_id: str):
-    job = own_job(request, ident)
+    job = own_job(request, ident, include_extracted=False)
     row = next((r for r in job['collections'] if r['id']==collection_id), None)
     if not row:
         raise HTTPException(404, 'Esta recolha não está disponível.')

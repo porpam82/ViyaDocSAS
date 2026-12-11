@@ -82,15 +82,27 @@ function get(s,key,    p,k,v) {
 function operation_outcome(row,    s,d,o) {
   s=get(row,"status");d=get(row,"detail");if(d=="")d=get(row,"reason")
   if(s=="failed" || s=="error")return "FAILED"
+  if(diagnostic_class(row)~/^(expected_exclusion|optional_omission)$/)return "SKIPPED"
   if(d~/^(explicitly_skipped|optional_not_supplied|operator_excluded_additional_component)$/)return "SKIPPED"
   if(s=="not_applicable")return "NOT_APPLICABLE"
   if(s=="completed" || s=="confirmed")return "SUCCESS"
   return "WARNING"
 }
+function diagnostic_class(row,    s,d) {
+  s=get(row,"status");d=get(row,"detail");if(d=="")d=get(row,"reason")
+  if(s=="failed" || s=="error")return "failure"
+  if(d~/^(reference|historical_candidate|payload)_(subtree_not_inspected|content_not_interpreted_or_used_as_live_configuration)$/)return "expected_exclusion"
+  if(d=="not_found_within_selected_roots_and_bounds;optional")return "optional_omission"
+  if(d~/^(explicitly_skipped|optional_not_supplied|operator_excluded_additional_component)$/)return "operator_skip"
+  if(s=="not_applicable")return "not_applicable"
+  if(s=="completed" || s=="confirmed")return "success"
+  return "significant_warning"
+}
 mode=="status_console" {console_report=$0;next}
 mode=="status_summary" {
   if(FILENAME~/\/(validation\/events|evidence\/files)[.]jsonl$/) {
     outcome=operation_outcome($0);operation_counts[outcome]++;operations++
+    diagnostic_counts[diagnostic_class($0)]++
     legacy_counts[get($0,"status")]++
   } else {
     s=get($0,"status")
@@ -100,16 +112,20 @@ mode=="status_summary" {
   }
   next
 }
-function summary_json(    names,n,i,k,counts,bad) {
+function summary_json(    names,n,i,k,counts,bad,diagnostics) {
   n=split("SUCCESS NOT_APPLICABLE SKIPPED WARNING FAILED",names," ");counts=""
   for(i=1;i<=n;i++) {k=names[i];counts=counts (i>1?",":"") "\"" k "\":" (operation_counts[k]+0)}
+  n=split("failure significant_warning optional_omission expected_exclusion operator_skip not_applicable success",names," ");diagnostics=""
+  for(i=1;i<=n;i++) {k=names[i];diagnostics=diagnostics (i>1?",":"") "\"" k "\":" (diagnostic_counts[k]+0)}
   bad=operation_counts["FAILED"]+operation_counts["WARNING"]+evidence_errors+evidence_conflicts+evidence_warnings
-  print "{\"status\":\"" (bad?"partial":"completed") "\",\"outcome\":\"" (operation_counts["FAILED"]+evidence_errors?"FAILED":bad?"WARNING":"SUCCESS") "\",\"outcomes\":{" counts "},\"operations\":" (operations+0) ",\"effective_failures\":" (operation_counts["FAILED"]+0) ",\"evidence_findings\":{\"errors\":" (evidence_errors+0) ",\"conflicts\":" (evidence_conflicts+0) ",\"warnings\":" (evidence_warnings+0) "},\"status_markers\":{\"completed\":" (legacy_counts["completed"]+0) ",\"partial\":" (legacy_counts["partial"]+0) ",\"failed\":" (operation_counts["FAILED"]+0) ",\"not_available\":" (legacy_counts["not_available"]+0) ",\"not_applicable\":" (legacy_counts["not_applicable"]+0) "},\"scope\":\"One top-level event or file inventory record per count; nested projections excluded. Evidence findings separate. Raw exit codes retained. No operational acceptance performed.\"}"
+  print "{\"status\":\"" (bad?"partial":"completed") "\",\"outcome\":\"" (operation_counts["FAILED"]+evidence_errors?"FAILED":bad?"WARNING":"SUCCESS") "\",\"outcomes\":{" counts "},\"diagnostic_classes\":{" diagnostics "},\"informational_operations\":" (diagnostic_counts["optional_omission"]+diagnostic_counts["expected_exclusion"]) ",\"operations\":" (operations+0) ",\"effective_failures\":" (operation_counts["FAILED"]+0) ",\"evidence_findings\":{\"errors\":" (evidence_errors+0) ",\"conflicts\":" (evidence_conflicts+0) ",\"warnings\":" (evidence_warnings+0) "},\"status_markers\":{\"completed\":" (legacy_counts["completed"]+0) ",\"partial\":" (legacy_counts["partial"]+0) ",\"failed\":" (operation_counts["FAILED"]+0) ",\"not_available\":" (legacy_counts["not_available"]+0) ",\"not_applicable\":" (legacy_counts["not_applicable"]+0) "},\"scope\":\"One top-level event or file inventory record per count; nested projections excluded. Evidence findings separate. Raw exit codes retained. No operational acceptance performed.\"}"
 }
-function outcome_counts(row,    counts,n,names,i,findings) {
+function outcome_counts(row,    counts,n,names,i,findings,diagnostics) {
   counts=get(row,"outcomes");if(counts=="")return
   n=split("SUCCESS NOT_APPLICABLE SKIPPED WARNING FAILED",names," ")
   for(i=1;i<=n;i++)print names[i] ": " (get(counts,names[i])+0)
+  diagnostics=get(row,"diagnostic_classes")
+  if(diagnostics!="")print "Informação: " (get(diagnostics,"expected_exclusion")+0) " exclusões previstas; " (get(diagnostics,"optional_omission")+0) " fontes opcionais ausentes; " (get(diagnostics,"operator_skip")+0) " omissões selecionadas."
   findings=get(row,"evidence_findings")
   if(get(findings,"errors")+get(findings,"conflicts")+get(findings,"warnings")>0)
     print "Limitações dos factos: " (get(findings,"errors")+0) " erros; " (get(findings,"conflicts")+0) " conflitos; " (get(findings,"warnings")+0) " avisos."
@@ -117,7 +133,7 @@ function outcome_counts(row,    counts,n,names,i,findings) {
 function state(s) {
   if(s=="SUCCESS")return "recolhido"
   if(s=="NOT_APPLICABLE")return "não aplicável"
-  if(s=="SKIPPED")return "ignorado pelo utilizador"
+  if(s=="SKIPPED")return "não recolhido; motivo registado"
   if(s=="WARNING")return "aviso; requer revisão"
   if(s=="FAILED")return "falhou"
   if(s=="completed" || s=="confirmed")return "recolhido"

@@ -1,5 +1,6 @@
 """Evidence-only URL assembly; no network requests or conventional paths."""
 import re
+from collections import defaultdict
 from urllib.parse import urlsplit
 
 
@@ -75,3 +76,183 @@ def management_rows(model):
                 'Standard product label for the recorded vfabrchyperc component, consistent with the port table.')
             rows.append({'product':label,'url':value})
     return rows
+
+
+def reconcile_management_labels(model, rows):
+    """Reconcile the registered and standard names of one proved query owner.
+
+    URL equality is only a candidate index. The portable query must also supply
+    both owning edges and all attributes in one package/query-host/capture. XML
+    and legacy URL-only evidence keep their existing interpretation here.
+    """
+    from .remaining_data import rec
+    from .capture_scope import query_capture_scope
+
+    standard = 'SAS Environment Manager Configuration'
+    property_key = 'ReportProperty:vfabrchyperc.server.url'
+    contexts = defaultdict(list)
+    metadata_source_ids = set()
+    source_catalog = {source['id']: source for source in model.r.bundle.get('sources', [])}
+
+    def source_key(source):
+        if (not source.get('source_id') or not source.get('path')
+                or not re.fullmatch(r'[0-9a-f]{64}', source.get('sha256') or '')
+                or not isinstance(source.get('line'), int) or source['line'] < 1
+                or not source.get('collected_at')):
+            return None
+        return tuple(source.get(key) for key in
+                     ('source_id', 'path', 'sha256', 'line', 'locator', 'collected_at'))
+
+    def keys(record):
+        found = {source_key(source) for source in record.get('sources', [])}
+        return found if found and None not in found else None
+
+    def record_keys(observations):
+        return {source_key(row['source']) for row in observations}
+
+    for row in model.r.inventory.get('metadata_rows', []):
+        if row.get('source', {}).get('source_id'):
+            metadata_source_ids.add(row['source']['source_id'])
+        capture, group, host, collected_at = query_capture_scope(row, source_catalog)
+        context = (group, host, collected_at, capture)
+        if (all(context) and row.get('uri') and source_key(row.get('source', {}))
+                and (row.get('attribute') or row.get('association'))):
+            contexts[context].append(row)
+
+    candidates = defaultdict(list)
+    for context, observations in contexts.items():
+        attributes, associations, object_rows = defaultdict(list), defaultdict(list), defaultdict(list)
+        types, descriptive_owners, connection_owners = defaultdict(set), defaultdict(set), defaultdict(set)
+        for row in observations:
+            uri = row['uri']
+            object_rows[uri].append(row)
+            types[uri].add(row.get('query_type'))
+            if row.get('attribute'):
+                attributes[(uri, row['attribute'])].append(row)
+            if row.get('association'):
+                associations[(uri, row['association'])].append(row)
+                if row['association'] == 'DescriptiveComponent':
+                    descriptive_owners[row.get('target_uri')].add(uri)
+                if row['association'] == 'SourceConnections':
+                    connection_owners[row.get('target_uri')].add(uri)
+
+        def one(uri, attribute):
+            found = attributes.get((uri, attribute), [])
+            if not found or any(row.get('status') != 'confirmed'
+                                or row.get('record_status') != 'ok'
+                                or str(row.get('return_code')) not in {'0', '0.0'}
+                                or not isinstance(row.get('value'), str) or not row['value']
+                                for row in found):
+                return None, []
+            values = {row['value'] for row in found}
+            return (next(iter(values)), found) if len(values) == 1 else (None, [])
+
+        def edge(uri, association):
+            found = associations.get((uri, association), [])
+            if not found or any(row.get('status') != 'confirmed' or not row.get('target_uri')
+                                for row in found):
+                return None, []
+            targets = {row['target_uri'] for row in found}
+            return (next(iter(targets)), found) if len(targets) == 1 else (None, [])
+
+        for (owner, attribute), _ in attributes.items():
+            if attribute != property_key or types[owner] != {'SoftwareComponent'}:
+                continue
+            cls, class_rows = one(owner, 'ClassIdentifier')
+            name, name_rows = one(owner, 'Name')
+            value, property_rows = one(owner, property_key)
+            if cls != 'vfabrchyperc' or not name or not valid_url(value):
+                continue
+            for deployed in descriptive_owners[owner]:
+                if types[deployed] != {'DeployedComponent'}:
+                    continue
+                target, descriptive_rows = edge(deployed, 'DescriptiveComponent')
+                connection, connection_rows = edge(deployed, 'SourceConnections')
+                if (target != owner or types[connection] != {'TCPIPConnection'}
+                        or connection_owners[connection] != {deployed}):
+                    continue
+                parts = [one(connection, key) for key in
+                         ('CommunicationProtocol', 'HostName', 'Port', 'Service')]
+                if any(part is None for part, _ in parts):
+                    continue
+                protocol, host, port, service = (part for part, _ in parts)
+                if not port.isdigit() or not 0 < int(port) < 65536 or not service.startswith('/'):
+                    continue
+                url_host = '[' + host + ']' if ':' in host and not host.startswith('[') else host
+                assembled = protocol.lower() + '://' + url_host + ':' + port + service
+                if not valid_url(assembled) or assembled != value:
+                    continue
+                endpoint_rows = [row for _, selected in parts for row in selected]
+                proof = [*class_rows, *name_rows, *property_rows, *descriptive_rows,
+                         *connection_rows, *endpoint_rows]
+                candidates[value].append({
+                    'context': context, 'owner': owner, 'deployed': deployed,
+                    'connection': connection, 'name': name, 'proof': proof,
+                    'name_rows': name_rows, 'class_rows': class_rows,
+                    'connection_product': record_keys([*name_rows, *descriptive_rows]),
+                    'connection_url': record_keys([*endpoint_rows, *connection_rows]),
+                    'management_product': record_keys(class_rows),
+                    'management_url': record_keys(property_rows),
+                    'unlabelled_url_sources': record_keys(object_rows[connection]),
+                })
+
+    by_url = defaultdict(list)
+    for index, row in enumerate(rows):
+        by_url[row['url'].get('value')].append((index, row))
+    replacements, replaced = [], set()
+    for value, proofs in candidates.items():
+        # Multiple owners or captures remain separate even when URLs match.
+        if len(proofs) != 1:
+            continue
+        proof = proofs[0]
+        selected, kinds = [], set()
+        for index, row in by_url[value]:
+            product = row['product']
+            if not product.get('value'):
+                # An unnamed/conflicting Metadata owner is still an owner.
+                # Only the same connection's derived URL-only inventory may
+                # lack a product label; another edge/capture must block this
+                # reconciliation before the existing legacy URL enrichment.
+                if (any(source.get('source_id') in metadata_source_ids
+                        for source in row['url'].get('sources', []))
+                        and (keys(row['url']) is None
+                             or not keys(row['url']) <= proof['unlabelled_url_sources'])):
+                    selected = []
+                    break
+                continue
+            product_sources, url_sources = keys(product), keys(row['url'])
+            kind = None
+            if (product.get('status') == 'confirmed' and row['url'].get('status') == 'confirmed'):
+                if (product['value'] == proof['name']
+                        and product_sources == proof['connection_product']
+                        and url_sources == proof['connection_url']):
+                    kind = 'connection'
+                elif (product['value'] == standard
+                      and product_sources == proof['management_product']
+                      and url_sources == proof['management_url']):
+                    kind = 'management'
+            if kind is None:
+                selected = []
+                break
+            selected.append((index, row)); kinds.add(kind)
+        if kinds != {'connection', 'management'} or not selected:
+            continue
+        label = rec(standard, proof['proof'],
+                    'Standard vfabrchyperc label and registered Name identify the same explicit '
+                    'deployed/descriptive owner in one Metadata query capture; all aliases retained.')
+        if not label.get('value'):
+            continue
+        label['product_aliases'] = [rec(proof['name'], proof['name_rows'], 'Recorded owner Name.'),
+                                    rec(standard, proof['class_rows'], 'Standard label for recorded vfabrchyperc class.')]
+        label['metadata_owner_binding'] = {
+            'source_group': proof['context'][0], 'query_session_host': proof['context'][1],
+            'collected_at': proof['context'][2], 'software_component': proof['owner'],
+            'deployed_component': proof['deployed'], 'connection': proof['connection'],
+        }
+        endpoint = rec(value, [*[row['url'] for _, row in selected], *proof['proof']],
+                       'Identical recorded URL property and connection attributes with explicit common owner; no HTTP test.')
+        replacements.append({'product': label, 'url': endpoint})
+        replaced.update(index for index, _ in selected)
+    # Keep enriched aliases on the first row if the later legacy URL-only
+    # enrichment/duplicate merger adds its sources to this same proved record.
+    return [*replacements, *(row for index, row in enumerate(rows) if index not in replaced)]

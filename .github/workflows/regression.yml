@@ -1,0 +1,29 @@
+name: Deterministic report regression
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  specification:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements/dev.lock
+      - name: Install local processing and isolation tools
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap graphviz gawk busybox p7zip-full
+      - name: Install development dependencies
+        run: python -m pip install -r requirements/dev.lock
+      - name: Validate the recovered specification and complete synthetic suite
+        run: |
+          ulimit -c 0
+          python scripts/specification_regression.py --output "$RUNNER_TEMP/specification-regression"

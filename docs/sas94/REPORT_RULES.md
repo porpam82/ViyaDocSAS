@@ -1,3 +1,51 @@
+## Product correction amendment — 11 December 2026
+
+This amendment records the report owner's explicit product requirements of
+11 December 2026. The existing section specifications below remain authoritative;
+this is not a replacement specification. Earlier dated review notes remain history.
+Where they allowed the following presentation, this amendment supersedes them:
+
+- **4.1.2:** list reliable installation locations, consolidating identical product,
+  host and normalized path associations while retaining source evidence and
+  meaningful distinct variants. Omit optional unresolved location rows, retaining
+  products and reasons in the inventory/diagnostics. Missing mandatory information
+  or absent collection coverage must remain explicit.
+- **4.1.4:** a verified file location does not become uncertain because its content
+  was empty, excluded or partially parsed. Distinguish observed existence, explicit
+  configured locations, conventional inferred paths and inaccessible/missing files.
+  Keep highlights only where the displayed value needs confirmation under its
+  section rule. Other deliberately approved review highlights remain unchanged.
+- **4.1.5:** location cells contain useful repository paths. Resolve relative
+  values only using evidenced, same-instance bases; omit optional unresolved rows
+  and retain diagnostics outside Word. Preserve mandatory backup gaps in their
+  required sections, and distinguish the shared vault from Metadata backup.
+- **4.1.6:** location cells contain only reliable absolute directories, files or
+  filename patterns with established directories. Dynamic filename tokens remain
+  valid; unresolved directory tokens, standalone patterns, appender descriptions,
+  non-file appenders, configuration-source paths and diagnostic prose do not.
+  Preserve active/alternative selection and component ownership in evidence.
+- Across all sections, retain the original template, section structure, approved
+  static prose, provenance, manual review and meaningful missing-information rules.
+  Do not hide required evidence failures by applying optional-row filtering.
+
+The runtime workflow is deterministic: Collector archives → automatic validation
+and shared CLI/web processing → diagrams and existing Word template → automatic
+document validation → download. Excel and web editing remain optional. Collector,
+processing, descriptions, diagrams and report validation require no AI model,
+service, credentials, agent or accelerator. Every technical value must have a
+reproducible source mapping; missing values are never invented.
+
+Tests must inspect generated DOCX content and highlighting, include negative
+controls, and enforce this specification before publication. A valid draft with
+legitimate gaps can be downloaded; confidentiality or structural integrity failures
+cannot be presented as successful validation. Real customer inputs/reports stay
+private; committed fixtures are synthetic.
+
+The historical index explicitly describes some later-section work as drafts
+awaiting owner review. Recovering those drafts does not establish approval; retain
+their documented limitations and the existing template rather than inventing an
+unrecorded decision.
+
 ## Machine identity — 15 November 2026
 
 For all new deliveries, apply [HOST_IDENTITY.md](HOST_IDENTITY.md) and the

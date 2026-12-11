@@ -1,5 +1,22 @@
 # Local release validation and deployment runbook
 
+## Large evidence persistence compatibility — 11 December 2026
+
+The corrected reader accepts historical plain JSON unchanged. New private JSON
+artifacts larger than 4 MiB may use `.json.gz`; the publication manifest hashes
+their exact stored bytes and the authenticated download transparently serves JSON
+with HTTP gzip encoding. Large SQLite `extracted` values use a versioned gzip JSON
+envelope with logical-size and SHA-256 checks. This changes storage, not technical
+facts, answers, report history or document validation.
+
+Compatibility is **new reader → old plain state**. Older application releases do
+not understand the compressed SQLite envelope or compressed provenance artifacts.
+Before a future authorized deployment, retain a complete pre-upgrade database and
+matching artifact backup. Rolling back to an older binary requires restoring that
+matching backup, or a separately implemented and verified reverse migration; simply
+switching the container image back is not sufficient. No reverse migration or
+production deployment is performed by this correction task.
+
 This release preserves the existing SQLite database, uploaded collections,
 answers and metadata, historical reports, evidence and the persistent volume
 mounted at `/data`. The authorized work is local implementation and synthetic
@@ -256,3 +273,23 @@ Docker test daemon was stopped gracefully at 2026-12-10T12:46:04Z; its images,
 synthetic volumes and diagnostic artifacts remain preserved. No system or
 production Docker daemon was targeted. Re-running the local Docker harness
 requires starting that isolated test engine again.
+## Safe generation failure categories
+
+The durable `report.failed` audit records a bounded `reason_code`. The application
+shows a static explanation and preserves uploaded archives, answers and previous
+report versions. Exception text, traceback locals and technical source values are
+never copied into these messages or audit records.
+
+| Code | Meaning |
+| --- | --- |
+| `cover_capacity` | The product catalogue exceeds the approved cover layout's capacity; review the cover catalogue or approved layout. |
+| `worker_memory_limit` | A Python allocation failed; review processing capacity before retrying. |
+| `worker_timeout` | Processing raised a timeout; review capacity and duration limits. |
+| `worker_disk_space` | The filesystem reported insufficient space or an exhausted quota. |
+| `document_validation` | The deterministic document gate blocked publication; its safe rule codes remain available. |
+| `validation_or_generation` | An unclassified validation or generation exception; no raw details are disclosed. |
+
+Resource defaults are unchanged. These child-exception categories complement the
+queue supervisor's existing timeout, resource-limit and unexpected-exit checks.
+A successful retry clears the visible error and preserves the earlier audit event
+as history; no new persistent error-code state is introduced.

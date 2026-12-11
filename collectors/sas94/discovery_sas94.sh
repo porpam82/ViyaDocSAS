@@ -1,5 +1,6 @@
 # Trusted collector library: identification -> discovery -> classification -> collection.
 # This file is sourced only from the distributed collector, never from a SAS installation.
+unset DISCOVERY_LOWER_INPUT DISCOVERY_LOWER_VALUE DISCOVERY_CATALOG_DIRECTORY DISCOVERY_CLOCK DISCOVERY_CLOCK_SCALE dscan_candidate_kind DISCOVERY_NATIVE_READY
 
 discovery_add_root() {
   dr_kind=$1 dr_path=$2
@@ -240,6 +241,15 @@ discovery_process_manager() {
 discovery_lookup_file() {
   dl_kind=$1 dl_relative=$2
   DL_MODE= DL_RULE= DL_ROLES=
+  # The trusted catalog is immutable for this discovery operation. Select its
+  # kind once, preserving rule order, instead of rereading unrelated rules for
+  # every candidate. Standalone callers retain the full-catalog fallback.
+  dl_catalog=$CATALOG
+  case $dl_kind in config|sas_home|depot|grid|logs|additional)
+    if [ -n "${DISCOVERY_CATALOG_DIRECTORY:-}" ]; then
+      dl_catalog=$DISCOVERY_CATALOG_DIRECTORY/$dl_kind
+    fi;;
+  esac
   while IFS="$TAB" read -r dl_id dl_roles dl_root dl_pattern dl_mode dl_need dl_sensitive dl_purpose; do
     case $dl_id in ''|'#'*|id) continue;; esac
     [ "$dl_root" = "$dl_kind" ] || continue
@@ -247,7 +257,16 @@ discovery_lookup_file() {
       printf '%s\n' "$dl_id" >> "$S94_PRIVATE/matched"
       if [ -z "$DL_MODE" ] || { [ "$DL_MODE" = inventory ] && [ "$dl_mode" != inventory ]; }; then DL_MODE=$dl_mode; DL_RULE=$dl_id; DL_ROLES=$dl_roles; fi;;
     esac
-  done < "$CATALOG"
+  done < "$dl_catalog"
+}
+
+discovery_lower_path() {
+  # A path is classified several times before the next entry. Reuse only this
+  # immutable string conversion; filesystem safety/readability is still checked.
+  if [ "${DISCOVERY_LOWER_INPUT+x}" != x ] || [ "$DISCOVERY_LOWER_INPUT" != "$1" ]; then
+    DISCOVERY_LOWER_INPUT=$1
+    DISCOVERY_LOWER_VALUE=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  fi
 }
 
 report_file_allowed() {
@@ -255,10 +274,15 @@ report_file_allowed() {
   # payloads and credential stores do not supply report configuration. Trusted
   # SAS query outputs have their own reader and do not pass through this guard.
   case ${2:-} in log|certificate) return 1;; esac
-  rf_lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  discovery_lower_path "$1"
+  rf_lower=$DISCOVERY_LOWER_VALUE
   rf_base=${rf_lower##*/}
   case $rf_base in
-    *.log|*.log.*|*.out|*.out.*|*_log|*_log.*|*.jar|*.class|*.so|*.so.*|*.dll|*.a|*.o|\
+    *.log|*.log.*|*.out|*.out.*|*_log|*_log.*)
+      # Inventory is metadata only in both content modes. Never let a legacy
+      # log parser or original-copy selection read operational contents.
+      [ "${2:-}" = inventory ]; return;;
+    *.jar|*.class|*.so|*.so.*|*.dll|*.a|*.o|\
     *.crt|*.cer|*.pem|*.der|*.key|*.jks|*.p12|*.pfx|*.kdb|*.stash|\
     credentials*.properties|gfsecurity.properties|tomcat-users.xml|metaparms.sas|\
     adminusers.txt|trustedusers.txt) return 1;;
@@ -272,13 +296,50 @@ report_file_allowed() {
 discovery_report_candidate() {
   # Test names before scanning the catalog or charging the file-entry budget.
   # Keep configuration under lib directories: only dependency files are excluded.
+  # First use only the shell: every accepted name below must already belong to
+  # one of these families. This also avoids a tr process for distribution .py,
+  # .groovy, help, data and other files that cannot become report inputs.
+  case ${1##*/} in
+    *.[cC][fF][gG]|*.[cC][oO][nN][fF]|*.[xX][mM][lL]|*.[pP][rR][oO][pP][eE][rR][tT][iI][eE][sS]|\
+    *.[rR][eE][sS][pP][oO][nN][sS][eE]|*.[rR][eE][sS][pP][oO][nN][sS][eE][fF][iI][lL][eE]|\
+    *.[sS][iI][dD]|*.[tT][xX][tT]|*.[sS][hH]|*.[wW][aA][rR]|\
+    *[aA][uU][tT][oO][eE][xX][eE][cC]*.[sS][aA][sS]|\
+    [sS][aA][sS]|[sS][aA][sS][eE][nN][vV]*|[sS][aA][sS].[sS][eE][rR][vV][eE][rR][sS]*|\
+    [lL][sS][fF].*|[lL][sS][bB].*|[mM][eE][tT][aA][dD][aA][tT][aA][jJ][oO][uU][rR][nN][aA][lL].[dD][aA][tT]|\
+    [aA][cC][tT][iI][vV][eE][mM][qQ]|[hH][tT][tT][pP][dD][cC][tT][lL]|\
+    *.[lL][oO][gG]|*.[lL][oO][gG].*|*.[oO][uU][tT]|*.[oO][uU][tT].*|*_[lL][oO][gG]|*_[lL][oO][gG].*) ;;
+    *) return 1;;
+  esac
+  if [ "${dscan_candidate_kind:-${dscan_kind:-}}" = sas_home ]; then
+    # SASHome's authoritative XML/properties sources have distinctive names.
+    # Product distribution metadata has thousands of other XML/resource files;
+    # these already fail catalog/fallback selection below. Reject their names
+    # before path conversion, safety ancestor checks and catalog rereads. Runtime
+    # configuration/process roots retain their generic XML/properties support.
+    case ${1##*/} in
+      [rR][eE][gG][iI][sS][tT][rR][yY].[xX][mM][lL]|[pP][lL][aA][nN].[xX][mM][lL]|\
+      [lL][oO][gG][cC][oO][nN][fF][iI][gG]*.[xX][mM][lL]|[lL][oO][gG]4[jJ]*.[xX][mM][lL]|\
+      [iI][nN][sS][tT][aA][lL][lL].[pP][rR][oO][pP][eE][rR][tT][iI][eE][sS]) ;;
+      *.[xX][mM][lL]|*.[pP][rR][oO][pP][eE][rR][tT][iI][eE][sS]) return 1;;
+    esac
+  fi
+  case ${dscan_candidate_kind:-${dscan_kind:-}} in config|additional|logs|grid)
+    case ${1##*/} in
+      *.[lL][oO][gG]|*.[lL][oO][gG].*|*.[oO][uU][tT]|*.[oO][uU][tT].*|*_[lL][oO][gG]|*_[lL][oO][gG].*)
+        discovery_lower_path "$1"; rf_lower=$DISCOVERY_LOWER_VALUE; rf_base=${rf_lower##*/}
+        return 0;;
+    esac;;
+  esac
   report_file_allowed "$1" || return 1
   case $rf_base in
-    *.cfg|*.conf|*.xml|*.properties|*.response|*.responsefile|*.sid|sas94_*.txt|\
-    deploymentregistry.txt|sas.servers|sas.servers.pre|sas.servers.mid|\
-    *autoexec*.sas|*.sh|sasenv|sasenv_local|sasenv_usermods|\
+    *.cfg|*.conf|*.xml|*.properties|*.response|*.responsefile|*.sid|*sas94_*.txt|\
+    *deploymentregistry.txt|sas.servers|sas.servers.pre|sas.servers.mid|\
+    *autoexec*.sas|*.sh|sasenv*|\
     lsf.shared|lsf.cluster.*|lsb.queues|lsb.hosts|lsb.params|metadatajournal.dat) return 0;;
   esac
+  # Only the depot catalog admits arbitrary SID text below sid_files. Let that
+  # catalog decide after name eligibility, including overlapping root views.
+  case $rf_lower in */sid_files/*.txt) return 0;; esac
   # Retain application/archive boundaries, not their binary contents.
   case $rf_lower in
     */sasfoundation/9.4/sas|*/sas_webapps/*.war|*/webserver/conf/sas/*.txt|\
@@ -304,22 +365,423 @@ discovery_postgresql_payload() {
   return 1
 }
 
+discovery_boundary_validator_prepare() {
+  cat > "$S94_PRIVATE/discovery-boundary-validate.awk" <<'AWK'
+function attribute(tag, name, p,q,s,v) {
+  p="(^|[ \t\r\n])" name "[ \t\r\n]*=[ \t\r\n]*"
+  if(!match(tag,p))return ""
+  s=substr(tag,RSTART+RLENGTH);q=substr(s,1,1)
+  if(q!="\"" && q!="\047")return ""
+  s=substr(s,2);p=index(s,q);if(!p)return ""
+  return substr(s,1,p-1)
+}
+function uncomment(s, a,b,padding) {
+  while((a=index(s,"<!--"))>0){b=index(substr(s,a+4),"-->");if(!b)return "";padding=substr(s,a,b+6);gsub(/[^\n]/," ",padding);s=substr(s,1,a-1) padding substr(s,a+4+b+2)}
+  return s
+}
+function source_line(s,position, prefix){prefix=substr(s,1,position-1);return gsub(/\n/,"\n",prefix)+1}
+{text=text $0 "\n";lines[NR]=$0;s=$0;gsub(/[\t\r]/,"",s);if(s~/[[:cntrl:]]/)bad=1}
+END {
+  if(bad)exit 1
+  kind=ENVIRON["S94_BOUNDARY_KIND"];expected=ENVIRON["S94_BOUNDARY_EXPECTED"]
+  if(kind=="buildinfo") {
+    for(i=1;i<=NR;i++){s=lines[i];sub(/\r$/,"",s);if(s=="" || s~/^#/)continue
+      p=index(s,"=");if(!p)exit 1;k=substr(s,1,p-1)
+      if(k!="serviceId" && k!~/^buildInfo[.](version|timeStamp|branch|commitId|commitTimeStamp)$/)exit 1
+      if(seen[k]++)exit 1
+      if(k=="serviceId"){if(substr(s,p+1)!=expected)exit 1;proof=i}
+    }
+  } else if(kind=="themes") {
+    for(i=1;i<=NR;i++){s=lines[i];sub(/\r$/,"",s);if(s=="")continue
+      if(s!~/^themeContent\/[A-Za-z0-9_.-]+\/(sap|sas)\/[A-Za-z0-9_./-]+$/ || s~/(^|\/)\.\.(\/|$)/)exit 1
+      if(s~/\/sap\/ui\// || s~/\/sas\/hc\//)proof=i
+    }
+  } else if(kind=="studio_profile") {
+    for(i=1;i<=NR;i++) {
+      s=lines[i];gsub(/^[ \t]+|[ \t\r]+$/,"",s)
+      if(s=="var profile = {")header++
+      if(s=="layerOptimize: \047shrinksafe\047,")optimizer++
+      if(s=="packages:[")packages++
+      if(s=="name: \"" expected "\",") {
+        count++;nextline=lines[i+1];gsub(/^[ \t]+|[ \t\r]+$/,"",nextline)
+        if(expected~/^(dojo|dijit|dojox|dgrid|put-selector|xstyle|doh)$/) {
+          destination=lines[i+2];gsub(/^[ \t]+|[ \t\r]+$/,"",destination)
+          suffix=expected=="doh" ? "util/doh" : expected
+          pattern="^location: \"[.][.]/dojo/dojo[0-9.]+/" suffix "\",$"
+          if(nextline!~pattern || destination!="destLocation: \"dojo/" suffix "\",")exit 1
+        } else if(nextline!="location: \"./content1/resources/js/" expected "\",")exit 1
+        proof=i
+      }
+    }
+    if(header!=1 || optimizer!=1 || packages!=1 || count!=1)exit 1
+  } else if(kind=="studio_tests") {
+    if(text!~/["\047]doh\/runner["\047]/ || text!~/doh[.]register(Tests|Url)[ \t]*\(/)exit 1
+    for(i=1;i<=NR;i++)if(index(lines[i],"test/com/sas/dm/common/" expected "/")){proof=i;break}
+  } else if(kind=="product") {
+    clean=uncomment(text)
+    if(!match(clean,/<prodPkg[ \t\r\n][^>]*>/))exit 1
+    start=RSTART;tag=substr(clean,start,RLENGTH);code=attribute(tag,"software_code")
+    if(code!~/^[A-Za-z0-9_]+$/ || index(expected,code "_")!=1 || attribute(tag,"lang")!=ENVIRON["S94_BOUNDARY_LOCALE"])exit 1
+    proof=source_line(clean,start)
+  } else if(kind=="installer") {
+    clean=uncomment(text)
+    if(!match(clean,/<project[ \t\r\n][^>]*>/) || attribute(substr(clean,RSTART,RLENGTH),"mode")!="uninstall")exit 1
+    s=clean;offset=0
+    while(match(s,/<extract[ \t\r\n][^>]*>/)){start=RSTART;span=RLENGTH;tag=substr(s,start,span)
+      if(attribute(tag,"home")=="${ProductHome}" && attribute(tag,"filename")~/^[A-Za-z0-9_.-]+[.]xml$/){proof=source_line(clean,offset+start);break}
+      offset+=start+span-1;s=substr(s,start+span)}
+  } else if(kind=="gate_source") {
+    for(i=1;i<=NR;i++)if(lines[i]~/^[ \t]*package[ \t]+com[.]sas[.]gate[ \t;]*$/){proof=i;count++}
+    if(count!=1 || text!~/class[ \t]+CodeAccessor([^A-Za-z0-9_]|$)/)exit 1
+  } else if(kind=="gate_controller") {
+    clean=uncomment(text);s=clean;offset=0
+    while(match(s,/<taskdef[ \t\r\n][^>]*>/)){start=RSTART;span=RLENGTH;tag=substr(s,start,span)
+      if(attribute(tag,"classname")=="org.codehaus.groovy.ant.Groovy"){proof=source_line(clean,offset+start);break}
+      offset+=start+span-1;s=substr(s,start+span)}
+    if(clean!~/<groovy([ \t\r\n>])/)exit 1
+  } else exit 1
+  if(!proof)exit 1
+  print proof
+}
+AWK
+}
+
+discovery_boundary_input() {
+  db_input=$1 db_kind=$2 db_expected=$3 db_token=$4
+  readable_file "$db_input" && file_size "$db_input" && [ "$FSIZE" -le 65536 ] || return 1
+  db_bytes=$FSIZE
+  db_total_bytes=$((db_total_bytes+2*db_bytes))
+  if [ "$db_total_bytes" -gt 4194304 ]; then
+    event component_discovery partial reference_boundary_proof_byte_limit "$db_home"; db_stop=yes; return 1
+  fi
+  discovery_check_time || { db_stop=yes; return 1; }
+  # Reuse the existing bounded snapshot/hash record. Raw proof content never
+  # enters a delivery. Compare a second bounded read before accepting the first
+  # snapshot; hashing a growing original directly would have no byte limit.
+  discovery_controller_reference "$db_input" "$db_token" || return 1
+  [ -n "$dc_hash" ] || return 1
+  db_hash=$dc_hash
+  discovery_check_time || { db_stop=yes; return 1; }
+  file_size "$db_input" && [ "$FSIZE" = "$db_bytes" ] || return 1
+  dd if="$db_input" of="$S94_PRIVATE/discovery-boundary-second-snapshot" bs=1024 count=65 2>/dev/null || return 1
+  [ "$(bytes "$S94_PRIVATE/discovery-boundary-second-snapshot")" = "$db_bytes" ] || return 1
+  hash_file "$S94_PRIVATE/discovery-boundary-second-snapshot" && [ "$HASH" = "$db_hash" ] || return 1
+  case $db_kind in product|installer|gate_controller)
+    [ -n "${FILES_AWK:-}" ] && readable_file "$FILES_AWK" || return 1
+    # The existing XML parser rejects malformed input, entities and DTDs. Its
+    # classification mode emits constant metadata only; no values are exported.
+    if ! S94_SOURCE=/boundary-proof.xml S94_SOURCE_COMMAND= S94_SOURCE_SHA= S94_HOST= S94_COMPONENT_OBSERVATIONS= S94_SECRET_FILE= \
+      awk -v mode=xml_classification -f "$JSON_AWK" -f "$FILES_AWK" "$S94_PRIVATE/discovery-classifier-snapshot" > "$S94_PRIVATE/discovery-boundary-xml-validation"; then return 1; fi
+    grep -F '"reason":"unclassified_schema_or_location"' "$S94_PRIVATE/discovery-boundary-xml-validation" >/dev/null 2>&1 || return 1;;
+  esac
+  if ! S94_BOUNDARY_KIND=$db_kind S94_BOUNDARY_EXPECTED=$db_expected S94_BOUNDARY_LOCALE=${db_locale:-} \
+    awk -f "$S94_PRIVATE/discovery-boundary-validate.awk" "$S94_PRIVATE/discovery-classifier-snapshot" > "$S94_PRIVATE/discovery-boundary-line"; then return 1; fi
+  IFS= read -r db_line < "$S94_PRIVATE/discovery-boundary-line"
+  case $db_line in ''|*[!0-9]*) return 1;; esac
+  discovery_check_time || { db_stop=yes; return 1; }
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$db_boundary" "$db_family" "$db_input" "$db_bytes" "$db_hash" "$db_line" >> "$S94_PRIVATE/discovery-boundary-pending-proofs"
+}
+
+discovery_boundary_candidate() {
+  [ "${db_stop:-no}" = no ] || return 1
+  readable_dir "$db_boundary" || return 1
+  discovery_check_time || { db_stop=yes; return 1; }
+  db_candidates=$((db_candidates+1))
+  if [ "$db_candidates" -gt 512 ]; then
+    event component_discovery partial reference_boundary_proof_candidate_limit "$db_home"; db_stop=yes; return 1
+  fi
+  if discovery_has_runtime_reference "$db_boundary"; then
+    event component_discovery completed reference_boundary_retained_explicit_or_runtime_reference "$db_boundary"; return 1
+  fi
+  : > "$S94_PRIVATE/discovery-boundary-pending-proofs"
+  return 0
+}
+
+discovery_boundary_version() {
+  case $1 in ''|*[!0-9.]*|.*|*.|*..*) return 1;; esac
+}
+
+discovery_boundary_finish() {
+  if [ "$1" = yes ]; then
+    # Only parent-verified paths enter this metadata-only ledger. The native
+    # finder consumes exact escaped paths and the portable policy shares it.
+    printf 'reference\t%s\n' "$db_boundary" >> "$S94_PRIVATE/discovery-proven-boundaries"
+    cat "$S94_PRIVATE/discovery-boundary-pending-proofs" >> "$S94_PRIVATE/discovery-boundary-proofs"
+  else
+    event component_discovery partial reference_boundary_proof_unavailable_or_unverified "$db_boundary"
+  fi
+}
+
+discovery_prepare_installer_boundaries() {
+  [ "$db_stop" = no ] || return 0
+  db_product=$1
+  readable_dir "$db_product/installs" || return 0
+  db_product_relative=${db_product#"$db_home/"}
+  for db_package in "$db_product"/installs/*; do
+    [ "$db_stop" = no ] || break
+    discovery_check_time || { db_stop=yes; break; }
+    readable_dir "$db_package/SASHome" || continue
+    for db_localized in "$db_package"/SASHome/*; do
+      [ "$db_stop" = no ] || break
+      db_locale=${db_localized##*/}
+      case $db_locale in ''|*[!A-Za-z0-9_-]*) continue;; esac
+      db_boundary=$db_localized/$db_product_relative db_family=installer_payload_mirror
+      discovery_boundary_candidate || continue
+      db_package_id=${db_package##*/}
+      if discovery_boundary_input "$db_package/Metadata/$db_locale/product.xml" product "$db_package_id" '<prodPkg' &&
+        discovery_boundary_input "$db_package/Metadata/$db_locale/install.xml" installer '' '<extract'; then discovery_boundary_finish yes
+      else discovery_boundary_finish no; fi
+    done
+  done
+}
+
+discovery_prepare_home_boundaries() {
+  [ "$dscan_kind" = sas_home ] && [ "$dscan_depth" -eq 0 ] && [ "$dscan_offset" -eq 0 ] || return 0
+  grep -F -x "$dscan_root" "$S94_PRIVATE/discovery-boundary-prepared-homes" >/dev/null 2>&1 && return 0
+  printf '%s\n' "$dscan_root" >> "$S94_PRIVATE/discovery-boundary-prepared-homes"
+  db_home=$dscan_root db_candidates=0 db_total_bytes=0 db_stop=no
+  # Enumerate one validated directory at a time. A compound glob could follow
+  # a symlink before the final candidate's ancestry was checked.
+  for db_base in "$db_home"/SAS* "$db_home"/AccessClients "$db_home"/InstallMisc/utilities/installqual; do
+    [ "$db_stop" = no ] || break
+    discovery_check_time || { db_stop=yes; break; }
+    readable_dir "$db_base" || continue
+    db_product_name=${db_base##*/}
+    for db_version_root in "$db_base"/*; do
+      [ "$db_stop" = no ] || break
+      discovery_check_time || { db_stop=yes; break; }
+      discovery_boundary_version "${db_version_root##*/}" && readable_dir "$db_version_root" || continue
+      case $db_product_name in
+        SASLineageMidTier) db_app=sas.dm.lineage db_service=graph-ltjslib;;
+        SASFactoryMinerMidTier) db_app=sas.factoryminer.client db_service=graph-ltjslib;;
+        SASVisualAnalyticsReportViewer) db_app=sas.visualanalyticsviewer db_service=vaviewercomponent-ltjslib;;
+        SASVisualAnalyticsGraphBuilder) db_app=sas.visualanalyticsgraphbuilder db_service=graphbuilder-ltjslib;;
+        *) db_app=;;
+      esac
+      if [ -n "$db_app" ]; then
+        db_boundary=$db_version_root/Static/wars/$db_app/resources db_family=static_ui_assets
+        if discovery_boundary_candidate; then
+          if discovery_boundary_input "$db_boundary/buildInfo.config" buildinfo "$db_service" "serviceId=$db_service"; then discovery_boundary_finish yes
+          else discovery_boundary_finish no; fi
+        fi
+      fi
+      if [ "$db_product_name" = SASHTMLApplicationThemes ]; then
+        db_boundary=$db_version_root/Static/HTMLThemeDesigner/wars/sas.htmlthemedesigner/themeContent db_family=static_theme_assets
+        if discovery_boundary_candidate; then
+          if discovery_boundary_input "$db_boundary/libraryList.txt" themes '' 'themeContent/'; then discovery_boundary_finish yes
+          else discovery_boundary_finish no; fi
+        fi
+      fi
+      if [ "$db_product_name" = SASStudioMidTier ]; then
+        db_studio=$db_version_root/Static/wars/sas.sasstudio/resources/js
+        for db_target in com studio dojo dijit dojox dgrid put-selector xstyle doh; do
+          case $db_target in com|studio) db_target_path=$db_target;; doh) db_target_path=dojo/util/doh;; *) db_target_path=dojo/$db_target;; esac
+          db_boundary=$db_studio/$db_target_path db_family=studio_ui_library
+          if discovery_boundary_candidate; then
+            if discovery_boundary_input "$db_studio/profiles/sasstudio.profile.js" studio_profile "$db_target" 'var profile = {'; then discovery_boundary_finish yes
+            else discovery_boundary_finish no; fi
+          fi
+        done
+        for db_target in components util; do
+          db_boundary=$db_studio/test/com/sas/dm/common/$db_target db_family=studio_ui_tests
+          if discovery_boundary_candidate; then
+            if discovery_boundary_input "$db_studio/test/alltests.js" studio_tests "$db_target" 'doh/runner'; then discovery_boundary_finish yes
+            else discovery_boundary_finish no; fi
+          fi
+        done
+      fi
+      if [ "$db_product_name" = AccessClients ]; then
+        for db_client in "$db_version_root"/*; do
+          [ "$db_stop" = no ] || break
+          discovery_check_time || { db_stop=yes; break; }
+          discovery_prepare_installer_boundaries "$db_client"
+        done
+      else discovery_prepare_installer_boundaries "$db_version_root"; fi
+      if [ "$db_product_name" = SASDeploymentManager ] && readable_dir "$db_version_root/products"; then
+        for db_wizard in "$db_version_root"/products/cfgwizard__*; do
+          [ "$db_stop" = no ] || break
+          db_boundary=$db_wizard/Utilities/contrib/gate/src db_family=deployment_generator_source
+          discovery_boundary_candidate || continue
+          if discovery_boundary_input "$db_boundary/com/sas/gate/CodeAccessor.groovy" gate_source '' 'package com.sas.gate' &&
+            discovery_boundary_input "${db_boundary%/*}/invoketarget.xml" gate_controller '' 'org.codehaus.groovy.ant.Groovy'; then discovery_boundary_finish yes
+          else discovery_boundary_finish no; fi
+        done
+      fi
+    done
+  done
+}
+
 discovery_lifecycle() {
   # Recognized distribution assets are not proof of configured services. This
   # policy never sources a path and never treats a Word/example as installation data.
   DISCOVERY_LIFECYCLE=runtime
-  dl_lower=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  # Keep this classifier callable on its own by the lifecycle review harness.
+  if [ "${DISCOVERY_LOWER_INPUT+x}" != x ] || [ "$DISCOVERY_LOWER_INPUT" != "$1" ]; then
+    DISCOVERY_LOWER_INPUT=$1
+    DISCOVERY_LOWER_VALUE=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  fi
+  dl_lower=$DISCOVERY_LOWER_VALUE
+  case $dl_lower in */static/*|*/installs/*|*/utilities/contrib/gate/src|*/utilities/contrib/gate/src/*)
+    if [ -n "${S94_PRIVATE:-}" ] && [ -s "$S94_PRIVATE/discovery-proven-boundaries" ] &&
+      S94_BOUNDARY_PATH=$1 awk -F '\t' '$1=="reference" && (ENVIRON["S94_BOUNDARY_PATH"]==$2 || index(ENVIRON["S94_BOUNDARY_PATH"],$2 "/")==1){found=1;exit} END{exit !found}' "$S94_PRIVATE/discovery-proven-boundaries"; then
+      DISCOVERY_LIFECYCLE=reference; return
+    fi;;
+  esac
+  # Boundaries require product location plus bounded content proof. API docs
+  # and bundled Java sources are not runtime configuration. An explicitly
+  # selected/observed runtime reference into either subtree takes precedence.
+  dl_reference_root= dl_reference_file= dl_reference_marker=
+  case $dl_lower in
+    */web/sasenvironmentmanager/*/pdk/javadoc|*/web/sasenvironmentmanager/*/pdk/javadoc/*)
+      dl_reference_suffix=${dl_lower#*/pdk/javadoc}
+      dl_reference_root=$1
+      while [ -n "$dl_reference_suffix" ]; do
+        dl_reference_suffix=${dl_reference_suffix%/*}; dl_reference_root=${dl_reference_root%/*}
+      done
+      dl_reference_file=$dl_reference_root/index.html
+      dl_reference_marker='Hyperic HQ Plugin API';;
+    */web/activemq/examples/openwire/advanced-scenarios/jms-example-*/src|\
+    */web/activemq/examples/openwire/advanced-scenarios/jms-example-*/src/*|\
+    */web/backup/activemq.*/examples/openwire/advanced-scenarios/jms-example-*/src|\
+    */web/backup/activemq.*/examples/openwire/advanced-scenarios/jms-example-*/src/*)
+      dl_reference_relative=${dl_lower#*/examples/openwire/advanced-scenarios/}
+      dl_reference_project=${dl_reference_relative%%/*}
+      case $dl_reference_relative in "$dl_reference_project"/src|"$dl_reference_project"/src/*)
+        dl_reference_suffix=${dl_reference_relative#"$dl_reference_project"/src}
+        dl_reference_root=$1
+        while [ -n "$dl_reference_suffix" ]; do
+          dl_reference_suffix=${dl_reference_suffix%/*}; dl_reference_root=${dl_reference_root%/*}
+        done
+        dl_reference_file=${dl_reference_root%/*}/pom.xml
+        dl_reference_marker='<artifactId>advanced-openwire-example</artifactId>';;
+      esac;;
+  esac
+  if [ -n "$dl_reference_file" ] && readable_file "$dl_reference_file" &&
+      file_size "$dl_reference_file" && [ "$FSIZE" -le 65536 ]; then
+    if ! discovery_has_runtime_reference "$dl_reference_root" &&
+        discovery_controller_reference "$dl_reference_file" "$dl_reference_marker"; then
+      DISCOVERY_LIFECYCLE=reference; return
+    fi
+  fi
   case $dl_lower in
     */sampleplans__*|*/sasstudiobasic/*/template_unx|*/sasstudiobasic/*/template_unx/*|*/sasstudiobasic/*/template_win|*/sasstudiobasic/*/template_win/*|*/sasstudiobasic/*/template_usermods|*/sasstudiobasic/*/template_usermods/*|*/webserver/conf/original|*/webserver/conf/original/*)
       DISCOVERY_LIFECYCLE=reference; return;;
+  esac
+  # Deployment Manager ships configuration dialogs/defaults/translations here.
+  # This is a distribution boundary, not the applied configuration or registry.
+  # Require exactly one numeric version segment; generic product_data survives.
+  case $dl_lower in */sasdeploymentmanager/*/product_data|*/sasdeploymentmanager/*/product_data/*)
+    dl_manager_relative=${dl_lower#*/sasdeploymentmanager/}
+    dl_manager_version=${dl_manager_relative%%/*}
+    case $dl_manager_version in ''|*[!0-9.]*|.*|*.|*..*) ;; *)
+      case $dl_manager_relative in "$dl_manager_version"/product_data|"$dl_manager_version"/product_data/*)
+        DISCOVERY_LIFECYCLE=reference; return;;
+      esac;;
+    esac;;
+  esac
+  # Keep the vault's policy/history XML eligible, but never descend into a
+  # timestamped backup containing configuration copies and customer payloads.
+  case $dl_lower in */backup/vault/*)
+    dl_vault_relative=${dl_lower#*/backup/vault/}
+    dl_vault_snapshot=${dl_vault_relative%%/*}
+    case $dl_vault_snapshot in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]t[0-9][0-9]_[0-9][0-9]_[0-9][0-9])
+      DISCOVERY_LIFECYCLE=historical_candidate; return;;
+    esac;;
+  esac
+  # Metadata Server retains timestamped repository/configuration snapshots.
+  # Do not turn their ConfigurationFiles back into configured server instances.
+  # Policy/history beside the snapshots remains eligible. A positively observed
+  # process/service reference inside a snapshot takes precedence over its name.
+  case $dl_lower in */metadataserver/backups/*)
+    dl_metadata_relative=${dl_lower#*/metadataserver/backups/}
+    dl_metadata_snapshot=${dl_metadata_relative%%/*}
+    case $dl_metadata_snapshot in
+      [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]t[0-9][0-9]_[0-9][0-9]_[0-9][0-9][+-][0-9][0-9]_[0-9][0-9]|\
+      [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]t[0-9][0-9]_[0-9][0-9]_[0-9][0-9])
+        dl_metadata_root=$1
+        while :; do
+          case $dl_metadata_relative in */*) dl_metadata_relative=${dl_metadata_relative%/*}; dl_metadata_root=${dl_metadata_root%/*};; *) break;; esac
+        done
+        if [ -n "${S94_PRIVATE:-}" ] && [ -f "$S94_PRIVATE/discovery-observations" ]; then
+          if S94_SNAPSHOT_ROOT=$dl_metadata_root awk -F '\t' '
+            $1=="link" && ($3=="process" || $3=="service") && $5=="command" &&
+            ($2==ENVIRON["S94_SNAPSHOT_ROOT"] || index($2,ENVIRON["S94_SNAPSHOT_ROOT"] "/")==1) {found=1}
+            END {exit !found}' "$S94_PRIVATE/discovery-observations"; then return; fi
+        fi
+        DISCOVERY_LIFECYCLE=historical_candidate; return;;
+    esac;;
+  esac
+  # AppServer's generator retains timestamped src/lib siblings. Preserve a
+  # lone renamed tree, and any retained name explicitly mentioned by the
+  # current controller; only inventory the other recognized retained copies.
+  case $dl_lower in */web/scripts/appserver/src.*|*/web/scripts/appserver/lib.*)
+    dl_generator_relative=${dl_lower#*/web/scripts/appserver/}
+    dl_generator_child=${dl_generator_relative%%/*}
+    case $dl_generator_child in src.[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9].[0-9][0-9].[0-9][0-9]|lib.[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9].[0-9][0-9].[0-9][0-9]) ;; *) return;; esac
+    dl_retained=$1
+    # Ascend by the exact suffix depth, so an unrelated dated lib directory
+    # below src.custom can never masquerade as a direct retained sibling.
+    while :; do
+      case $dl_generator_relative in */*)
+        dl_generator_relative=${dl_generator_relative%/*}
+        dl_retained=${dl_retained%/*};;
+        *) break;;
+      esac
+    done
+    dl_retained_name=${dl_retained##*/}
+    dl_generator=${dl_retained%/*}
+    if readable_dir "$dl_generator/src" && readable_file "$dl_generator/appsrvconfig.sh" &&
+        file_size "$dl_generator/appsrvconfig.sh" && [ "$FSIZE" -le 65536 ]; then
+      if discovery_controller_reference "$dl_generator/appsrvconfig.sh" "$dl_retained_name"; then return
+      else [ "$?" -eq 1 ] || return; fi
+      DISCOVERY_LIFECYCLE=historical_candidate
+    fi
+    return;;
+  esac
+  # Vendor-retained WAR copies are an inventoried historical boundary. Match
+  # exactly one WebAppServer instance, not arbitrary directories named Backup
+  # or a Backup directory inside a currently deployed application's WAR.
+  case $dl_lower in */web/webappserver/*/sas_webapps/backup|*/web/webappserver/*/sas_webapps/backup/*)
+    dl_web_relative=${dl_lower#*/web/webappserver/}
+    dl_web_instance=${dl_web_relative%%/*}
+    [ -n "$dl_web_instance" ] || return 0
+    case $dl_web_relative in
+      "$dl_web_instance"/sas_webapps/backup|"$dl_web_instance"/sas_webapps/backup/*)
+        DISCOVERY_LIFECYCLE=historical_candidate; return;;
+    esac;;
+  esac
+  # HQU localization bundles contain UI labels whose keys resemble settings
+  # (Host, Services, log). Keep their inventory, not false technical facts.
+  # Other HQU properties/XML and similarly named files elsewhere stay eligible.
+  case $dl_lower in */hq-engine/hq-server/webapps/root/hqu/*)
+    case ${dl_lower##*/} in
+      *_i18n*.properties) DISCOVERY_LIFECYCLE=payload; return;;
+    esac;;
+  esac
+  # Environment Manager's Hyperic resource bundles have the same misleading
+  # setting-like label keys. Do not generalize this to other properties files.
+  case $dl_lower in */hq-engine/hq-server/webapps/root/web-inf/classes/org/hyperic/hq/*)
+    case ${dl_lower##*/} in
+      resources.properties|resources_*.properties) DISCOVERY_LIFECYCLE=payload; return;;
+    esac;;
+  esac
+  case ${dl_lower%/*} in */hq-engine/hq-server/webapps/root/web-inf/classes)
+    case ${dl_lower##*/} in
+      applicationresources.properties|applicationresources_*.properties) DISCOVERY_LIFECYCLE=payload; return;;
+    esac;;
   esac
   case $dl_lower in
     */backup/results/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]t*)
       DISCOVERY_LIFECYCLE=historical_candidate; return;;
     */webserver/conf/backup|*/webserver/conf/backup/*|*/webserver/ssl/old|*/webserver/ssl/old/*)
       DISCOVERY_LIFECYCLE=historical_candidate; return;;
-    *.bak|*.bak/*|*.old|*.old/*|*.orig|*.orig/*|*.backup|*.backup/*|*~)
+    *.bak|*.bak/*|*.old|*.old/*|*.orig|*.orig/*|*~)
       DISCOVERY_LIFECYCLE=historical_candidate; return;;
+    *.backup)
+      # Product and custom directory names may legitimately end in .backup.
+      # Only an existing retained file suffix supplies this historical hint.
+      if [ -f "$1" ] && [ ! -d "$1" ]; then DISCOVERY_LIFECYCLE=historical_candidate; fi
+      return;;
   esac
   dl_basename=${dl_lower##*/}
   case $dl_basename in sasv9*.cfg|autoexec*.sas|appserver_autoexec*.sas|omaconfig*.xml|metadataconfig*.xml|context*.xml|agent*.properties|*usermods*.sh|postgresql*.conf|pg_hba*.conf|pg_ident*.conf|aacmndbsvrc*.sh|dcmcomdsvrc*.sh|webinfdsvrc*.sh)
@@ -341,8 +803,404 @@ discovery_lifecycle() {
   esac
 }
 
+discovery_has_runtime_reference() {
+  [ -n "${S94_PRIVATE:-}" ] || return 1
+  dr_reference=$1
+  if [ -f "$S94_PRIVATE/discovery-roots" ]; then
+    while IFS="$TAB" read -r dr_refkind dr_refroot; do
+      case $dr_refroot in "$dr_reference"|"$dr_reference"/*) return 0;; esac
+    done < "$S94_PRIVATE/discovery-roots"
+  fi
+  [ -f "$S94_PRIVATE/discovery-observations" ] || return 1
+  S94_REFERENCE_ROOT=$dr_reference awk -F '\t' '
+    $1=="link" && ($3=="process" || $3=="service") && $5=="command" &&
+    ($2==ENVIRON["S94_REFERENCE_ROOT"] || index($2,ENVIRON["S94_REFERENCE_ROOT"] "/")==1){found=1}
+    END{exit !found}' "$S94_PRIVATE/discovery-observations"
+}
+
+discovery_controller_reference() {
+  # Classification and its hash must use the same bounded bytes. Do not copy
+  # this script into the package or execute it. Standalone classifier callers
+  # without a private workspace retain conservative reference detection only.
+  if [ -z "${S94_PRIVATE:-}" ]; then grep -F -q "$2" "$1"; return; fi
+  dc_snapshot=$S94_PRIVATE/discovery-classifier-snapshot
+  if ! dd if="$1" of="$dc_snapshot" bs=1024 count=65 2>/dev/null; then return 2; fi
+  dc_size=$(bytes "$dc_snapshot")
+  if [ "$dc_size" != "$FSIZE" ] || [ "$dc_size" -gt 65536 ]; then return 2; fi
+  dc_hash=
+  if command -v hash_file >/dev/null 2>&1; then
+    hash_file "$dc_snapshot" || return 2
+    dc_hash=$HASH
+  fi
+  printf '%s\t%s\t%s\n' "$1" "$dc_size" "$dc_hash" >> "$S94_PRIVATE/discovery-classifier-inputs"
+  grep -F -q "$2" "$dc_snapshot"
+}
+
+discovery_clock() {
+  if [ "${DISCOVERY_CLOCK:-wall}" = proc ]; then
+    # Linux uptime is monotonic and can be read by the shell itself. Preserve
+    # centiseconds across short directory visits instead of losing fractional
+    # active time, and avoid spawning date for every candidate.
+    IFS=' ' read -r dc_uptime dc_idle < /proc/uptime || return 1
+    case $dc_uptime in *.*) ;; *) return 1;; esac
+    dc_seconds=${dc_uptime%.*} dc_fraction=${dc_uptime#*.}
+    case $dc_seconds:$dc_fraction in *[!0-9:]*|:*|*:) return 1;; esac
+    [ "${#dc_fraction}" -eq 2 ] || return 1
+    # Prefix 1 avoids octal interpretation for 08/09 in POSIX arithmetic.
+    dscan_now=$((dc_seconds*100+1$dc_fraction-100))
+  else
+    dscan_now=$(date +%s 2>/dev/null)
+    case $dscan_now in ''|*[!0-9]*) return 1;; esac
+  fi
+}
+
+discovery_check_time() {
+  if ! discovery_clock; then
+    : > "$S94_PRIVATE/discovery-timeout-$dscan_id"
+    event component_discovery partial scan_clock_unavailable "$dscan_root"
+    return 1
+  fi
+  case $dscan_start:$dscan_now in *[!0-9:]*|:) ;; *)
+    if [ $((dscan_spent+dscan_now-dscan_start)) -ge "$((SCAN_SECONDS*${DISCOVERY_CLOCK_SCALE:-1}))" ]; then
+      : > "$S94_PRIVATE/discovery-timeout-$dscan_id"
+      event component_discovery partial active_scan_time_limit "$dscan_root"
+      return 1
+    fi;;
+  esac
+}
+
+discovery_directory_views() {
+  # One filesystem enumeration can serve several catalog views. Relative paths
+  # still use each original root. Deepest roots come first, then operator order,
+  # matching breadth-first independent discovery's earliest file observations.
+  if [ -f "$S94_PRIVATE/discovery-ordered-view-roots" ]; then
+    : > "$S94_PRIVATE/discovery-directory-views"
+    while IFS="$TAB" read -r dv_length dv_order dv_kind dv_root; do
+      case "$dscan_dir/" in "$dv_root/"*)
+        printf '%s\t%s\t%s\t%s\n' "$dv_length" "$dv_order" "$dv_kind" "$dv_root" >> "$S94_PRIVATE/discovery-directory-views";;
+      esac
+    done < "$S94_PRIVATE/discovery-ordered-view-roots"
+  else
+    printf '0\t1\t%s\t%s\n' "$dscan_kind" "$dscan_root" > "$S94_PRIVATE/discovery-directory-views"
+  fi
+  dscan_candidate_kind=$dscan_kind
+  while IFS="$TAB" read -r dv_depth dv_order dv_kind dv_root; do
+    case $dv_kind in config|additional|grid) dscan_candidate_kind=config;; esac
+  done < "$S94_PRIVATE/discovery-directory-views"
+}
+
+discovery_file_views() {
+  : > "$S94_PRIVATE/discovery-file-views"
+  DISCOVERY_FILE_ELIGIBLE=no
+  while IFS="$TAB" read -r dv_depth dv_order dv_kind dv_root; do
+    discovery_lookup_file "$dv_kind" "${dscan_path#"$dv_root/"}"
+    case $dv_kind in config|additional|logs|grid)
+      case $rf_base in *.log|*.log.*|*.out|*.out.*|*_log|*_log.*)
+        DL_MODE=inventory DL_RULE=operational_log_inventory DL_ROLES=all;;
+      esac;;
+    esac
+    report_file_allowed "$dscan_path" "$DL_MODE" || continue
+    if [ -z "$DL_MODE" ]; then
+      case $dv_kind:$rf_base in
+        config:*.cfg|config:*.conf|config:*.xml|config:*.properties|\
+        additional:*.cfg|additional:*.conf|additional:*.xml|additional:*.properties|\
+        grid:*.cfg|grid:*.conf|grid:*.xml|grid:*.properties) ;;
+        *:sasv9*.cfg|*:sasenv*|*:logconfig*.xml|*:log4j*.xml|*:install.properties|\
+        *:deploymentregistry.txt|*:registry.xml|*:plan.xml|*:*.response|*:*.responsefile|*:sas94_*.txt|\
+        *:sas.servers|*:sas.servers.pre|*:sas.servers.mid|*:level_env*.sh|*:setenv.sh|*:catalina.sh|\
+        *:metadataserver*.sh|*:workspaceserver*.sh|*:pooledworkspaceserver*.sh|*:storedprocessserver*.sh|\
+        *:batchserver*.sh|*:sasbatch*.sh|*:objectspawner*.sh|*:connectspawner*.sh|*:connectserver*.sh|\
+        *:olapserver*.sh|*:gridserver*.sh|*:schedulingserver*.sh|*:deploymenttesterserver.sh|\
+        *:remoteservices.sh|*:irstudio.sh|*:webinfdsvrc*.sh|*:aacmndbsvrc*.sh|*:dcmcomdsvrc*.sh|*:tcruntime-ctl.sh|*:hq-agent.sh|*:hq-server.sh|\
+        *:geode-locator.sh|*:*autoexec*.sas|*:lsf.shared|*:lsf.cluster.*|*:lsb.queues|*:lsb.hosts|*:lsb.params) ;;
+        *) continue;;
+      esac
+    fi
+    DISCOVERY_FILE_ELIGIBLE=yes
+    printf '%s\t%s\t%s\t%s\t%s\n' "$dv_kind" "$dv_root" "${DL_MODE:--}" "${DL_RULE:--}" "${DL_ROLES:--}" >> "$S94_PRIVATE/discovery-file-views"
+  done < "$S94_PRIVATE/discovery-directory-views"
+}
+
+discovery_native_prepare() {
+  DISCOVERY_NATIVE_READY=no
+  dnp_home=no
+  while IFS="$TAB" read -r dnp_kind dnp_root; do
+    [ "$dnp_kind" != sas_home ] || dnp_home=yes
+  done < "$S94_PRIVATE/discovery-roots"
+  [ "$dnp_home" = yes ] || return 0
+  command -v run_bounded >/dev/null 2>&1 || return 0
+  command -v find >/dev/null 2>&1 || return 0
+  mkdir -m 700 "$S94_PRIVATE/discovery-find-probe" || return 0
+  # Test extensions on private empty input. Non-GNU find retains the walker.
+  cat > "$S94_PRIVATE/discovery-find-capability.sh" <<'SH'
+#!/bin/sh
+if find "$1" -maxdepth 0 -iname '*' -ipath '*' -exec /bin/sh -c 'exit 0' collector-find '{}' + >/dev/null 2>&1; then
+  printf 'supported\n'
+else printf 'unsupported_exit_%s\n' "$?"; fi
+SH
+  run_bounded discovery_find_capability 2 /bin/sh "$S94_PRIVATE/discovery-find-capability.sh" "$S94_PRIVATE/discovery-find-probe"
+  [ "$CMD_STATE" = completed ] || return 0
+  if [ "$(cat "$CMD_OUT")" != supported ]; then
+    event component_discovery completed native_finder_unsupported_portable_fallback
+    return 0
+  fi
+  # Only the reviewed distributed library is executable code. The finder never
+  # sources a path from the installation. Freeze the policy used by callbacks.
+  if ! readable_file "$DISCOVERY_LIB" || ! cp "$DISCOVERY_LIB" "$S94_PRIVATE/discovery-native-library.sh"; then
+    event component_discovery partial native_policy_snapshot_unavailable; return 0
+  fi
+  cat > "$S94_PRIVATE/discovery-find-prune.sh" <<'SH'
+#!/bin/sh
+LC_ALL=C; export LC_ALL
+S94_PRIVATE=$1
+native_fail() { printf 'error\n' >> "$S94_PRIVATE/native-prune-errors"; exit 0; }
+# The callback returns0 to prune and1 to keep. Other internal failures must not
+# become find predicate false: mark them and prune closed until parent review.
+. "$2" || native_fail
+p=$3
+TAB=$(printf '\t')
+clean_text() { [ -n "$1" ] && [ "${#1}" -le 4096 ] || return 1; case $1 in *[[:cntrl:]]*) return 1;; esac; }
+absolute_safe() {
+  clean_text "$1" || return 1
+  case $1 in /*) ;; *) return 1;; esac
+  case $1 in //*|*/../*|*/..|*/./*|*/.) return 1;; esac
+  ap=$1; while [ "$ap" != / ]; do [ ! -L "$ap" ] || return 1; ap=${ap%/*}; [ -n "$ap" ] || ap=/; done
+}
+readable_file() { absolute_safe "$1" && [ -f "$1" ] && [ -r "$1" ]; }
+# Content-dependent proofs are deliberately deferred to the parent, which
+# records the exact bounded snapshot hash. This callback inspects names only.
+readable_dir() { return 1; }
+file_size() { return 1; }
+absolute_safe "$p" || exit 0
+if discovery_postgresql_payload "$p"; then exit 0; fi
+discovery_lifecycle "$p" || native_fail
+case $DISCOVERY_LIFECYCLE in runtime) exit 1;; reference|historical_candidate|payload) exit 0;; *) native_fail;; esac
+SH
+  cat > "$S94_PRIVATE/discovery-find-prune-run.sh" <<'SH'
+#!/bin/sh
+workspace=$1; shift
+/bin/sh "$workspace/discovery-find-prune.sh" "$workspace" "$@"
+rc=$?
+case $rc in 0|1) exit "$rc";; *) printf 'error\n' >> "$workspace/native-prune-errors"; exit 0;; esac
+SH
+  # Paths arrive as argv, never executable text. No discovered content is read.
+  cat > "$S94_PRIVATE/discovery-find-emitter.sh" <<'SH'
+#!/bin/sh
+LC_ALL=C; export LC_ALL
+workspace=$1; raw=$2; maxbytes=$3; shift 3
+rawbytes=0
+if [ "$raw" = original ]; then IFS= read -r rawbytes < "$workspace/native-raw-bytes" || exit 75; fi
+for p do
+  if [ "$raw" = original ]; then
+    rawbytes=$((rawbytes+${#p}+1))
+    if [ "$rawbytes" -le "$maxbytes" ]; then printf '%s\000' "$p" >> "$workspace/discovery-entries" || exit 75
+    else : > "$workspace/native-raw-limited"; fi
+    continue
+  fi
+  case $p in /*) ;; *) printf 'U\tunsafe_name\n'; continue;; esac
+  case $p in *[[:cntrl:]]*) printf 'U\tunsafe_name\n'; continue;; esac
+  [ "${#p}" -le 4096 ] || { printf 'U\tunsafe_name\n'; continue; }
+  if [ -L "$p" ]; then printf 'L\t%s\n' "$p"
+  elif [ -d "$p" ]; then
+    if [ "$raw" = boundary ]; then printf 'B\t%s\n' "$p"; else printf 'D\t%s\n' "$p"; fi
+  elif [ -f "$p" ]; then printf 'F\t%s\n' "$p"; fi
+done
+if [ "$raw" = original ]; then printf '%s\n' "$rawbytes" > "$workspace/native-raw-bytes" || exit 75; fi
+SH
+  DISCOVERY_NATIVE_READY=yes
+}
+
+discovery_native_home() {
+  # A name-only native index avoids a shell/stat/catalog visit for every vendor
+  # distribution directory. Explicit custom/runtime roots keep their full views.
+  # Never put this narrower enumeration in the all-catalog directory cache.
+  [ "${DISCOVERY_NATIVE_READY:-no}" = yes ] && [ "$dscan_kind" = sas_home ] &&
+    [ "$dscan_depth" -eq 0 ] && [ "$dscan_offset" -eq 0 ] || return 1
+  # Equal/ancestor views require the shared portable enumeration. Strictly
+  # nested roots can own their independent portable subtrees: prune them from
+  # this narrower index, before even the original-mode name inventory action.
+  # This partitions physical entries without claiming recursive completion or
+  # losing arbitrary XML/configuration eligible only through a nested view.
+  while IFS="$TAB" read -r dn_viewkind dn_viewroot; do
+    if [ "$dn_viewkind" = sas_home ] && [ "$dn_viewroot" = "$dscan_root" ]; then continue; fi
+    case "$dscan_root/" in "$dn_viewroot/"*) return 1;; esac
+  done < "$S94_PRIVATE/discovery-roots"
+  dn_remaining=$((SCAN_SECONDS-(dscan_spent+dscan_now-dscan_start)/DISCOVERY_CLOCK_SCALE))
+  [ "$dn_remaining" -gt 0 ] || { discovery_check_time; return 0; }
+  printf '%s\n' "${DISCOVERY_ENTRY_BYTES:-0}" > "$S94_PRIVATE/native-raw-bytes"
+  rm -f "$S94_PRIVATE/native-raw-limited"
+  : > "$S94_PRIVATE/native-prune-errors"
+  set -- find "$dscan_root" -maxdepth "$((MAX_DEPTH+1))"
+  dn_nested_count=0
+  while IFS="$TAB" read -r dn_viewkind dn_viewroot; do
+    [ "$dn_viewroot" != "$dscan_root" ] || continue
+    case "$dn_viewroot/" in "$dscan_root/"*)
+      # -path interprets glob syntax even when its argv is shell-quoted. Escape
+      # every metacharacter so one selected root cannot hide a sibling tree.
+      dn_literal=$(printf '%s\n' "$dn_viewroot" | sed 's/[][\\*?]/\\&/g') || return 1
+      if [ "$dn_nested_count" -eq 0 ]; then set -- "$@" '(' -path "$dn_literal"
+      else set -- "$@" -o -path "$dn_literal"; fi
+      dn_nested_count=$((dn_nested_count+1));;
+    esac
+  done < "$S94_PRIVATE/discovery-roots"
+  if [ "$dn_nested_count" -gt 0 ]; then set -- "$@" ')' -prune -o '('; fi
+  dn_proven_count=0
+  while IFS="$TAB" read -r dn_lifecycle dn_boundary; do
+    [ "$dn_lifecycle" = reference ] || continue
+    case $dn_boundary in "$dscan_root"/*)
+      dn_literal=$(printf '%s\n' "$dn_boundary" | sed 's/[][\\*?]/\\&/g') || return 1
+      if [ "$dn_proven_count" -eq 0 ]; then set -- "$@" '(' -path "$dn_literal"
+      else set -- "$@" -o -path "$dn_literal"; fi
+      dn_proven_count=$((dn_proven_count+1));;
+    esac
+  done < "$S94_PRIVATE/discovery-proven-boundaries"
+  if [ "$dn_proven_count" -gt 0 ]; then
+    set -- "$@" ')' -exec /bin/sh "$S94_PRIVATE/discovery-find-emitter.sh" "$S94_PRIVATE" boundary "$MAX_FILE_BYTES" '{}' + -prune -o '('
+  fi
+  if [ "${FILE_CONTENT:-extracts}" = original ]; then
+    # A separate action preserves the existing NUL name inventory without
+    # promoting arbitrary binary files to candidates or directory context.
+    set -- "$@" -exec /bin/sh "$S94_PRIVATE/discovery-find-emitter.sh" "$S94_PRIVATE" original "$MAX_FILE_BYTES" '{}' +
+  fi
+  # Run the shared policy only for plausible boundary names. Preserve pruning
+  # before traversing Vault/Metadata snapshots, PostgreSQL data and known assets.
+  set -- "$@" '(' -type d '(' -iname product_data -o -iname 'sampleplans__*' -o -iname 'template_*' \
+    -o -name base -o -name global -o -name 'pg_*' -o -iname '[0-9][0-9][0-9][0-9]-*' \
+    -o -iname backup -o -iname old -o -iname original -o -iname '*.bak' -o -iname '*.old' -o -iname '*.orig' -o -name '*~' \
+    -o -iname sasstudiosessions -o -iname temp -o -iname work \
+    -o -ipath '*/webappserver/*/sas_webapps/*.war/resources' -o -ipath '*/webappserver/*/sas_webapps/*.war/html' \
+    -o -ipath '*/webappserver/*/sas_webapps/*.war/scripts' -o -ipath '*/webappserver/*/sas_webapps/*.war/images' \
+    -o -ipath '*/webappserver/*/sas_webapps/*.war/web-inf/lib' ')' \
+    -exec /bin/sh "$S94_PRIVATE/discovery-find-prune-run.sh" "$S94_PRIVATE" "$S94_PRIVATE/discovery-native-library.sh" '{}' ';' \
+    -exec /bin/sh "$S94_PRIVATE/discovery-find-emitter.sh" "$S94_PRIVATE" boundary "$MAX_FILE_BYTES" '{}' + -prune ')' -o '(' '(' -type d -o -type l
+    # Trusted catalog patterns provide all authoritative source basenames.
+    while IFS="$TAB" read -r dn_id dn_roles dn_kind dn_pattern dn_mode dn_need dn_sensitive dn_purpose; do
+      [ "$dn_kind" = sas_home ] || continue
+      set -- "$@" -o -iname "${dn_pattern##*/}"
+    done < "$CATALOG"
+    for dn_pattern in 'sasv9*.cfg' 'sasenv*' 'logconfig*.xml' 'log4j*.xml' 'install.properties' \
+      'DeploymentRegistry.txt' registry.xml plan.xml '*.response' '*.responsefile' 'SAS94_*.txt' \
+      sas.servers sas.servers.pre sas.servers.mid 'level_env*.sh' setenv.sh catalina.sh \
+      'MetadataServer*.sh' 'WorkspaceServer*.sh' 'PooledWorkspaceServer*.sh' 'StoredProcessServer*.sh' \
+      'BatchServer*.sh' 'SASBatch*.sh' 'ObjectSpawner*.sh' 'ConnectSpawner*.sh' 'ConnectServer*.sh' \
+      'OLAPServer*.sh' 'GridServer*.sh' 'SchedulingServer*.sh' DeploymentTesterServer.sh \
+      RemoteServices.sh IRStudio.sh 'webinfdsvrc*.sh' 'aacmndbsvrc*.sh' 'dcmcomdsvrc*.sh' \
+      tcruntime-ctl.sh hq-agent.sh hq-server.sh geode-locator.sh '*autoexec*.sas' \
+      lsf.shared 'lsf.cluster.*' lsb.queues lsb.hosts lsb.params; do
+      set -- "$@" -o -iname "$dn_pattern"
+    done
+  set -- "$@" ')' -exec /bin/sh "$S94_PRIVATE/discovery-find-emitter.sh" "$S94_PRIVATE" extracts "$MAX_FILE_BYTES" '{}' + ')'
+  if [ "$dn_proven_count" -gt 0 ]; then set -- "$@" ')'; fi
+  if [ "$dn_nested_count" -gt 0 ]; then set -- "$@" ')'; fi
+  run_bounded discovery_home_names "$dn_remaining" "$@"
+  dn_state=$CMD_STATE dn_rc=$CMD_RC
+  if [ -s "$S94_PRIVATE/native-prune-errors" ]; then
+    event component_discovery partial native_boundary_policy_failed "$dscan_root"
+    dn_state=partial
+  fi
+  if [ "${FILE_CONTENT:-extracts}" = original ]; then
+    IFS= read -r DISCOVERY_ENTRY_BYTES < "$S94_PRIVATE/native-raw-bytes"
+    if [ -f "$S94_PRIVATE/native-raw-limited" ]; then
+      DISCOVERY_ENTRY_LIMITED=yes
+      event component_discovery partial raw_directory_entries_byte_limit "$dscan_root"
+    fi
+  fi
+  if [ "$dn_state" != completed ]; then
+    event component_discovery partial "native_name_discovery_incomplete_exit_$dn_rc" "$dscan_root"
+    return 1
+  fi
+  # A fast child may exit between runner polls. Validate its final output too.
+  if ! file_size "$CMD_OUT" || [ "$FSIZE" -gt "$MAX_FILE_BYTES" ]; then
+    event component_discovery partial native_name_index_byte_limit "$dscan_root"; return 1
+  fi
+  cp "$CMD_OUT" "$S94_PRIVATE/discovery-native-index" || { event component_discovery failed native_index_copy_failed "$dscan_root"; return 0; }
+  # Keep candidate ancestry, topology signatures and the literal log-directory
+  # names exported below, even with no candidate files. Names do not prove use.
+  if ! S94_NATIVE_ROOT=$dscan_root awk -F '\t' -v maxdepth="$MAX_DEPTH" '
+    function keep(p, q) {while(p!=root && index(p,root "/")==1){selected[p]=1;q=p;sub(/\/[^\/]*$/,"",p);if(q==p)break}}
+    BEGIN {root=ENVIRON["S94_NATIVE_ROOT"]}
+    FNR==NR {if($0~/c_named\["/){s=$0;sub(/^.*c_named\["/,"",s);sub(/".*$/,"",s);named[s]=1}next}
+    $1=="U" {unsafe++;next}
+    $1=="B" {kind[$2]="D";keep($2);next}
+    $1=="F" || $1=="L" {kind[$2]=$1;keep($2);next}
+    $1=="D" {kind[$2]=$1;tail=substr($2,length(root)+2);depth=gsub(/\//,"/",tail)+1;b=tolower($2);sub(/^.*\//,"",b);parent=tolower($2);sub(/\/[^\/]*$/,"",parent);sub(/^.*\//,"",parent)
+      if(depth==1 || depth==maxdepth+1 || $2~/\/(Logs|logs)$/ || b in named || b~/^lev[0-9]+$/ || parent=="webappserver" || (b=="9.4" && parent=="sasfoundation") || b=="product_data" || b~/^sampleplans__/ || b~/^template_(unx|win|usermods)$/) keep($2)
+    }
+    END {if(unsafe)print "0\tU\t" unsafe;for(p in selected){tail=substr(p,length(root)+2);depth=gsub(/\//,"/",tail)+1;if(kind[p]!="")print depth "\t" kind[p] "\t" p}}
+  ' "$COMPONENTS_AWK" "$S94_PRIVATE/discovery-native-index" > "$S94_PRIVATE/discovery-native-unsorted"; then
+    event component_discovery failed native_index_projection_failed "$dscan_root"; return 0
+  fi
+  if ! sort -t "$TAB" -k1,1n -k3,3 "$S94_PRIVATE/discovery-native-unsorted" > "$S94_PRIVATE/discovery-native-selected"; then
+    event component_discovery failed native_index_sort_failed "$dscan_root"; return 0
+  fi
+  : > "$S94_PRIVATE/discovery-native-blocked"
+  dn_root=$dscan_root
+  while IFS="$TAB" read -r dn_depth dn_type dscan_path; do
+    if [ "$dn_type" = U ]; then event component_discovery partial "native_unsafe_names_excluded=$dscan_path" "$dn_root"; continue; fi
+    discovery_check_time || return 0
+    dn_blocked=no
+    while IFS= read -r dn_boundary; do case $dscan_path in "$dn_boundary"/*) dn_blocked=yes; break;; esac; done < "$S94_PRIVATE/discovery-native-blocked"
+    [ "$dn_blocked" = no ] || continue
+    if ! absolute_safe "$dscan_path"; then
+      event component_discovery not_available unsafe_path_or_symlink "$dscan_path"
+      if [ -L "$dscan_path" ] && clean_text "$dscan_path"; then
+        printf 'entry\t%s\t%s\tsymlink\t%s\tnot_available\t\t\tinventory\tdiscovery_symlink\tcustom\truntime\n' "$dscan_kind" "$dn_root" "$dscan_path" >> "$S94_PRIVATE/discovery-observations"
+      fi
+      continue
+    fi
+    if discovery_postgresql_payload "$dscan_path"; then
+      event component_discovery not_applicable postgresql_data_payload_excluded "$dscan_path"
+      [ "$dn_type" != D ] || printf '%s\n' "$dscan_path" >> "$S94_PRIVATE/discovery-native-blocked"
+      continue
+    fi
+    dscan_dir=${dscan_path%/*}
+    discovery_directory_views
+    if [ "$dn_type" = F ]; then
+      discovery_report_candidate "$dscan_path" || continue
+      discovery_file_views
+      [ "$DISCOVERY_FILE_ELIGIBLE" = yes ] || continue
+    fi
+    SCAN_ENTRIES=$((SCAN_ENTRIES+1))
+    if [ "$SCAN_ENTRIES" -gt "$MAX_FILES" ]; then SCAN_EXHAUSTED=yes; event component_discovery partial entry_limit "$dn_root"; return 0; fi
+    discovery_lifecycle "$dscan_path"
+    dscan_state=completed
+    if [ "$dn_type" = D ]; then
+      if ! readable_dir "$dscan_path"; then
+        dscan_state=partial; event component_discovery partial unreadable_directory "$dscan_path"
+        printf '%s\n' "$dscan_path" >> "$S94_PRIVATE/discovery-native-blocked"
+      elif [ "$DISCOVERY_LIFECYCLE" != runtime ]; then
+        dscan_state=partial; event component_discovery partial "${DISCOVERY_LIFECYCLE}_subtree_not_inspected" "$dscan_path"
+        printf '%s\n' "$dscan_path" >> "$S94_PRIVATE/discovery-native-blocked"
+      elif [ "$dn_depth" -gt "$MAX_DEPTH" ]; then
+        dscan_state=partial; event component_discovery partial depth_limit "$dscan_path"
+      fi
+      printf 'entry\t%s\t%s\tdirectory\t%s\t%s\t\t\t\t\t\t%s\n' "$dscan_kind" "$dn_root" "$dscan_path" "$dscan_state" "$DISCOVERY_LIFECYCLE" >> "$S94_PRIVATE/discovery-observations"
+    elif [ "$dn_type" = F ] && [ -f "$dscan_path" ]; then
+      dscan_bytes=; [ -r "$dscan_path" ] || dscan_state=not_available
+      if file_size "$dscan_path"; then dscan_bytes=$FSIZE; else dscan_state=not_available; fi
+      while IFS="$TAB" read -r dv_kind dv_root dv_mode dv_rule dv_roles; do
+        [ "$dv_mode" != - ] || dv_mode=; [ "$dv_rule" != - ] || dv_rule=; [ "$dv_roles" != - ] || dv_roles=
+        printf 'entry\t%s\t%s\tfile\t%s\t%s\t%s\t\t%s\t%s\t%s\t%s\n' "$dv_kind" "$dv_root" "$dscan_path" "$dscan_state" "$dscan_bytes" "$dv_mode" "$dv_rule" "$dv_roles" "$DISCOVERY_LIFECYCLE" >> "$S94_PRIVATE/discovery-observations"
+      done < "$S94_PRIVATE/discovery-file-views"
+    fi
+  done < "$S94_PRIVATE/discovery-native-selected"
+  if [ "$dn_nested_count" -gt 0 ]; then
+    event component_discovery completed "native_nested_root_views_deferred=$dn_nested_count" "$dn_root"
+  fi
+  event component_discovery completed native_sas_home_name_discovery_completed "$dn_root"
+  return 0
+}
+
 discovery_scan_directory() {
     if ! readable_dir "$dscan_dir"; then event component_discovery partial unreadable_directory "$dscan_dir"; return; fi
+    discovery_prepare_home_boundaries
+    discovery_native_home && return 0
+    if [ -f "$S94_PRIVATE/discovery-completed-directory-paths" ] &&
+        grep -F -x "$dscan_dir" "$S94_PRIVATE/discovery-completed-directory-paths" >/dev/null 2>&1; then
+      DISCOVERY_REUSED_DIRECTORIES=$((${DISCOVERY_REUSED_DIRECTORIES:-0}+1))
+      return
+    fi
+    discovery_directory_views
     dscan_position=0 dscan_chunk=0
     for dscan_path in "$dscan_dir"/* "$dscan_dir"/.[!.]* "$dscan_dir"/..?*; do
       [ -e "$dscan_path" ] || [ -L "$dscan_path" ] || continue
@@ -355,16 +1213,11 @@ discovery_scan_directory() {
         return
       fi
       dscan_chunk=$((dscan_chunk+1))
-      # Every enumerated entry still contributes to the time limit and fair
-      # directory cursor. Only report candidates consume the file-entry budget.
-      # Otherwise thousands of JARs can prevent sasenv/usermods from being read.
-      dscan_now=$(date +%s 2>/dev/null)
-      case $dscan_start:$dscan_now in *[!0-9:]*|:) ;; *)
-        if [ $((dscan_spent+dscan_now-dscan_start)) -ge "$SCAN_SECONDS" ]; then
-          : > "$S94_PRIVATE/discovery-timeout-$dscan_id"
-          event component_discovery partial active_scan_time_limit "$dscan_root"; return
-        fi;;
-      esac
+      # Check every chunk and every eligible entry. The bounded chunk of at
+      # most 128 ignored names has no catalog parsing or content reads; its
+      # elapsed time still counts against this root at the next clock check.
+      # Large binary directories must not spend a subprocess per ignored name.
+      if [ "$dscan_chunk" -eq 1 ]; then discovery_check_time || return 0; fi
       if [ "${FILE_CONTENT:-extracts}" = original ] && [ "${DISCOVERY_ENTRY_LIMITED:-no}" != yes ]; then
         DISCOVERY_ENTRY_BYTES=$((${DISCOVERY_ENTRY_BYTES:-0}+${#dscan_path}+1))
         if [ "$DISCOVERY_ENTRY_BYTES" -le "$MAX_FILE_BYTES" ]; then
@@ -375,6 +1228,7 @@ discovery_scan_directory() {
         fi
       fi
       if [ ! -d "$dscan_path" ] && ! discovery_report_candidate "$dscan_path"; then continue; fi
+      if [ "$dscan_chunk" -ne 1 ]; then discovery_check_time || return 0; fi
       if ! absolute_safe "$dscan_path"; then
         event component_discovery not_available unsafe_path_or_symlink "$dscan_path"
         if [ -L "$dscan_path" ] && clean_text "$dscan_path"; then
@@ -387,26 +1241,8 @@ discovery_scan_directory() {
         continue
       fi
       if [ -f "$dscan_path" ]; then
-        discovery_lookup_file "$dscan_kind" "${dscan_path#"$dscan_root/"}"
-        report_file_allowed "$dscan_path" "$DL_MODE" || continue
-        # Generic technical configuration belongs to configured/custom roots;
-        # SASHome/depot payload XML needs a catalog rule or distinctive name.
-        if [ -z "$DL_MODE" ]; then
-          case $dscan_kind:$rf_base in
-            config:*.cfg|config:*.conf|config:*.xml|config:*.properties|\
-            additional:*.cfg|additional:*.conf|additional:*.xml|additional:*.properties|\
-            grid:*.cfg|grid:*.conf|grid:*.xml|grid:*.properties) ;;
-            *:sasv9*.cfg|*:sasenv*|*:logconfig*.xml|*:log4j*.xml|*:install.properties|\
-            *:deploymentregistry.txt|*:registry.xml|*:plan.xml|*:*.response|*:*.responsefile|*:sas94_*.txt|\
-            *:sas.servers|*:sas.servers.pre|*:sas.servers.mid|*:level_env*.sh|*:setenv.sh|*:catalina.sh|\
-            *:metadataserver*.sh|*:workspaceserver*.sh|*:pooledworkspaceserver*.sh|*:storedprocessserver*.sh|\
-            *:batchserver*.sh|*:sasbatch*.sh|*:objectspawner*.sh|*:connectspawner*.sh|*:connectserver*.sh|\
-            *:olapserver*.sh|*:gridserver*.sh|*:schedulingserver*.sh|*:deploymenttesterserver.sh|\
-            *:remoteservices.sh|*:irstudio.sh|*:webinfdsvrc*.sh|*:aacmndbsvrc*.sh|*:dcmcomdsvrc*.sh|*:tcruntime-ctl.sh|*:hq-agent.sh|*:hq-server.sh|\
-            *:geode-locator.sh|*:*autoexec*.sas|*:lsf.shared|*:lsf.cluster.*|*:lsb.queues|*:lsb.hosts|*:lsb.params) ;;
-            *) continue;;
-          esac
-        fi
+        discovery_file_views
+        [ "$DISCOVERY_FILE_ELIGIBLE" = yes ] || continue
       fi
       SCAN_ENTRIES=$((SCAN_ENTRIES+1))
       if [ "$SCAN_ENTRIES" -gt "$MAX_FILES" ]; then SCAN_EXHAUSTED=yes; event component_discovery partial entry_limit "$dscan_root"; return; fi
@@ -418,19 +1254,45 @@ discovery_scan_directory() {
           event component_discovery partial "${DISCOVERY_LIFECYCLE}_subtree_not_inspected" "$dscan_path"
         elif [ "$dscan_depth" -lt "$MAX_DEPTH" ]; then
           printf '%s\t%s\t%s\t%s\t0\t%s\n' "$dscan_id" "$dscan_kind" "$dscan_root" "$((dscan_depth+1))" "$dscan_path" >> "$S94_PRIVATE/discovery-queue"
+        elif grep -F -x "$dscan_path" "$S94_PRIVATE/discovery-completed-directory-paths" >/dev/null 2>&1; then
+          event component_discovery completed depth_boundary_covered_by_completed_directory_scan "$dscan_path"
         else dscan_state=partial; event component_discovery partial depth_limit "$dscan_path"; fi
         printf 'entry\t%s\t%s\tdirectory\t%s\t%s\t\t\t\t\t\t%s\n' "$dscan_kind" "$dscan_root" "$dscan_path" "$dscan_state" "$DISCOVERY_LIFECYCLE" >> "$S94_PRIVATE/discovery-observations"
       elif [ -f "$dscan_path" ]; then
         dscan_state=completed; dscan_bytes=
         [ -r "$dscan_path" ] || dscan_state=not_available
         if file_size "$dscan_path"; then dscan_bytes=$FSIZE; else dscan_state=not_available; fi
-        printf 'entry\t%s\t%s\tfile\t%s\t%s\t%s\t\t%s\t%s\t%s\t%s\n' "$dscan_kind" "$dscan_root" "$dscan_path" "$dscan_state" "$dscan_bytes" "$DL_MODE" "$DL_RULE" "$DL_ROLES" "$DISCOVERY_LIFECYCLE" >> "$S94_PRIVATE/discovery-observations"
+        while IFS="$TAB" read -r dv_kind dv_root dv_mode dv_rule dv_roles; do
+          [ "$dv_mode" != - ] || dv_mode=; [ "$dv_rule" != - ] || dv_rule=; [ "$dv_roles" != - ] || dv_roles=
+          printf 'entry\t%s\t%s\tfile\t%s\t%s\t%s\t\t%s\t%s\t%s\t%s\n' "$dv_kind" "$dv_root" "$dscan_path" "$dscan_state" "$dscan_bytes" "$dv_mode" "$dv_rule" "$dv_roles" "$DISCOVERY_LIFECYCLE" >> "$S94_PRIVATE/discovery-observations"
+        done < "$S94_PRIVATE/discovery-file-views"
       fi
     done
+    printf '%s\n' "$dscan_dir" >> "$S94_PRIVATE/discovery-completed-directory-paths"
+    printf '%s\t%s\n' "$dscan_dir" "$dscan_root" >> "$S94_PRIVATE/discovery-completed-directories"
 }
 
 discovery_scan_roots() {
   : > "$S94_PRIVATE/discovery-queue"
+  : > "$S94_PRIVATE/discovery-completed-directory-paths"
+  : > "$S94_PRIVATE/discovery-completed-directories"
+  : > "$S94_PRIVATE/discovery-proven-boundaries"
+  : > "$S94_PRIVATE/discovery-boundary-proofs"
+  : > "$S94_PRIVATE/discovery-boundary-prepared-homes"
+  discovery_boundary_validator_prepare
+  DISCOVERY_REUSED_DIRECTORIES=0
+  # Every matching root for one path is an ancestor of that path; longer roots
+  # are therefore deeper. Sort once, not once per directory or file.
+  awk -F '\t' '{print length($2) "\t" NR "\t" $1 "\t" $2}' "$S94_PRIVATE/discovery-roots" |
+    sort -k1,1nr -k2,2n > "$S94_PRIVATE/discovery-ordered-view-roots"
+  DISCOVERY_CLOCK=proc DISCOVERY_CLOCK_SCALE=100
+  if ! discovery_clock; then DISCOVERY_CLOCK=wall DISCOVERY_CLOCK_SCALE=1; fi
+  DISCOVERY_CATALOG_DIRECTORY=$S94_PRIVATE/discovery-catalog
+  mkdir -m 700 "$DISCOVERY_CATALOG_DIRECTORY" || fail 'Não foi possível preparar o catálogo de descoberta.'
+  for dc_kind in config sas_home depot grid logs additional; do
+    awk -F '\t' -v kind="$dc_kind" 'NR==1 || $3==kind' "$CATALOG" > "$DISCOVERY_CATALOG_DIRECTORY/$dc_kind" || fail 'Não foi possível selecionar o catálogo de descoberta.'
+  done
+  discovery_native_prepare
   dscan_id=0 SCAN_EXHAUSTED=no
   # Seed every root before descending into any of them. A template/asset root
   # explicitly supplied by an operator still remains an inventoried boundary.
@@ -453,15 +1315,25 @@ discovery_scan_roots() {
   done < "$S94_PRIVATE/discovery-roots"
   while IFS="$TAB" read -r dscan_id dscan_kind dscan_root dscan_depth dscan_offset dscan_dir; do
     [ ! -f "$S94_PRIVATE/discovery-timeout-$dscan_id" ] || continue
-    dscan_spent=$(cat "$S94_PRIVATE/discovery-time-$dscan_id")
-    dscan_start=$(date +%s 2>/dev/null)
+    IFS= read -r dscan_spent < "$S94_PRIVATE/discovery-time-$dscan_id"
+    if ! discovery_clock; then
+      event component_discovery partial scan_clock_unavailable "$dscan_root"
+      : > "$S94_PRIVATE/discovery-timeout-$dscan_id"
+      continue
+    fi
+    dscan_start=$dscan_now
     discovery_scan_directory
-    dscan_now=$(date +%s 2>/dev/null)
+    if ! discovery_clock; then
+      event component_discovery partial scan_clock_unavailable "$dscan_root"
+      : > "$S94_PRIVATE/discovery-timeout-$dscan_id"
+      continue
+    fi
     case $dscan_start:$dscan_now in *[!0-9:]*|:) ;; *)
       if [ "$dscan_now" -ge "$dscan_start" ]; then printf '%s\n' "$((dscan_spent+dscan_now-dscan_start))" > "$S94_PRIVATE/discovery-time-$dscan_id"; fi;;
     esac
     [ "$SCAN_EXHAUSTED" = no ] || break
   done < "$S94_PRIVATE/discovery-queue"
+  event component_discovery completed "overlapping_directory_enumerations_reused=$DISCOVERY_REUSED_DIRECTORIES"
 }
 
 discovery_classify() {
@@ -613,6 +1485,18 @@ collect_discovered_files() {
 }
 
 export_discovered_components() {
+  # Derived directory metadata only; roots/views and reuse remain reviewable in
+  # extracts packages as well as original packages. No source contents here.
+  if [ -f "$S94_PRIVATE/discovery-completed-directories" ]; then
+    printf 'Directory\tEnumeration root\n' > "$OUT/reports/discovery-directory-scans.txt"
+    cat "$S94_PRIVATE/discovery-completed-directories" >> "$OUT/reports/discovery-directory-scans.txt"
+    printf 'Catalog view\tSelected root\n' > "$OUT/reports/discovery-catalog-views.txt"
+    cat "$S94_PRIVATE/discovery-roots" >> "$OUT/reports/discovery-catalog-views.txt"
+  fi
+  if [ -s "$S94_PRIVATE/discovery-boundary-proofs" ]; then
+    printf 'Boundary\tFamily\tProof source\tBytes\tSHA-256\tLine\n' > "$OUT/reports/discovery-boundary-proofs.txt"
+    cat "$S94_PRIVATE/discovery-boundary-proofs" >> "$OUT/reports/discovery-boundary-proofs.txt"
+  fi
   if [ "${FILE_CONTENT:-extracts}" = original ]; then
     for dc_input in observations roots outcomes endpoints plan entries; do
       dc_extension=tsv; [ "$dc_input" != entries ] || dc_extension=nul

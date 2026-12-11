@@ -15,28 +15,35 @@ def lasr_property_allowed(key, value):
 
 def import_lasr_properties(metadata):
     """Join selected Property rows only through a SASIOLA owner's Properties edge."""
+    from .capture_scope import query_capture_scope
     def ident(uri):
         match=re.search(r'([A-Za-z0-9]+\.[A-Za-z0-9]+)$',uri or '')
         return match[1] if match else uri
     attrs=defaultdict(list);links=[]
     for row in metadata.r.inventory.get('metadata_rows',[]):
         if row.get('status')!='confirmed':continue
-        if row.get('association')=='Properties' and row.get('query_type')=='ServerComponent':
-            links.append(row)
+        scope=query_capture_scope(row,metadata.source_catalog)
+        # A query host is an evidence boundary, not the LASR machine identity.
+        if not scope[1] or not scope[2]:continue
+        if (row.get('association')=='Properties' and row.get('query_type')=='ServerComponent'
+                and row.get('uri') and row.get('target_uri')):
+            links.append((scope,row))
         if (row.get('query_type')=='Property' and row.get('record_status')=='ok'
                 and str(row.get('return_code')) in {'0','0.0'}):
-            attrs[(ident(row.get('uri')),row.get('attribute'))].append(row)
-    for link in links:
-        oid=ident(link.get('uri'));target=ident(link.get('target_uri'))
-        if str(metadata.attr(oid,'ClassIdentifier').get('value')).lower()!='sasiola':continue
-        names=attrs[(target,'PropertyName')]
+            attrs[(scope,ident(row.get('uri')),row.get('attribute'))].append(row)
+    for scope,link in links:
+        original_oid=ident(link.get('uri'))
+        oid=metadata.object_id(original_oid,link);target=ident(link.get('target_uri'))
+        owner=metadata.attr(oid,'ClassIdentifier')
+        if str(owner.get('value')).lower()!='sasiola':continue
+        names=attrs[(scope,target,'PropertyName')]
         key=metadata.record(names,[r.get('value') for r in names],'Explicit LASR PropertyName')
         key=key.get('value')
         if key not in LASR_PROPERTIES:continue
-        for value in attrs[(target,'DefaultValue')]:
+        for value in attrs[(scope,target,'DefaultValue')]:
             if not lasr_property_allowed(key,value.get('value')):continue
-            sources=[r['source'] for r in [link,*names] if r.get('source')]
-            metadata.properties[(oid,key)].append({**value,'object_id':oid,'key':key,
+            sources=[*owner.get('sources',[]),*[r['source'] for r in [link,*names] if r.get('source')]]
+            metadata.properties[(oid,key)].append({**value,'object_id':oid,'original_object_id':original_oid,'key':key,
                 'sources':sources,'property_object_id':target,'evidence_class':'configured_metadata'})
 
 

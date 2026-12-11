@@ -128,7 +128,8 @@ def test_sources_without_aggregate_inputs_keep_their_existing_reference_shape(tm
     bundle = _adapt_collection(collected, package)
     fact = next(row for row in bundle['facts'] if row['key'] == 'system.hostname')
     assert set(fact['source']) == {'source_id', 'path', 'relative_path', 'sha256', 'locator',
-                                  'line', 'command', 'collected_at'}
+                                  'line', 'command', 'collected_at', 'hash_basis'}
+    assert fact['source']['hash_basis'] == 'source_content'
     assert all('input_sources' not in source for source in bundle['sources'])
 
 

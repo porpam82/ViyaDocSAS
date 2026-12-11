@@ -172,9 +172,33 @@ function rs_problem(reason, line,    previous) {
 function rs_finish_file() {
     if (rs_buffer != "") rs_problem("incomplete_csv_record", rs_start)
     if (rs_base in rs_expected && !rs_header_done) rs_problem("missing_csv_header", 1)
+    if (rs_base == "setinit.log") rs_setinit_eof = 1
 }
 
 function rs_trim(text) { sub(/^[[:space:]]+/, "", text); sub(/[[:space:]]+$/, "", text); return text }
+
+function rs_hpmc_url(value,    authority,name,port,path,n,a,i,encoded) {
+    if (length(value)>2048 || tolower(value) !~ /^https?:\/\/[a-z0-9][a-z0-9.-]*(:[0-9]+)?(\/[a-z0-9._~%+\/-]*)?$/) return 0
+    authority=value;sub(/^[^:]+:\/\//,"",authority);sub(/\/.*$/,"",authority)
+    path=value;sub(/^[^:]+:\/\/[^\/]+/,"",path)
+    encoded=path;gsub(/%[0-9A-Fa-f][0-9A-Fa-f]/,"",encoded)
+    if (index(encoded,"%")) return 0
+    name=authority
+    if (index(authority,":")) {
+        port=authority;sub(/^.*:/,"",port);sub(/:.*$/,"",name)
+        if (length(port)>5 || port+0<1 || port+0>65535) return 0
+    }
+    sub(/[.]$/,"",name)
+    if (length(name)>253) return 0
+    n=split(name,a,".")
+    if (name ~ /^[0-9.]+$/) {
+        if (n!=4) return 0
+        for(i=1;i<=n;i++) if (a[i]=="" || length(a[i])>3 || a[i]+0>255) return 0
+    } else for(i=1;i<=n;i++) {
+        if (length(a[i])>63 || a[i] !~ /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$/) return 0
+    }
+    return n>0
+}
 
 function rs_type_allowed(type) {
     return index(" Machine ServerContext LogicalServer ServerComponent SASClientConnection TCPIPConnection SASLibrary Directory DatabaseSchema DatabaseCatalog IdentityGroup RepositoryBase ServiceType Tree SoftwareComponent DeployedComponent ServiceComponent Property Person AuthenticationDomain ", " " type " ") > 0
@@ -258,7 +282,7 @@ function rs_report_allowed(name, cls,    key) {
     if (cls=="evmkitevp" && index(" evmkitevp.db.userid "," " key " ")) return 1
     if (cls=="flexthemes" && index(" webapp.flexthemes.db.userid "," " key " ")) return 1
     if (cls=="hyperagntc" && index(" hyperagntc.admin.userid hyperagntc.short.admin.userid "," " key " ")) return 1
-    if (cls=="sasinfrastructuredata" && index(" iomsrv.webinfdsvrc.userid "," " key " ")) return 1
+    if (cls=="sasinfrastructuredata" && index(" aacmndbsvrc.dbms.admin.userid dcmcomdsvrc.admin.userid iomsrv.webinfdsvrc.userid "," " key " ")) return 1
     if (cls=="searchsas" && index(" searchsas.login.userid "," " key " ")) return 1
     if (cls=="vfabrcersvrc" && index(" vfabrcersvrc.response.user "," " key " ")) return 1
     if (cls=="vfabrchyperc" && index(" vfabrchyperc.dbms.admin.userid vfabrchyperc.server.admin.userid vfabrchyperc.server.database.user vfabrchyperc.server.database.userid vfabrchyperc.server.short.admin.userid "," " key " ")) return 1
@@ -273,7 +297,7 @@ function rs_report_allowed(name, cls,    key) {
     if (cls=="hyperagntc" && index(" hyperagntc.agent.setup.agentPort "," " key " ")) return 1
     if (cls=="iom spawner" && index(" spawner.objectspawnr.host spawner.objectspawnr.portbank.port1 spawner.objectspawnr.portbank.port2 spawner.objectspawnr.portbank.port3 "," " key " ")) return 1
     if (cls=="jps" && index(" services.rmi.host services.rmi.port "," " key " ")) return 1
-    if (cls=="sasinfrastructuredata" && index(" iomsrv.webinfdsvrc.host iomsrv.webinfdsvrc.port "," " key " ")) return 1
+    if (cls=="sasinfrastructuredata" && index(" dcmcomdsvrc.host dcmcomdsvrc.port iomsrv.webinfdsvrc.host iomsrv.webinfdsvrc.port server.aacmndbsvrc.host server.aacmndbsvrc.port "," " key " ")) return 1
     if (cls=="txainfretsrv" && index(" txainfretsrv.crawler.admin.port txainfretsrv.index.builder.port txainfretsrv.pipeline.server.admin.port txainfretsrv.pipeline.server.port txainfretsrv.pipeline.server.web.admin.port txainfretsrv.proxy.server.admin.port txainfretsrv.proxy.server.port txainfretsrv.proxy.server.web.admin.port txainfretsrv.qs.server.port txainfretsrv.qs.server.udp.port txainfretsrv.query.server.port txainfretsrv.query.web.server.port txainfretsrv.server.host txainfretsrv.server.port "," " key " ")) return 1
     if (cls=="vfabrchyperc" && index(" vfabrchyperc.dbms.host vfabrchyperc.server.database.server.port vfabrchyperc.server.multicast.port vfabrchyperc.server.webapp.port vfabrchyperc.server.webapp.secure.port "," " key " ")) return 1
     if (cls=="wipschedsvcs" && index(" wipschedsvcs.cache.locator.host wipschedsvcs.cache.locator.port "," " key " ")) return 1
@@ -356,6 +380,15 @@ function rs_record(n, line,    i,column,value,json,key,status,oldhost,valid,uri,
         if (rs_row["attribute"] == "DefaultValue") {
             propertyname = tolower(rs_property[rs_row["uri"]])
             gsub(/[_ .-]/, "", propertyname)
+            if ((propertyname == "command" || propertyname == "cmdline") &&
+                (rs_row["source"] != "METADATA_GETATTR; launch-script projection only; command arguments omitted" ||
+                 rs_row["value"] !~ /^\/.*\.sh$/ ||
+                 rs_row["value"] ~ /[\\$`;&|<>()\047\042[:cntrl:]]|(^|\/)\.\.(\/|$)|\.sh[[:space:]]/)) {
+                rs_problem("invalid_launch_script_projection",line)
+                rs_row["value"] = ""
+                rs_redacted["value"] = 1
+                valid = 0
+            }
             if ((propertyname == "smpmode" && rs_row["value"] !~ /^[01]$/) ||
                 ((propertyname == "install" || propertyname == "path") &&
                  (rs_row["value"] !~ /^\// || rs_row["value"] ~ /[\\$`[:cntrl:]]|(^|\/)\.\.(\/|$)/))) {
@@ -364,7 +397,14 @@ function rs_record(n, line,    i,column,value,json,key,status,oldhost,valid,uri,
                 rs_redacted["value"] = 1
                 valid = 0
             }
-            if (!index(" hostname host port tcpport metaport serverport configdir configurationdirectory workingdirectory logdir sasroot sashome sasconfig contextname servertype smpmode install path ", " " propertyname " ")) {
+            if (propertyname == "vaahpmcurl" && !rs_hpmc_url(rs_row["value"])) {
+                rs_problem("invalid_hpmc_url_property_value",line)
+                rs_row["value"] = ""
+                rs_redacted["value"] = 1
+                valid = 0
+            }
+            if (!index(" hostname host port tcpport metaport serverport configdir configurationdirectory workingdirectory logdir logext outputdir outdir directory loadbalancing loadbalance command cmdline sasroot sashome sasconfig contextname servertype smpmode install path vaahpmcurl ", " " propertyname " ") ||
+                (propertyname=="vaahpmcurl" && tolower(rs_property[rs_row["uri"]])!="vaa.hpmc.url")) {
                 rs_problem("unapproved_property_value_omitted", line)
                 rs_row["value"] = ""
                 rs_redacted["value"] = 1
@@ -417,6 +457,7 @@ function rs_record(n, line,    i,column,value,json,key,status,oldhost,valid,uri,
 
 function rs_log(text, line,    clean,name,value,field,k) {
     if (text ~ /^[[:space:]]*ERROR([[:space:]:]|$)/) rs_log_error = 1
+    if (rs_base == "setinit.log" && rs_setinit_products(text, line)) return
     if (!safe(text)) return
     clean = rs_trim(text)
     if (rs_base == "product-status.log") {
@@ -471,13 +512,120 @@ function rs_log(text, line,    clean,name,value,field,k) {
             rs_license[field] = value
             rs_license_line[field] = line
             rs_license_source = source
+            rs_license_sha = source_sha
         }
     }
 }
 
-function rs_emit_logs(    oldhost,oldsource,i,j,names,field,k,json,lines,conflicts,status,n) {
+function rs_setinit_problem(reason, line) {
+    if (!rs_setinit_bad) rs_problem(reason, line)
+    rs_setinit_bad = 1
+}
+
+function rs_setinit_date(value,    day,month,year,days) {
+    if (value !~ /^[0-9][0-9][A-Z][A-Z][A-Z][0-9][0-9][0-9][0-9]$/) return 0
+    day=substr(value,1,2)+0;month=substr(value,3,3);year=substr(value,6,4)+0
+    if (index(" JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC "," " month " ")==0) return 0
+    days=month=="FEB" ? (year%4==0 && (year%100!=0 || year%400==0) ? 29 : 28) : (month=="APR" || month=="JUN" || month=="SEP" || month=="NOV" ? 30 : 31)
+    return day>=1 && day<=days && year>=1900
+}
+
+# Selected runtime licence products stay inside their own SETINIT observation.
+# No supplied SID fields, executable SAS statements or order numbers are joined.
+function rs_setinit_products(text, line,    clean,value,name,date,cpu,i,key) {
+    rs_setinit_lastline=line
+    # Charge every original line, including recognized headings and page
+    # separators, before trimming or any early return can bypass the limits.
+    rs_setinit_bytes+=length(text)+1
+    if (rs_setinit_bytes>2097152 || length(text)>1024 ||
+        (rs_setinit_start && line-rs_setinit_start>8192)) {
+        rs_setinit_seen=1;rs_setinit_problem("setinit_product_section_limit",line)
+        # Keep existing scalar-label parsing for subsequent bounded lines;
+        # only the product section is rejected after its budget is exhausted.
+        return length(text)>1024
+    }
+    clean=rs_trim(text)
+    if (clean ~ /^Original site validation data:?[.]?$/) {
+        if (rs_setinit_start) { rs_setinit_problem("setinit_multiple_validation_sections",line); return 1 }
+        rs_setinit_start=line;rs_setinit_source=source;rs_setinit_state=1
+        return 1
+    }
+    if (clean=="Product expiration dates:") {
+        rs_setinit_seen=1
+        if (rs_setinit_state!=1 || rs_setinit_header || !rs_setinit_site) {
+            rs_setinit_problem("setinit_unbound_product_section",line);return 1
+        }
+        rs_setinit_header=line;rs_setinit_state=2
+        return 1
+    }
+    if (clean ~ /^---/ && rs_setinit_state!=2) {
+        rs_setinit_seen=1;rs_setinit_problem("setinit_product_outside_section",line);return 1
+    }
+    if (!rs_setinit_start || rs_setinit_bad) return
+    # The SAS listing may repeat an exact page heading between product rows.
+    # Formfeed is accepted only as the leading page separator, never in a name.
+    value=text;sub(/^\f/,"",value)
+    if (value ~ /^[0-9]+[ \t]+The SAS System[ \t]+[0-9][0-9]?:[0-9][0-9][ \t]+[A-Za-z]+,[ \t]+[A-Za-z]+[ \t]+[0-9][0-9]?,[ \t]+[0-9][0-9][0-9][0-9][ \t]*$/) return 1
+    if (clean=="") return 1
+    if (!safe(text) || text ~ /[\000-\010\013-\037\177]/) {
+        rs_setinit_problem("setinit_unsafe_or_long_product_line",line);return 1
+    }
+    if (rs_setinit_state==1) {
+        if (clean ~ /^Site number:[ \t]*[0-9]+[.]?$/) {
+            value=clean;sub(/^Site number:[ \t]*/,"",value);sub(/[.]$/,"",value)
+            if (rs_setinit_site && value!=rs_setinit_site) rs_setinit_problem("setinit_conflicting_section_site",line)
+            else {rs_setinit_site=value;rs_setinit_site_line=line}
+        }
+        return
+    }
+    if (rs_setinit_state==3) {
+        if (clean ~ /^(real time|cpu time)[ \t]+[0-9.]+[ \t]+seconds$/) return 1
+        rs_setinit_problem("setinit_unrecognized_section_trailer",line);return
+    }
+    if (clean=="NOTE: PROCEDURE SETINIT used (Total process time):") {rs_setinit_state=3;return 1}
+    if (clean !~ /^---[^ \t].+[ \t]+[0-9][0-9][A-Z][A-Z][A-Z][0-9][0-9][0-9][0-9][ \t]+\(CPU [A-Za-z][A-Za-z0-9_-]*\)$/) {
+        rs_setinit_problem("setinit_unrecognized_product_line",line);return
+    }
+    cpu=clean;sub(/^.*\(CPU /,"",cpu);sub(/\)$/,"",cpu)
+    value=clean;sub(/[ \t]+\(CPU [A-Za-z][A-Za-z0-9_-]*\)$/, "", value)
+    date=substr(value,length(value)-8);name=substr(value,4,length(value)-12);name=rs_trim(name)
+    if (length(name)>256 || length(cpu)>64 || name !~ /^[A-Za-z0-9][A-Za-z0-9 .,/&()_+:-]*$/ || !safe(name) || !rs_setinit_date(date)) {
+        rs_setinit_problem("setinit_unsupported_product_fields",line);return
+    }
+    if (++rs_setinit_product_lines>4096) {rs_setinit_problem("setinit_product_count_limit",line);return}
+    key=tolower(name)
+    if (key in rs_setinit_index) {
+        i=rs_setinit_index[key]
+        if (rs_setinit_name[i]!=name || rs_setinit_expiry[i]!=date || rs_setinit_cpu[i]!=cpu) {
+            rs_setinit_problem("setinit_conflicting_product_fields",line);return
+        }
+        rs_setinit_lines[i]=rs_setinit_lines[i] "," line
+    } else {
+        if (rs_setinit_count>=1024) {rs_setinit_problem("setinit_product_count_limit",line);return}
+        i=++rs_setinit_count;rs_setinit_index[key]=i
+        rs_setinit_name[i]=name;rs_setinit_expiry[i]=date;rs_setinit_cpu[i]=cpu;rs_setinit_lines[i]=line
+    }
+    return 1
+}
+
+function rs_setinit_json(    complete,i,result,projection) {
+    if (!rs_setinit_seen) return ""
+    complete=rs_setinit_eof && rs_setinit_start && rs_setinit_header && rs_setinit_count && !rs_setinit_bad && !rs_log_error && !rs_failed && !rs_batch_error && !rs_runtime_host_conflict && rs_runtime_host!="" && \
+        rs_license_source==rs_setinit_source && !rs_license_conflict["site_number"] && rs_license["site_number"]==rs_setinit_site && \
+        rs_probe_ok["licence_status_log_routing"] && !rs_probe_bad["licence_status_log_routing"] && rs_probe_ok["licence_status"] && !rs_probe_bad["licence_status"]
+    if (!complete && !rs_setinit_bad) rs_setinit_problem("setinit_product_projection_incomplete",rs_setinit_header ? rs_setinit_header : rs_setinit_start)
+    result=",\"products\":["
+    if (complete) for (i=1;i<=rs_setinit_count;i++) {
+        result=result (i>1 ? "," : "") "{\"name\":" jquote(rs_setinit_name[i]) ",\"expiry_date\":" jquote(rs_setinit_expiry[i]) ",\"cpu\":" jquote(rs_setinit_cpu[i]) ",\"site_number\":" jquote(rs_setinit_site) ",\"lines\":[" rs_setinit_lines[i] "],\"section_header_line\":" rs_setinit_header "}"
+    }
+    projection="{\"kind\":\"setinit_product_expiration_v1\",\"complete\":" (complete ? "true" : "false") ",\"section_start_line\":" (rs_setinit_start+0) ",\"header_line\":" (rs_setinit_header+0) ",\"site_line\":" (rs_setinit_site_line+0) ",\"end_line\":" (rs_setinit_lastline+0) ",\"site_number\":" jquote(rs_setinit_site) ",\"closure\":\"end_of_file_and_successful_proc_status_required\"}"
+    return result "],\"runtime_product_projection\":" projection
+}
+
+function rs_emit_logs(    oldhost,oldsource,oldsha,i,j,names,field,k,json,lines,conflicts,status,n) {
     oldhost = host
     oldsource = source
+    oldsha = source_sha
     host = rs_runtime_host_conflict ? "" : rs_runtime_host
     n = split("custom_version image_version", names, " ")
     for (i = 1; i <= rs_product_current; i++) {
@@ -514,13 +662,15 @@ function rs_emit_logs(    oldhost,oldsource,i,j,names,field,k,json,lines,conflic
         k++
     }
     if (k) {
-        json = json ",\"field_lines\":" lines "},\"conflicting_fields\":[" conflicts "]}"
         source = rs_license_source
+        source_sha = rs_license_sha
+        json = json ",\"field_lines\":" lines "},\"conflicting_fields\":[" conflicts "]" rs_setinit_json() "}"
         status = rs_log_error || conflicts != "" || host == "" ? "inferred" : "confirmed"
         emit("sas.license", json, status, "sas_session", "SETINIT selected labels", 1)
     }
     host = oldhost
     source = oldsource
+    source_sha = oldsha
 }
 
 function rs_graph(line, valid,    uri,type,attr,k,n,target,association) {

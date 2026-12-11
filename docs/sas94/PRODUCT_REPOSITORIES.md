@@ -158,3 +158,80 @@ eight sourced paths. The previous seven table rows/header and all unrelated
 DOCX content are unchanged. Collector 5.2.14 package integrity and shell entry
 were verified. Evidence: `diagnostics/operations/sas94-metadata-backup-v33-20261111/`.
 Live SAS execution of the Note query remains untested here.
+
+## Product correction approved on 11 December 2026
+
+The report owner's new instruction changes the presentation policy for this
+location inventory. The historical deliveries and their review records above
+are retained; they do not authorize diagnostic prose or optional unresolved
+rows in newly generated Word tables.
+
+`RepositoryData.rows(host)` remains the complete evidence and editing model.
+`RepositoryData.report_rows(host)` is the shared full/targeted Word projection:
+
+- Display only a reliably established literal absolute Linux repository or
+  backup location. Configuration establishes the configured location, without
+  claiming filesystem existence, backup success or service health.
+- Omit optional missing, conflicting, relative or variable-containing locations.
+  Keep their values, candidates, reasons, answer keys and evidence in the
+  mapping's `rows` and `omitted_rows`; omission is not recovery or completeness.
+- Keep the introduction and table header even when no optional location can
+  be displayed. Do not invent a row saying that no repositories exist.
+- An explicitly required property supplied through the section contract's
+  `required_properties` keeps its `To be confirmed` cell in yellow. The current
+  discovered-location inventory has no unconditional mandatory product row.
+  The required Common Vault Location in the separate backup section is
+  unaffected by this presentation rule.
+- Deduplicate equal normalized destinations for the same product and host,
+  retaining every supporting source and merged editing key. Distinct paths and
+  hosts remain distinct. An explicit valid manual correction remains attributed
+  and preserves the prior observation.
+- A Metadata backup row uses the product label `SAS Metadata Server`. Internal
+  qualifiers such as `relative policy value; absolute destination unverified`
+  remain diagnostics and never enter the Repository Location column.
+
+### Authoritative relative Metadata backup resolution
+
+The current Metadata backup manifest can establish the missing base directory;
+neither the directory containing the policy nor an assumed installation layout
+is a sufficient base. The bounded Collector projection uses the existing
+`sas.metadata_backup` fact key and `file_configuration` evidence class:
+
+| Original XML scope | Record type | Selected fields |
+|---|---|---|
+| `/MetadataServerBackupConfiguration/MetadataServer` | `policy_server` | `GUID` |
+| `/MetadataServerBackupConfiguration/BackupConfiguration` | `policy` | Existing `BackupLocation` and retention fields |
+| `/MetadataServerBackupManifest/MetadataServer` | `manifest_server` | `GUID`, `Pathname`, `BackupLocation` |
+| `/MetadataServerBackupManifest/MetadataServer/Repositories/Repository` | `manifest_repository` | `Path`, optionally the repository name/identifier for diagnostic attribution |
+
+Each selected field uses `property`, literal `value`, the original source SHA,
+line and attribute locator. For example, a synthetic manifest record may have
+`record_type=manifest_server`, `property=Pathname`, `value=/example/Metadata`,
+with locator `/MetadataServerBackupManifest[1]/MetadataServer[1]/@Pathname`.
+The repository contents, descendant `File` entries and historical `Backups`
+subtree are not needed for this projection.
+
+Resolution requires all of the following: an evidenced current local Metadata
+component; the exact policy and current manifest filenames under that component;
+the same host, package and capture; one manifest source hash; matching policy and
+manifest GUIDs; manifest `Pathname` equal to the evidenced component root; and
+identical literal `BackupLocation` values. A literal relative path without
+variables or parent traversal is then joined to that base. All original values
+and sources remain available in `metadata_backup_policy` and
+`metadata_manifest_records`. A mismatch keeps the location unresolved.
+
+Direct manifest repository paths remain attributed diagnostic observations.
+They are not silently substituted for the previously approved Metadata backup
+row, relabelled as live-verified repositories, or used as a shared deployment
+vault. An empty configured shared vault remains a genuine separate gap.
+
+### Executable section contract
+
+The synthetic regression suite is
+`tests/test_sas94_repository_location_contract.py`. It covers absolute paths,
+relative paths with and without a proven base, GUID/host/time/hash/source/root
+mismatches, historical manifests, unsafe paths, optional and mandatory missing
+locations, conflicts, normalized duplicates, distinct hosts, manual corrections
+and confidential strings. Its full-generation test opens the actual generated
+DOCX, checks ZIP integrity, exact repository rows and ordering, absence of
+diagnostic text, and absence of unjustified yellow highlighting.

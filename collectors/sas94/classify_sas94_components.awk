@@ -334,6 +334,17 @@ function c_fallback(i, id,    b,typ) {
         if (b == "install.properties") return "properties"
         if (b == "wrapper.conf") return "java_wrapper"
     }
+    # An operator's generic additional/*.conf catalog view must not override
+    # the exact recognized configuration syntax of an identified component.
+    # Keep its rule/root provenance; specialized explicit parser selections win.
+    if (c_parser[i] == "cfg" && c_rule[i] == "additional_conf") {
+        if (b == "httpd.conf" && c_type[id] == "web_server") return "httpd"
+        if (c_type[id] == "web_database" || c_type[id] == "postgresql_data_server") {
+            if (b ~ /^postgresql([.]auto|[.]usermods)?[.]conf$/) return "postgresql"
+            if (b == "pg_hba.conf") return "pg_hba"
+            if (b == "pg_ident.conf") return "pg_ident"
+        }
+    }
     if (c_parser[i] != "") return c_parser[i]
     if (c_ekind[i] != "file" || !c_usable(i)) return "inventory"
     typ = c_type[id]

@@ -1,5 +1,40 @@
 # Section 4.1.2 — literal original-template correction
 
+## Owner amendment, 11 December 2026
+
+The owner's permanent-product correction supersedes the earlier instruction
+below to display every source row. The section heading, original prose,
+columns, sorting and template formatting remain unchanged.
+
+- Display products with a reliably evidenced installation location. A registry
+  member without an independent or reliable location remains in the installed
+  inventory and diagnostics, but its optional folder row is omitted.
+- Do not convert every optional inventory member into a mandatory missing
+  value merely because the table has an Installation Folder column. An explicit
+  `installation_location_required: true` requirement retains an unresolved row
+  and its highlighted missing location. No product-specific mandatory list is
+  inferred from a product name or hardcoded from the validation installation.
+  An entirely absent host-bound product inventory remains an explicit collection
+  gap; it is not treated as a set of optional rows that can silently disappear.
+- Deduplicate within each evidenced host by product identity, recorded product
+  name, normalized folder, installed version and an explicitly recorded
+  installation variant. Multiple registry target-platform codes pointing to
+  the same product/folder are supporting evidence, not extra folder rows.
+  Different folders, hosts and meaningful installed variants remain distinct.
+- Normalize path spelling without consulting the report workstation's
+  filesystem, resolving symbolic links, or inventing an absolute base. The
+  original prose continues to allow an explicitly recorded partial path.
+  Unresolved directory variables, placeholders and URLs are not folders.
+- Preserve all merged sources, fact identifiers and original product records
+  in `Product_Folders_Mapping.json`; retain omitted rows and their reasons there.
+
+`ProductFolderData` supplies both generation and the mapping. Regression tests
+in `tests/test_sas94_product_folder_contract.py` cover mandatory and optional
+gaps, shared locations, target-platform duplicates, multiple hosts and variants,
+path boundaries, provenance retention and the actual generated Word table.
+
+## Original section and wording decision
+
 The owner explicitly prohibits additions or paraphrases without a contrary
 instruction. The table-based example in the original Word contains, in order:
 

@@ -63,6 +63,11 @@ class LicenseData:
         observations = group.get('_license_rows', [row])
         if len({r.get('expiry_date') for r in observations}) > 1 or any(r.get('status', 'confirmed') not in ACCEPTED for r in observations):
             return [missing('Conflicting licence observations/renewals require source selection before combining product lists.', 'conflict')]
+        runtime = [r for r in observations if r.get('evidence_class') == 'sas_session']
+        if runtime:
+            if len(observations) != 1:
+                return [missing('Runtime licence product observations require one unchanged source/capture; supplied entitlements remain separate.')]
+            return self.runtime_products(runtime[0])
         sources = {r.get('source', {}).get('source_id') for r in group.get('_license_rows', [row])}
         selected = [p for p in self.resolver.rows('licensed_products')
                     if p.get('source', {}).get('source_id') in sources and p.get('site_number') == row.get('site_number')]
@@ -77,6 +82,73 @@ class LicenseData:
         if len(selected) and any(p.get('status', 'confirmed') not in ACCEPTED or not p.get('name') for p in selected):
             result.append(missing('At least one supplied product observation could not be validated.'))
         return result or [missing('No licensed-product names were supplied for this licence source/site.')]
+
+    def runtime_products(self, row):
+        """Consume only the typed product section embedded in this SETINIT row."""
+        from .report import _source_record
+        source = row.get('source', {})
+        projection = row.get('runtime_product_projection') or {}
+        products = row.get('products')
+        site_source = row.get('field_sources', {}).get('site_number', {})
+        fail = lambda: [missing('No complete, source-bound SETINIT product section was collected for this runtime observation; a supplied SID is not a substitute.')]
+        if (row.get('status') != 'confirmed' or row.get('evidence_class') != 'sas_session'
+                or not row.get('reported_session_host')
+                or row.get('scope', {}).get('host') != row['reported_session_host']
+                or not row.get('scope', {}).get('source_group')
+                or not source.get('source_id') or not source.get('collected_at')
+                or not str(source.get('path', '')).endswith('/setinit.log')
+                or not re.fullmatch(r'[0-9a-f]{64}', source.get('sha256') or '')
+                or not isinstance(projection, dict)
+                or projection.get('kind') != 'setinit_product_expiration_v1'
+                or projection.get('complete') is not True
+                or projection.get('closure') != 'end_of_file_and_successful_proc_status_required'
+                or not row.get('site_number') or projection.get('site_number') != row['site_number']
+                or not isinstance(products, list) or not 0 < len(products) <= 1024):
+            return fail()
+        start, site, header, end = (projection.get(key) for key in
+                                    ('section_start_line', 'site_line', 'header_line', 'end_line'))
+        if (any(type(value) is not int for value in (start, site, header, end))
+                or not 0 < start < site < header < end or end - start > 8192
+                or site_source.get('line') != site
+                or any(site_source.get(key) != source.get(key) for key in
+                       ('source_id', 'path', 'sha256', 'collected_at'))):
+            return fail()
+        selected, names, used_lines = [], set(), set()
+        months = ('JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC')
+        for product in products:
+            if not isinstance(product, dict):
+                return fail()
+            name, expires, cpu = (product.get(key) for key in ('name', 'expiry_date', 'cpu'))
+            lines = product.get('lines')
+            if (not isinstance(name, str) or len(name) > 256
+                    or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 .,/&()_+:-]*', name)
+                    or name.casefold() in names or not isinstance(expires, str)
+                    or not re.fullmatch(r'\d{2}[A-Z]{3}\d{4}', expires)
+                    or not isinstance(cpu, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,63}', cpu)
+                    or product.get('site_number') != row['site_number']
+                    or product.get('section_header_line') != header
+                    or not isinstance(lines, list) or not lines
+                    or any(type(line) is not int or not header < line <= end or line in used_lines for line in lines)
+                    or sorted(set(lines)) != lines or len(used_lines) + len(lines) > 4096):
+                return fail()
+            try:
+                expiration = date(int(expires[5:]), months.index(expires[2:5]) + 1, int(expires[:2]))
+                if expiration.year < 1900:
+                    return fail()
+            except ValueError:
+                return fail()
+            names.add(name.casefold()); used_lines.update(lines)
+            related = [site_source, {**source, 'line': header, 'locator': 'SETINIT Product expiration dates section'}]
+            evidence = [{**row, 'source': {**source, 'line': line,
+                         'locator': 'SETINIT product-expiration line ' + str(line),
+                         'related_sources': related}} for line in lines]
+            record = _source_record(name, evidence, derivation='Product named in this recorded SAS session SETINIT section; not proof of installation, use or supplied entitlement application.')
+            if record.get('value') is None:
+                return fail()
+            record['runtime_product_details'] = {'expiry_date': expiration.isoformat(), 'cpu': cpu,
+                                                'site_number': row['site_number'], 'section_header_line': header}
+            selected.append(record)
+        return selected
 
     def contracts(self, row):
         from .report import ACCEPTED, _source_record
@@ -101,15 +173,61 @@ class LicenseData:
 
     def internal_reference(self, row):
         from .report import Resolver, ACCEPTED
+        from .registry_details import GENERATION_KEYS, _capture, _generation
+        from pathlib import PurePosixPath
         order = row.get('order_number')
         registry = [f for f in self.resolver.facts if f.get('key') == 'software_order.order_number'
                     and f.get('evidence_class') == 'installation_registry' and f.get('status') in ACCEPTED
                     and f.get('value') == order and order]
-        source_ids = {f['source']['source_id'] for f in registry}
+        # Current ViewRegistry output can supply maintenance while its recorded
+        # XML input supplies the order. The existing generation receipt is the
+        # only permitted bridge; same host or matching order alone is not one.
+        bindings, releases = [], []
+        generations = [f for f in self.resolver.facts if f.get('key') in GENERATION_KEYS
+                       and _generation(f, (f.get('scope') or {}).get('source_group'))]
+        for installed in registry:
+            source, scope = installed.get('source') or {}, installed.get('scope') or {}
+            candidates = [f for f in generations
+                          if scope.get('host') == f['scope']['host']
+                          and source.get('hash_basis') == 'source_content'
+                          and source.get('path') == f['value']['registry']
+                          and source.get('sha256') == f['value']['registry_sha256']
+                          and scope.get('source_group') == f['scope']['source_group'] + ':'
+                              + str(PurePosixPath(f['value']['registry']).parent)]
+            if len(candidates) != 1:
+                continue
+            receipt = candidates[0]
+            matched = [f for f in self.resolver.facts if f.get('key') == 'sas.release'
+                       and f.get('status') in ACCEPTED | {'conflict'}
+                       and f.get('evidence_class') in {'installation_registry', 'formatted_registry'}
+                       and _capture(f) == _capture(receipt)
+                       and f.get('source', {}).get('hash_basis') == 'source_content'
+                       and f['source'].get('command') == receipt['source']['command']]
+            if matched:
+                releases.extend(matched)
+                bindings.append({'order': installed, 'generation': receipt})
+        linked_ids = {f['id'] for f in releases}
+        source_scopes = {(f.get('source', {}).get('source_id'), (f.get('scope') or {}).get('host'))
+                         for f in registry}
         facts = [f for f in self.resolver.facts if f.get('key', '').startswith('order.') or
-                 (f.get('key') in {'sas.release', 'software_order.order_number'} and f.get('source', {}).get('source_id') in source_ids)]
+                 (f.get('key') in {'sas.release', 'software_order.order_number'} and
+                  ((f.get('source', {}).get('source_id'), (f.get('scope') or {}).get('host')) in source_scopes
+                   or f.get('id') in linked_ids))]
         model = EngagementData(Resolver(dict(self.resolver.bundle, facts=facts), {}))
         release, revision = model.installed_release(), model.media_revision()
+        conflicting = [f for f in facts if f.get('key') == 'sas.release' and f.get('status') == 'conflict']
+        if conflicting:
+            release = dict(missing('Current Registry maintenance observations conflict.', 'conflict'),
+                           sources=[f['source'] for f in conflicting], fact_ids=[f['id'] for f in conflicting])
+            revision = missing('Resolve conflicting installed maintenance before attributing the media revision.', 'conflict')
+        if bindings:
+            release['registry_generation_bindings'] = bindings
+            for binding in bindings:
+                for fact in binding.values():
+                    if fact['source'] not in release['sources']:
+                        release['sources'].append(fact['source'])
+                    if fact['id'] not in release['fact_ids']:
+                        release['fact_ids'].append(fact['id'])
         return {'value': f"{release.get('value') or MISSING}, Rev. {revision.get('value') or MISSING}",
                 'status': 'generated' if release.get('value') and revision.get('value') else 'partial',
                 'method': 'derived', 'sources': release['sources'] + revision['sources'],

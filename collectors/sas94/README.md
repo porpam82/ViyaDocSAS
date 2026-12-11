@@ -18,12 +18,20 @@ nome de ambiente. Cliente, website e autor são pedidos apenas em Metadata ou Si
 Single Machine aplica-se apenas quando todo o ambiente está nessa máquina.
 Não exige Python, jq, dialog ou instalação de dependências no servidor SAS.
 
-## Recolha completa e interpretação na aplicação
+## Recolha técnica filtrada e interpretação na aplicação
 
-O modo normal guarda o conteúdo completo das fontes técnicas selecionadas:
-ficheiros de configuração, saídas dos comandos e resultados das consultas SAS.
-Não os substitui por valores escolhidos para o relatório. Inclui `SASFoundation/9.4/sasv9_local.cfg`,
-mesmo que nenhum campo seja reconhecido pelo parser.
+O modo normal (`--file-content extracts`) guarda projeções técnicas filtradas das
+fontes selecionadas: configurações, comandos e consultas SAS. Os parsers usam
+regras explícitas e conservam caminho original, hash, coordenadas e limitações;
+não usam IA. Caminhos observados continuam comprovados mesmo quando o conteúdo
+está vazio, excluído ou parcialmente interpretado. O pacote gerado pode ser
+carregado diretamente na aplicação, sem extração manual nem Excel.
+
+`--file-content original` continua disponível como opção explícita de
+compatibilidade. Nesse modo, os ficheiros de configuração selecionados são
+copiados integralmente e podem conter credenciais. Esta opção não é necessária
+no fluxo normal; exige que o operador trate o arquivo como material confidencial.
+Os exemplos de originais abaixo descrevem apenas essa opção.
 
 ```text
 ficheiros/opt/sasinside/SASHome/SASFoundation/9.4/sasv9_local.cfg
@@ -50,15 +58,55 @@ O Collector apenas interpreta o necessário para encontrar fontes e estabelecer 
 ligação. Guarda também as observações usadas nessa descoberta em
 `gerados/descoberta/`; as fontes dos comandos ficam em `gerados/comandos/`.
 
-Os originais podem conter credenciais dentro das configurações. O pacote e os
+Os originais desse modo explícito podem conter credenciais. O pacote e os
 ficheiros ficam com acesso restrito à conta que executa a recolha (0700/0600).
 O relatório legível não mostra esses conteúdos. O driver com a password Metadata,
 `metaparms.sas`, chaves/keystores e outros ficheiros dedicados de credenciais
 continuam excluídos. Não são copiados dados das tabelas, logs operacionais nem
 bibliotecas/JARs genéricos.
 
-`--file-content extracts` mantém o modo anterior, com campos selecionados no
-servidor e ficheiros `.extrato.txt`. Pacotes anteriores continuam importáveis.
+A pasta `Web/WebAppServer/<instância>/sas_webapps/Backup` fica inventariada como
+fronteira histórica, sem percorrer as cópias de WAR. Os bundles de tradução
+reconhecidos do Environment Manager ficam no inventário de conteúdo da aplicação;
+os seus rótulos não são interpretados como configurações, autenticação, logs ou
+portas. As configurações correntes vizinhas continuam elegíveis.
+
+Descritores XML de interfaces e exemplos Geode reconhecidos por localização e
+estrutura completas ficam inventariados com caminho, tamanho, SHA-256 e motivo
+da classificação. O conteúdo não é exportado como configuração, em ambos os
+modos. XML desconhecido ou malformado continua no percurso normal de recolha;
+seleções explícitas e referências de execução observadas têm precedência. O
+classificador não carrega DTDs, entidades, esquemas ou outros recursos externos.
+
+As mesmas garantias aplicam-se aos bundles de texto, preferências visuais e
+metadados de construção de interfaces reconhecidos por localização e conjunto
+completo de chaves. Uma chave desconhecida impede a exclusão.
+
+Os inventários dinâmicos de logs guardam nomes, tamanho e datas, sem ler ou
+descomprimir o conteúdo nem calcular o seu hash. As configurações de logging
+continuam elegíveis. Quando um controlador fundamenta a classificação de uma
+cópia retida, fica registado o hash da leitura delimitada usada na decisão;
+o script não é exportado nem executado.
+
+As projeções XML incluem o destino configurado de `metadataConfig.xml`,
+`RPOSMGR/@PATH` de `omaconfig.xml` e padrões de ficheiro em `rollingPolicy`
+do logging SAS. O destino Metadata pode ser remoto ou um alias; não cria uma
+identidade de máquina nem uma relação no diagrama. Caminhos relativos e padrões
+de rotação ficam literais, sem consultar os diretórios referidos. O caminho
+RPOSMGR não é apresentado como diretório de backup.
+
+O modo padrão produz campos selecionados e ficheiros `.extrato.txt`; não inclui
+cópias integrais de configuração. Retém as saídas originais validadas de
+`uname -n`, `hostname -s` e `hostname -f` com hash e coordenadas para a verificação de identidade;
+apenas uma linha de hostname, sem stderr nem outras saídas integrais. Pacotes anteriores de ambos os modos continuam
+importáveis. O Collector Linux produz `.tar.gz` quando gzip está disponível e
+`.tar` como alternativa; a aplicação aceita ambos diretamente.
+
+Para o backup Metadata, a projeção inclui apenas os atributos diretos
+`MetadataServer/@GUID` da política e `GUID`, `Pathname`, `BackupLocation` do
+manifesto corrente. A aplicação só resolve destinos relativos quando coincidem
+host, captura, instância, raiz e valor da política. Entradas históricas `Backups`,
+elementos `File` e dados dos repositórios não são exportados por esta regra.
 
 ## Execução SAS
 
@@ -130,6 +178,8 @@ cd "$SAS_HOME/deploymntreg"
 Executa uma vez por SASHome sem `-all` e outra com `-all`. A segunda inclui o
 histórico de versões; esse histórico não é apresentado como inventário atual.
 A opção oficial `-out` evita substituir relatórios existentes na instalação.
+Os temporários, a home Java e o eventual log fatal da JVM ficam na mesma área
+privada; a criação de perfdata da JVM é desativada. A home da conta não é alterada.
 O JAR correto é `sas.tools.viewregistry.jar`, não `sas.tools.deploymntreg.jar`.
 
 Os TXT/HTML completos gerados ficam em `gerados/registry-0001-current/` e
@@ -156,6 +206,14 @@ Abra `reports/RELATORIO_RECOLHA.txt` para o resumo e eventuais limitações.
 e caminhos de stdout/stderr. `reports/collected-files.txt` lista ficheiros e
 artefactos. Estes relatórios são índices; o conteúdo completo está nas pastas
 `ficheiros/` e `gerados/`.
+
+Em ambos os modos, `reports/command-audit.json` regista os comandos executados
+por `run_bounded`: invocação sanitizada, diretoria, início/fim UTC, duração em
+segundos de relógio, limite, estado, código de saída e volumes de stdout/stderr.
+Não inclui o conteúdo dessas saídas nem representa todas as leituras e operações
+internas do shell. Argumentos sensíveis são omitidos. O manifesto protege também
+este registo. No modo `extracts`, um FQDN obtido com sucesso na descoberta é
+reutilizado; se a descoberta falhar, a consulta é repetida na recolha do sistema.
 Entregue o `.tar.gz` completo criado pelo Collector. Não junte ficheiros de
 ambientes diferentes nem altere o manifesto.
 
@@ -199,6 +257,31 @@ falhas continuam a tornar a recolha parcial. As limitações dos factos ficam
 separadas em `evidence_findings`. O campo técnico `status` e os códigos de saída
 dos comandos continuam preservados. Uma operação pode gerar mais de um registo
 (por exemplo, comando e validação do seu log); a contagem não é de causas únicas.
+
+As exclusões delimitadas de conteúdo de referência, payloads e cópias históricas
+mantêm o inventário e o estado técnico original, mas têm
+`diagnostic_class=expected_exclusion`. Padrões explicitamente opcionais ausentes
+têm `diagnostic_class=optional_omission`. Ambos contribuem para SKIPPED e para os
+contadores informativos separados; não são confundidos com omissões escolhidas
+pelo operador. Timeouts, limites de profundidade efetivos, erros de interpretação
+e fontes condicionais necessárias em falta continuam a exigir revisão.
+
+Os logs operacionais encontrados nas raízes de configuração, Grid ou pastas
+adicionais/de logs têm apenas inventário: caminho, tamanho e, quando `stat` está
+disponível, data de modificação em segundos Unix. O Collector não lê, calcula
+hash do conteúdo, descomprime ou copia esses logs, em nenhum modo de conteúdo.
+Logs antigos, grandes e rodados seguem o mesmo contrato. A configuração do
+logging continua a fornecer destinos e políticas; existir um ficheiro não prova
+que o serviço esteja ativo nem que esse ficheiro seja o destino atual. As opções
+históricas de idade/bytes de logs não autorizam leitura de conteúdo operacional.
+
+Raízes sobrepostas partilham apenas enumerações de diretórios concluídas. Cada
+ficheiro continua a ser confrontado com os catálogos de todas as raízes que o
+abrangem, preservando a precedência da raiz mais específica e a ordem declarada
+em caso de empate. `reports/discovery-directory-scans.txt` e
+`reports/discovery-catalog-views.txt` registam esta proveniência. A reutilização
+não dispensa verificações de links, permissões nem limites; um diretório cuja
+enumeração foi interrompida não entra na cache de enumerações concluídas.
 
 Os pacotes sem Metadata declaram `report_identity_applicable=false` e podem ter
 `client=null`. A aplicação atualizada deste projeto aceita estes pacotes,

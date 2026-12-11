@@ -92,11 +92,16 @@ def test_actual_shell_inventories_rotated_large_old_logs_and_extracts_logging_xm
     for name,path in paths.items():
         assert str(path) in inventory
         assert inventory[str(path)]['bytes']==path.stat().st_size
-    assert inventory[str(paths['large.log'])]['reason']=='byte_limit_inventory_only'
-    assert inventory[str(paths['old.log'])]['reason']=='outside_log_mtime_window_or_find_unavailable'
-    for name in ['Portal.log.1','Portal.log.2.gz']:
-        assert inventory[str(paths[name])]['reason']=='metadata_only_not_read_or_executed'
-    assert not inventory[str(paths['Portal.log.2.gz'])]['sha256']
+    # Every operational log is metadata-only, regardless of age/size/rotation.
+    # Legacy age/byte limits applied to reading contents; that is no longer part
+    # of the installation-documentation contract.
+    for path in paths.values():
+        assert inventory[str(path)]['reason']=='metadata_only_not_read_or_executed'
+        assert inventory[str(path)]['status']=='completed'
+        assert inventory[str(path)]['content_read'] is False
+        assert inventory[str(path)]['sha256'] is None
+        assert inventory[str(path)]['collected_content'] is None
+        assert inventory[str(path)]['original_content'] is None
     observations=[f for f in bundle['facts'] if f['key']=='sas.log_locations']
     assert any(isinstance(f['value'],dict) and f['value'].get('path')=='/logs/Studio.log' for f in observations)
     assert any(f['value']==str(paths['Portal.log']) for f in observations)

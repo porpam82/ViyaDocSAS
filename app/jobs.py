@@ -1,5 +1,6 @@
 """Single-owner durable queue with fenced, bounded local report attempts."""
 import fcntl
+import errno
 import json
 import logging
 import os
@@ -18,15 +19,62 @@ from .platform_service import extract_installation, render_installation, digest
 log = logging.getLogger(__name__)
 
 
+def _failure_details(error):
+    """Bounded failure categories; never interpolate exception text or values."""
+    preserved = ' As recolhas e as respostas foram conservadas.'
+    # Check resource errors before importing report adapters: classification
+    # must require as little new memory as possible after allocation failure.
+    if isinstance(error, MemoryError):
+        return ('worker_memory_limit',
+                'O processamento atingiu o limite de memória. Reveja a capacidade de processamento antes de repetir.' + preserved)
+    if isinstance(error, TimeoutError):
+        return ('worker_timeout',
+                'O processamento excedeu o tempo permitido. Reveja a capacidade e o limite de duração antes de repetir.' + preserved)
+    if isinstance(error, OSError) and error.errno in {errno.ENOSPC, errno.EDQUOT}:
+        return ('worker_disk_space',
+                'O armazenamento disponível ou a quota de disco não permitem concluir o relatório. '
+                'Verifique o espaço da aplicação antes de repetir.' + preserved)
+    from .platforms.sas94.cover import CoverCapacityError
+    if isinstance(error, CoverCapacityError):
+        return ('cover_capacity',
+                'A lista de produtos excede o espaço disponível na capa do modelo. '
+                'Reveja o catálogo de capa ou o modelo aprovado antes de repetir.' + preserved)
+    from .platforms.sas94.document_validation import DocumentValidationError
+    if isinstance(error, DocumentValidationError):
+        return ('document_validation',
+                'O documento foi bloqueado pela validação automática: ' + ', '.join(error.codes)
+                + '. Os originais e as respostas foram conservados; reveja as fontes e a validação.')
+    return ('validation_or_generation',
+            'A validação ou geração falhou. Os originais e as respostas foram conservados. '
+            'Confirme a plataforma, a integridade e o cliente/ambiente das recolhas; pode corrigir as fontes e repetir.')
+
+
 def _publication_paths(value, staging, final):
     """Persist paths of the immutable publication, never vanished attempt paths."""
-    if isinstance(value, dict):
-        return {key: _publication_paths(item, staging, final) for key,item in value.items()}
-    if isinstance(value, list):
-        return [_publication_paths(item, staging, final) for item in value]
-    if isinstance(value, str) and (value == str(staging) or value.startswith(str(staging) + '/')):
-        return str(final) + value[len(str(staging)):]
-    return value
+    old, new, memo = str(staging), str(final), {}
+    def visit(item):
+        if isinstance(item, (dict, list)):
+            identity = id(item)
+            if identity in memo:
+                return memo[identity]
+            if isinstance(item, dict):
+                changed = {key: visit(child) for key, child in item.items()}
+                result = item if all(changed[key] is child for key, child in item.items()) else changed
+            else:
+                changed = [visit(child) for child in item]
+                result = item if all(a is b for a, b in zip(item, changed)) else changed
+            memo[identity] = result
+            return result
+        if isinstance(item, str) and (item == old or item.startswith(old + '/')):
+            return new + item[len(old):]
+        return item
+    return visit(value)
+
+
+def _write_json(path, value, *, compress=True):
+    """Stream complete evidence instead of allocating a second huge JSON string."""
+    from .json_storage import write_json_artifact
+    return write_json_artifact(path, value, compress=compress)
 
 
 def _stage(ident, token, stage):
@@ -35,7 +83,7 @@ def _stage(ident, token, stage):
             (stage, db.now(), 'extracting' if stage == 'validation' else 'generating', ident, token)).rowcount == 1
 
 
-def _publish(ident, token, directory, manifest):
+def _publish(ident, token, directory, manifest, *, provenance=None):
     """Only the owner of the exact input revision may publish."""
     with db.connect() as conn:
         conn.execute('BEGIN IMMEDIATE')
@@ -44,13 +92,15 @@ def _publish(ident, token, directory, manifest):
                 or row['lifecycle'] != 'active' or row['generation'] >= manifest['number']):
             return False
         timestamp = manifest['created_at']
-        provenance = json.loads((directory / 'provenance.json').read_text(encoding='utf-8'))
+        from .json_storage import read_json_artifact, encode_database_json
+        if provenance is None:
+            provenance = read_json_artifact(directory / 'provenance.json')
         conn.execute('INSERT INTO versions (installation_id,number,created_at,filename,unresolved,answers,manifest,confidentiality_policy,source_revision) VALUES (?,?,?,?,?,?,?,?,?)',
             (ident, manifest['number'], timestamp, directory.name + '/report.docx', manifest['unresolved'],
              json.dumps(provenance['answers'], ensure_ascii=False), json.dumps(manifest, ensure_ascii=False),
              manifest.get('confidentiality_policy'), manifest['source_revision']))
         conn.execute("UPDATE installations SET state='ready',stage='complete',error=NULL,generation=?,updated_at=?,expires_at=?,extracted=?,heartbeat=?,job_token=NULL WHERE id=? AND job_token=?",
-            (manifest['number'], timestamp, db.expiry(timestamp), json.dumps(provenance['extracted'], ensure_ascii=False),
+            (manifest['number'], timestamp, db.expiry(timestamp), encode_database_json(provenance['extracted']),
              timestamp, ident, token))
         db.audit('report.published', actor=row['owner_id'], installation_id=ident,
                  details={'version':manifest['number'],'revision':manifest['source_revision'],'policy':manifest.get('confidentiality_policy')},conn=conn)
@@ -59,7 +109,7 @@ def _publish(ident, token, directory, manifest):
 
 def process(ident, token=None):
     """Run inside an isolated child; direct entry supports local tests."""
-    job = db.get(ident)
+    job = db.get(ident, include_extracted=False)
     if not job:
         return
     if token is None:
@@ -68,7 +118,7 @@ def process(ident, token=None):
             result = conn.execute("UPDATE installations SET job_token=? WHERE id=? AND lifecycle='active' AND state NOT IN ('receiving','editing')", (token, ident))
             if not result.rowcount:
                 return
-        job = db.get(ident)
+        job = db.get(ident, include_extracted=False)
     if job.get('job_token') != token or job.get('lifecycle') != 'active':
         return
     folder = DATA_DIR / ident
@@ -91,16 +141,16 @@ def process(ident, token=None):
             'source_revision': job['revision'], 'extracted': rendered['extracted'], 'answers': job['answers'],
             'collections': job['collections'], 'attachments': job['attachments'], 'validation': rendered['validation'],
             'confidentiality': confidentiality}
-        (staging / 'provenance.json').write_text(json.dumps(provenance, ensure_ascii=False, indent=2), encoding='utf-8')
+        _write_json(staging / 'provenance.json', provenance)
         for name, value in rendered['artifacts'].items():
-            (staging / ('engine-' + name + '.json')).write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding='utf-8')
+            _write_json(staging / ('engine-' + name + '.json'), value)
         manifest = {'schema': 'viyadocsas-publication-v1', 'installation_id': ident, 'number': number,
             'job_token': token, 'source_revision': job['revision'], 'created_at': db.now(),
             'platform': job['platform'], 'unresolved': rendered['unresolved'], 'confidentiality_policy': POLICY_VERSION,
             'identity_ready': rendered.get('validation', {}).get('machine_identity', {}).get('delivery_ready')
                 if job['platform'] == 'sas94' else None,
             'files': [{'path': p.relative_to(staging).as_posix(), 'size': p.stat().st_size, 'sha256': digest(p)} for p in sorted(staging.rglob('*')) if p.is_file()]}
-        (staging / 'manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
+        _write_json(staging / 'manifest.json', manifest, compress=False)
         # Close the interval between the parent's sampling and atomic rename.
         # No publication may exceed the capacity reserved during admission.
         if sum(p.stat().st_size for p in staging.rglob('*') if p.is_file()) > config.MAX_JOB_DISK_BYTES:
@@ -119,12 +169,19 @@ def process(ident, token=None):
             os.fsync(fd)
         finally:
             os.close(fd)
-        _publish(ident, token, final, manifest)
+        _publish(ident, token, final, manifest, provenance=provenance)
     except Exception as exc:
         log.error('Installation %s failed (%s)', ident, type(exc).__name__)
         # Parser exceptions may contain raw confidential input. Persist no raw exception.
-        message = ('A validação ou geração falhou. Os originais e as respostas foram conservados. '
-                   'Confirme a plataforma, a integridade e o cliente/ambiente das recolhas; pode corrigir as fontes e repetir.')
+        reason_code, message = _failure_details(exc)
+        if reason_code == 'document_validation':
+            if staging.is_dir():
+                try:
+                    _write_json(staging / 'document-validation-failed.json', exc.report)
+                except (OSError, ValueError):
+                    # A full attempt directory must not prevent the durable
+                    # queue from recording that publication was blocked.
+                    pass
         with db.connect() as conn:
             if final and (final / 'manifest.json').is_file():
                 # Keep the fence until the parent/restart reconciles the fully
@@ -134,7 +191,7 @@ def process(ident, token=None):
                 failed = conn.execute("UPDATE installations SET state='error',stage='failed',error=?,heartbeat=?,job_token=NULL WHERE id=? AND job_token=? AND lifecycle='active'", (message, db.now(), ident, token))
                 if failed.rowcount:
                     db.audit('report.failed', actor=job['owner_id'], installation_id=ident,
-                             details={'reason_code':'validation_or_generation'}, conn=conn)
+                             details={'reason_code':reason_code}, conn=conn)
 
 
 def recover_publications():

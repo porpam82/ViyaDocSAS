@@ -16,9 +16,78 @@ from openpyxl.styles import Alignment, Font, PatternFill
 
 
 def _json(path, value):
-    with Path(path).open('x', encoding='utf-8') as stream:
-        json.dump(value, stream, ensure_ascii=False, indent=2, default=str)
-        stream.write('\n')
+    from app.json_storage import write_json_artifact
+    from .evidence import write_collection_json
+    value = _mapping_source_catalog(value)
+    path = Path(path)
+    if path.name == 'collection.json':
+        return write_collection_json(value, path)
+    return write_json_artifact(path, value, compress=path.name != 'manifest.json', default=str)
+
+
+def _mapping_source_catalog(value):
+    """Serialize each mapping's complete source closure, keeping list format.
+
+    The normalized collection retains the full catalog. Mapping consumers can
+    still resolve every source_id locally, including nested related_sources;
+    unrelated installation inputs need not be repeated in every section file.
+    """
+    if not isinstance(value, dict):
+        return value
+    if not isinstance(value.get('source_catalog'), list):
+        # Targeted revision results nest their page_mapping. Do not traverse
+        # normalized fact/inventory lists or copy the complete evidence bundle.
+        changed = {key: _mapping_source_catalog(child) for key, child in value.items()
+                   if isinstance(child, dict)}
+        return ({**value, **changed} if any(child is not value[key] for key, child in changed.items()) else value)
+    catalog = value['source_catalog']
+    indexed = {row.get('id'): row for row in catalog if isinstance(row, dict) and row.get('id')}
+    used, scanned = set(), set()
+    stack = [item for key, item in value.items() if key != 'source_catalog']
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            for key, child in item.items():
+                if key == 'source_id' and isinstance(child, str):
+                    used.add(child)
+                elif key == 'source_ids' and isinstance(child, list):
+                    used.update(ident for ident in child if isinstance(ident, str))
+                elif key != 'source_catalog':
+                    stack.append(child)
+        elif isinstance(item, (list, tuple)):
+            stack.extend(item)
+        if not stack:
+            pending = (used & indexed.keys()) - scanned
+            scanned.update(pending)
+            stack.extend(indexed[ident] for ident in sorted(pending))
+    # A pre-existing dangling mapping reference stays visible and cannot be
+    # mistaken for successfully reduced/resolved provenance.
+    missing = sorted(used - indexed.keys())
+    result = {**value, 'source_catalog': [row for row in catalog if row.get('id') in used],
+              'source_catalog_scope': 'referenced_sources_with_transitive_dependencies',
+              'source_catalog_total_count': len(catalog)}
+    if missing:
+        result['source_catalog_unresolved_ids'] = missing
+    return result
+
+
+def _file_sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _unresolved_fields(coverage):
+    complete = {'confirmed', 'filled', 'available', 'not_applicable', 'withheld',
+                'generic', 'manual', 'provided', 'generated'}
+    def standard_support(row):
+        return (row.get('field') == 'support.entitlement_statement'
+                and row.get('status') == 'standard' and row.get('method') == 'template_standard'
+                and row.get('highlight') is False)
+    return [row for row in coverage.get('fields', []) if row.get('required', True)
+            and row.get('status') not in complete and not standard_support(row)]
 
 
 def _text(value):
@@ -133,10 +202,10 @@ def _manifest(output):
     for item in sorted(Path(output).rglob('*')):
         if item.is_file():
             records.append({'path': item.relative_to(output).as_posix(), 'bytes': item.stat().st_size,
-                            'sha256': hashlib.sha256(item.read_bytes()).hexdigest()})
+                            'sha256': _file_sha256(item)})
     _json(Path(output) / 'manifest.json', {'schema': 'sas94-delivery-v1', 'files': records,
                                         'created_at': datetime.now(timezone.utc).isoformat()})
-    records.append({'path': 'manifest.json', 'sha256': hashlib.sha256((Path(output) / 'manifest.json').read_bytes()).hexdigest()})
+    records.append({'path': 'manifest.json', 'sha256': _file_sha256(Path(output) / 'manifest.json')})
     with (Path(output) / 'SHA256SUMS').open('x', encoding='utf-8') as stream:
         stream.writelines(f'{row["sha256"]}  {row["path"]}\n' for row in records)
 
@@ -189,14 +258,19 @@ def _evidence_markdown(bundle, coverage):
     return '\n'.join(lines)
 
 
-def publish(bundle, output, *, generate=True, answers=None, template=None, website=None, logo_manifest=None):
+def publish(bundle, output, *, generate=True, answers=None, template=None, website=None, logo_manifest=None,
+            source_paths=()):
     """Produce a reviewable delivery in a new directory, retaining all evidence."""
     from .evidence import validate_bundle
     from .template import coverage_catalog, load_contract
-    from .report import generate_report, Resolver
+    from .report import Resolver
+    from .processing import generate as generate_document
     from .document_history import report_filename
     from .branding import prepare_branding
-    bundle, logo = prepare_branding(bundle, website=website, logo_manifest=logo_manifest)
+    if website is not None or logo_manifest is not None:
+        bundle, logo = prepare_branding(bundle, website=website, logo_manifest=logo_manifest)
+    else:
+        logo = None
 
     output = Path(output)
     if output.exists():
@@ -211,13 +285,14 @@ def publish(bundle, output, *, generate=True, answers=None, template=None, websi
     catalog = coverage_catalog()
     document_path = output / report_filename(Resolver(bundle, answers or {}))
     if generate:
-        rendered = generate_report(bundle, document_path,
-                                   manual_answers=answers or {}, template_path=template, logo=logo)
+        rendered = generate_document(bundle, document_path, answers=answers or {},
+                                     source_paths=source_paths, template_path=template, logo=logo)
     else:
         # Use the same resolver for coverage; the temporary document is discarded.
         with tempfile.TemporaryDirectory(prefix='sas94-coverage-') as directory:
-            rendered = generate_report(bundle, Path(directory) / 'coverage.docx',
-                                       manual_answers=answers or {}, template_path=template, logo=logo)
+            rendered = generate_document(bundle, Path(directory) / 'coverage.docx',
+                                         answers=answers or {}, source_paths=source_paths,
+                                         template_path=template, logo=logo)
     coverage = rendered.get('coverage', {'fields': [], 'sections': [], 'summary': {}})
     matrix = _matrix(catalog, coverage)
     _json(output / 'Template_Coverage_Matrix.json', matrix)
@@ -293,8 +368,7 @@ def publish(bundle, output, *, generate=True, answers=None, template=None, websi
                                                   'Application access/authentication and backup/restore tests where required']}
     _json(output / 'Validation_Report.json', validation)
     by_normal = {entry.get('normalized_field', entry['field']): entry for entry in catalog}
-    complete = {'confirmed', 'filled', 'available', 'not_applicable', 'withheld', 'generic', 'manual', 'provided', 'generated'}
-    gaps = [row for row in coverage.get('fields', []) if row.get('required', True) and row.get('status') not in complete]
+    gaps = _unresolved_fields(coverage)
     _json(output / 'Gap_Analysis.json', gaps)
     _workbook(output / 'Template_Coverage_Matrix.xlsx', [('Rastreabilidade',
         ['Secção do documento', 'Campo', 'Informação necessária', 'Origem', 'Componente SAS', 'Método de recolha', 'Estado', 'Validação', 'Pergunta manual', 'Evidência'],
@@ -436,6 +510,8 @@ def configure_parser(parser):
     generation = actions.add_parser('generate', help='Generate from a normalized collection or consolidated package')
     generation.add_argument('collection', type=Path)
     generation.add_argument('output', type=Path)
+    generation.add_argument('--additional-collection', action='append', type=Path, default=[],
+                            help='Additional archive from the same installation; repeat for each server')
     generation.add_argument('--answers', type=Path)
     generation.add_argument('--template', type=Path)
     generation.add_argument('--customer-website')
@@ -658,11 +734,14 @@ def execute(args):
         return publish(bundle, args.output, generate=args.sas94_action == 'review',
                        answers=read_answers(args.answers), template=args.template)
     if args.sas94_action == 'consolidate':
-        bundle = consolidate([load_collection(path) for path in args.packages])
+        from .processing import load_collections
+        bundle = load_collections(args.packages)
         write_bundle(bundle, args.output)
         return {'output': str(args.output.resolve()), 'packages': len(args.packages), 'facts': len(bundle.get('facts', []))}
-    return publish(load_collection(args.collection), args.output, answers=read_answers(args.answers), template=args.template,
-                   website=args.customer_website, logo_manifest=args.logo_manifest)
+    from .processing import load_collections
+    paths = [args.collection, *args.additional_collection]
+    return publish(load_collections(paths), args.output, answers=read_answers(args.answers), template=args.template,
+                   website=args.customer_website, logo_manifest=args.logo_manifest, source_paths=paths)
 
 
 def main(argv=None):

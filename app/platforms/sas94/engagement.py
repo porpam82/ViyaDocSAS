@@ -115,7 +115,7 @@ class EngagementData:
             raw = str(fact.get('value', ''))
             match = re.fullmatch(r'(?:SAS\s*)?9\.?4(?:[ _-]*(?:TS1)?M(\d+))?', raw, re.I)
             if match is None:
-                match = re.fullmatch(r'9\.04\.01M(\d+)P\d{6}', raw, re.I)
+                match = re.fullmatch(r'9\.04\.01M(\d+)P(?:\d{6}|\d{8})', raw, re.I)
             if match:
                 release = 'SAS 9.4' + (' TS1M' + match[1] if match[1] else '')
                 versions.setdefault(release, []).append(fact)

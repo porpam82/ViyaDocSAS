@@ -95,6 +95,17 @@ def assert_no_secret(directory, transcript=''):
     assert not any(p.suffix in {'.sas', '.cfg', '.key', '.log'} for p in directory.rglob('*'))
 
 
+def assert_log_metadata_only(record, size):
+    """An observed log inode may identify a destination, never its contents."""
+    assert record['rule'] == 'operational_log_inventory'
+    assert record['bytes'] == size
+    assert record['content_read'] is False
+    assert record['sha256'] is None
+    assert record['collected_content'] is None and record['original_content'] is None
+    assert record['content_status'] == 'not_exported'
+    assert record['reason'] == 'metadata_only_not_read_or_executed'
+
+
 def fixture_config(tmp_path):
     root = tmp_path / 'configuration'
     server = root / 'SASApp/WorkspaceServer'
@@ -186,8 +197,17 @@ def test_unreadable_large_old_and_linked_sources_are_recorded_without_raw_conten
     rows = [json.loads(line) for line in (directory / 'evidence/files.jsonl').read_text().splitlines()]
     indexed = {row['path']: row for row in rows}
     assert indexed[str(unreadable)]['status'] == 'not_available'
-    assert str(large) not in indexed and str(old) not in indexed
-    assert str(workspace / 'Logs/linked.log') not in indexed
+    assert indexed[str(unreadable)]['collected_content'] is None
+    # Directory/inode observations support section 4.n.6 even when log payloads
+    # are old or large. Neither their contents nor their content hashes belong
+    # in the collection. A refused link remains an explicit diagnostic.
+    for logfile in (large, old):
+        assert sum(row['path'] == str(logfile) for row in rows) == 1
+        assert_log_metadata_only(indexed[str(logfile)], logfile.stat().st_size)
+    linked = indexed[str(workspace / 'Logs/linked.log')]
+    assert linked['status'] == 'not_available' and linked['reason'] == 'unsafe_path_or_link'
+    assert linked['sha256'] is None and linked['bytes'] is None
+    assert linked['collected_content'] is None and linked['original_content'] is None
     assert_no_secret(directory)
 
 

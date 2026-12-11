@@ -182,7 +182,12 @@ def test_duplicate_file_diagnostic_counts_origins_not_each_field_coordinate(tmp_
               if sources[group[0]]['path'].endswith('.cfg')]
     assert len(groups) == 1 and len(groups[0]) == 2
     assert {sources[ident]['path'] for ident in groups[0]} == {'/sas/a.cfg', '/sas/b.cfg'}
-    assert len([s for s in bundle['sources'] if s['path'] == '/sas/a.cfg']) == 2
+    captured = [s for s in bundle['sources'] if s['path'] == '/sas/a.cfg']
+    assert len(captured) == 1
+    observations = [f for f in bundle['facts'] if f['key'] == 'configuration.MEMSIZE'
+                    and f['source']['path'] == '/sas/a.cfg']
+    assert {f['source']['line'] for f in observations} == {1, 2}
+    assert {f['source']['source_id'] for f in observations} == {captured[0]['id']}
 
 
 def test_repeated_parser_diagnostic_keeps_both_payload_coordinates_without_duplicate_fact_ids(tmp_path):

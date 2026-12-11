@@ -34,13 +34,16 @@ SAS necessários e gera o Deployment Registry automaticamente. Não precisa de
 executar os programas individualmente.
 
 No fim, abra `reports/RELATORIO_RECOLHA.txt` dentro da pasta de resultados.
-Encontrará os ficheiros completos em `ficheiros/` e os resultados completos
-dos comandos, Registry e consultas SAS em `gerados/`, quando disponíveis.
+O modo padrão guarda projeções técnicas filtradas e os respetivos caminhos,
+hashes e limitações. Conserva apenas as capturas originais de identidade
+validadas de `uname -n`, `hostname -s` e `hostname -f`, necessárias para identificar o servidor.
 `reports/COMANDOS.txt` mostra o que foi executado e onde está a saída.
-A aplicação faz o parse ao receber o pacote; não precisa de ler JSONL manualmente.
-Os originais podem conter credenciais de configuração; mantenha o pacote privado.
+A aplicação valida e processa o pacote; não precisa de ler JSONL manualmente.
+O modo explícito `--file-content original` mantém a compatibilidade com cópias
+integrais, que podem conter credenciais; mantenha esses arquivos privados.
 
-Entregue o `.tar.gz` completo gerado. Uma recolha parcial pode conter informação
+Carregue diretamente na aplicação o `.tar.gz` completo gerado (`.tar` quando
+gzip não está disponível). Uma recolha parcial pode conter informação
 útil, mas as consultas falhadas continuam identificadas como informação em falta.
 
 O ficheiro `.tar.gz.sha256` é opcional. Se o copiou, pode verificar o arquivo com:

@@ -135,7 +135,10 @@ def test_instances_are_dynamic_and_not_filled_from_other_servers(instances):
     facts = []
     for i in instances:
         facts.append({'key': 'sas.configuration', 'value': {'key': 'CATALINA_BASE', 'value': '/config/Web/WebAppServer/' + i},
-                      'host': 'node-a', 'status': 'confirmed', 'source': {'file': '/config/' + i + '/setenv.sh'}})
+                      'host': 'node-a', 'status': 'confirmed',
+                      # A payload hash cannot prove a literal came from this
+                      # file: the existing source contract needs its own hash.
+                      'source': {'file': '/config/' + i + '/setenv.sh', 'sha256': 'b' * 64}})
     b = _adapt_collection({'schema': 'sas94-collection-v1', 'client': 'Example', 'environment': 'TEST',
                           'hostname': 'node-a', 'facts': facts}, {'path': 'collector.json', 'sha256': 'a' * 64})
     model = LogData(Resolver(consolidate([sample(all_in_one=False), b]), {}))
@@ -181,8 +184,12 @@ def test_apache_and_wrapper_fields_reuse_component_ownership():
     for kind, root, key, value in [('web_server','/custom/httpd','ErrorLog','/logs/httpd/error_log'),
             ('remote_services','/custom/remote','wrapper.logfile','/logs/remote/wrapper.log'),
             ('metadata_server','/custom/metadata','log','/logs/metadata/session.log')]:
+        marker = root + '/configuration'
         facts += [{'key':'sas.components','value':{'type':kind,'locality':'local','identification_status':'identified',
-                   'paths':{'root':root}},'host':'node-a','status':'confirmed','source':{'file':'/inventory/components.json'}},
+                   'paths':{'root':root},
+                   'files':[{'path':marker,'kind':'file','lifecycle':'runtime','sha256':'b'*64}]},
+                   'host':'node-a','status':'confirmed','evidence_class':'component_discovery',
+                   'source':{'file':marker,'sha256':'b'*64}},
                   {'key':'sas.configuration','value':{'key':key,'value':value},'host':'node-a','status':'confirmed',
                    'source':{'file':root+'/configuration'}}]
     facts.append({'key':'sas.configuration','value':{'key':'log','value':'/logs/unassigned.log'},

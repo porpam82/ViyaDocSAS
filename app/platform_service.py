@@ -33,17 +33,9 @@ def source_records(job):
 
 
 def _sas_identities(bundles):
-    """Do not let the native short-name merger collapse distinct machines."""
-    seen = {}
-    for bundle in bundles:
-        for host in bundle.get('hosts', []):
-            short = str(host.get('hostname', '')).rstrip('.').casefold()
-            fqdn = str(host.get('fqdn') or '').rstrip('.').casefold()
-            if short in seen and fqdn and seen[short] and seen[short] != fqdn:
-                raise ValueError('Existem máquinas com o mesmo nome curto e FQDN diferentes. '
-                                 'Confirme as identidades nas recolhas antes de as consolidar.')
-            if short:
-                seen[short] = fqdn or seen.get(short, '')
+    """Compatibility entry over the shared consolidation identity contract."""
+    from .platforms.sas94.evidence import validate_consolidation_identities
+    validate_consolidation_identities(bundles)
 
 
 def extract_installation(job, folder):
@@ -82,12 +74,10 @@ def extract_installation(job, folder):
         return extracted
     if platform != 'sas94' or not paths:
         raise ValueError('Selecione uma plataforma suportada e pelo menos uma recolha.')
-    from .platforms.sas94.evidence import load_collection, consolidate
+    from .platforms.sas94.processing import load_collections
     # Keep temporary 7Z expansion inside the worker's existing disk budget.
     attempt = contained(Path(folder) / 'attempts', job['job_token']) if job.get('job_token') else None
-    bundles = [load_collection(path, temp_parent=attempt) for path in paths]
-    _sas_identities(bundles)
-    bundle = consolidate(bundles)
+    bundle = load_collections(paths, temp_parent=attempt)
     # Operator labels organize the web catalogue; they must not override
     # contradictory source customer/environment identities.
     for field, source_field in [('customer', 'client'), ('environment', 'environment')]:
@@ -208,7 +198,7 @@ def fields_and_records(job):
         records[link_key] = {'value':'', 'status':'optional', 'source':[], 'note':'Não são criadas ligações automaticamente.'}
     from .web.field_labels import sas94_field_label, sas94_group_label
     ordinals = {}
-    for row in coverage.get('fields', []):
+    for row in [*coverage.get('fields', []), *extracted.get('_web_review_fields', [])]:
         key = row.get('answer_key') or row.get('field')
         if not key or key in records:
             continue
@@ -256,50 +246,13 @@ def validate_web_answer(platform, key, value, note, bundle=None):
         return
     if key == 'document.version' and value and not re.fullmatch(r'v?[0-9]+[.][0-9]{1,2}', value):
         raise ValueError('A versão documental deve ter um formato como 1.01.')
-    if key.startswith('architecture.roles@') and value:
-        from .platforms.sas94.architecture import ROLE_NAMES
-        allowed = {name.casefold() for name in ROLE_NAMES} | {name.casefold() for name in ROLE_NAMES.values()}
-        if any(part.strip().casefold() not in allowed for part in re.split('[,;\n]', value) if part.strip()):
-            raise ValueError('Uma função não é reconhecida. Utilize as funções indicadas junto do campo.')
-        if not note:
-            raise ValueError('Indique a fonte ou justificação das funções declaradas.')
-    if key.startswith('architecture.relationships@') and value:
-        names = {str(name).casefold() for host in (bundle or {}).get('hosts', [])
-                 for name in (host.get('hostname'),host.get('fqdn')) if name}
-        for line in value.splitlines():
-            parts = [part.strip() for part in line.split('|')]
-            if len(parts)!=2 or parts[0].casefold() not in names or not parts[1]:
-                raise ValueError('Cada ligação precisa de um servidor de destino identificado e de um tipo, separados por |.')
-        if not note:
-            raise ValueError('Indique a fonte ou justificação das ligações declaradas.')
+    from .platforms.sas94.processing import validate_architecture_answer
+    validate_architecture_answer(key, value, note, bundle)
 
 
 def _manual_topology(bundle, answers):
-    import re
-    from .platforms.sas94.architecture import ROLE_NAMES
-    from .platforms.sas94.evidence import add_manual_answers
-    roles = {name.casefold(): name for name in ROLE_NAMES}
-    roles.update({label.casefold(): name for name,label in ROLE_NAMES.items()})
-    result = bundle
-    for key, answer in answers.items():
-        if not isinstance(answer,dict) or answer.get('scope_review_required') or answer.get('decision') in {'observed','unresolved'}:
-            continue
-        value = str(answer.get('value') or '')
-        if not value:
-            continue
-        if key.startswith('architecture.roles@'):
-            validate_web_answer('sas94',key,value,answer.get('note',''),bundle)
-            selected = list(dict.fromkeys(roles[p.strip().casefold()] for p in re.split('[,;\n]',value) if p.strip()))
-            result = add_manual_answers(result, {'web.roles': {'value':selected,'host':key.split('@',1)[1],
-                'status':'confirmed','note':answer.get('note','')}}, actor=answer.get('provided_by','operator'))
-        elif key.startswith('architecture.relationships@'):
-            validate_web_answer('sas94',key,value,answer.get('note',''),bundle)
-            for line in value.splitlines():
-                target,typ = [part.strip() for part in line.split('|')]
-                result = add_manual_answers(result, {'topology.relationship': {'value':{
-                    'from':key.split('@',1)[1], 'to':target, 'type':typ}, 'status':'confirmed',
-                    'note':answer.get('note','')}}, actor=answer.get('provided_by','operator'))
-    return result
+    from .platforms.sas94.processing import manual_topology
+    return manual_topology(bundle, answers)
 
 
 def field_groups(job):
@@ -328,68 +281,10 @@ def source_controlled(platform, key):
 
 
 def _identity_sources(job, extracted, source_folder, scratch):
-    """Select original identity evidence by verified content hash, never host paths."""
-    import stat
-    import tarfile
-    from zipfile import ZipFile
-    from . import config
-    wanted = {f.get('source', {}).get('sha256') for f in extracted.get('facts', [])
-              if f.get('key') in {'system.hostname', 'system.fqdn'}} - {None, ''}
-    matched = {}
-    scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
-    expanded = 0
-
-    def retain(stream, size):
-        nonlocal expanded
-        expanded += size
-        if size > config.MAX_MEMBER_BYTES or expanded > config.MAX_EXPANDED_BYTES:
-            raise ValueError('O conjunto excede o limite de expansão permitido.')
-        raw = stream.read(size + 1)
-        if len(raw) != size:
-            raise ValueError('O tamanho de uma fonte não corresponde ao pacote.')
-        checksum = hashlib.sha256(raw).hexdigest()
-        if checksum in wanted:
-            path = scratch / checksum
-            path.write_bytes(raw)
-            path.chmod(0o600)
-            matched[checksum] = path
-
-    def inspect(path):
-        if path.is_dir():
-            for index, member in enumerate(path.rglob('*')):
-                if index >= config.MAX_ENTRIES:
-                    raise ValueError('O pacote contém demasiadas entradas.')
-                info = member.lstat()
-                if stat.S_ISDIR(info.st_mode):
-                    continue
-                if not stat.S_ISREG(info.st_mode):
-                    raise ValueError('Ligações e ficheiros especiais não são aceites nas recolhas.')
-                with member.open('rb') as stream:
-                    retain(stream, info.st_size)
-        elif path.suffix.lower() == '.7z':
-            from .platforms.sas94.sevenzip import collection_members
-            with collection_members(path, temp_parent=scratch.parent) as members:
-                for member, _ in members:
-                    inspect(member)
-        elif tarfile.is_tarfile(path):
-            with tarfile.open(path, 'r:*') as archive:
-                for index, member in enumerate(archive):
-                    if index >= config.MAX_ENTRIES:
-                        raise ValueError('O pacote contém demasiadas entradas.')
-                    if member.isfile():
-                        with archive.extractfile(member) as stream:
-                            retain(stream, member.size)
-        elif path.suffix.lower() == '.zip':
-            with ZipFile(path) as archive:
-                if len(archive.infolist()) > config.MAX_ENTRIES:
-                    raise ValueError('O pacote contém demasiadas entradas.')
-                for member in archive.infolist():
-                    if not member.is_dir():
-                        with archive.open(member) as stream:
-                            retain(stream, member.file_size)
-    for record in source_records(job):
-        inspect(contained(source_folder, record['stored']))
-    return matched
+    """Compatibility entry; CLI and web use the same original-source lookup."""
+    from .platforms.sas94.processing import identity_sources
+    return identity_sources([contained(source_folder, row['stored']) for row in source_records(job)],
+                            extracted, scratch)
 
 
 def render_installation(job, extracted, target, number, *, source_folder=None):
@@ -400,27 +295,56 @@ def render_installation(job, extracted, target, number, *, source_folder=None):
         from .workflows import render_report
         unresolved = render_report(extracted, deepcopy(job['answers']), target, number, job['versions'])
         return {'unresolved': unresolved, 'extracted': extracted, 'validation': {}, 'artifacts': {}}
-    from .platforms.sas94.report import generate_report
-    from .platforms.sas94.host_identity import build_identity_manifest
-    identity = {'status': 'incomplete', 'manifest': None, 'gaps': ['Originais de identidade ainda não verificados.']}
-    if source_folder:
-        sources = _identity_sources(job, extracted, source_folder, target.parent / 'identity-inputs')
-        identity = build_identity_manifest(extracted, sources, target.parent / 'identity')
-    # A changed collection set never silently rebinds row-indexed old answers.
-    manual = {key: deepcopy(value) for key, value in job['answers'].items()
-              if not isinstance(value, dict) or not value.get('scope_review_required')}
-    effective = _manual_topology(extracted, manual)
-    rendered = generate_report(effective, target, manual_answers=manual,
-        identity_manifest=identity['manifest'], identity_environment=extracted.get('environment'))
-    extracted = deepcopy(extracted)
+    from .platforms.sas94.processing import generate
+    source_paths = ([contained(source_folder, row['stored']) for row in source_records(job)]
+                    if source_folder else [])
+    rendered = generate(extracted, target, answers=job['answers'], source_paths=source_paths)
+    identity = rendered['identity_preparation']
+    # Only UI metadata is added. A deep copy of the immutable evidence can
+    # multiply the worker memory footprint for large multi-server collections.
+    extracted = dict(extracted)
     extracted['_web_coverage'] = rendered['coverage']
     extracted['_web_architecture'] = rendered.get('architecture_mapping', {})
     extracted['_web_identity'] = identity
+    # Optional presentation omissions remain reviewable without placing their
+    # diagnostics or unresolved values into the customer's technical tables.
+    review_fields = []
+    for mapping_key, family, section in (
+        ('product_repositories_mapping', 'repositories', '4 SAS Product Repositories'),
+        ('log_locations_mapping', 'logs', '4 Location of SAS log files')):
+        for host in rendered.get(mapping_key, {}).get('hosts', []):
+            for omission in host.get('omitted_rows', []):
+                row = omission.get('row', {})
+                record = row.get('path', {})
+                answer_key = row.get('answer_key') or record.get('answer_key')
+                if not answer_key:
+                    continue
+                field = 'servers[' + host['host'] + '].' + family + '.item.path'
+                review_fields.append({**record, 'field': field, 'answer_key': answer_key,
+                    'normalized_field': 'servers[].' + family + '.item.path',
+                    'label': row.get('product'), 'host': host['host'], 'section': section,
+                    'required': False, 'rendered_in_document': False,
+                    'omission_reason': omission.get('reason'), 'editable': True})
+    for host in rendered.get('product_folders_mapping', {}).get('hosts', []):
+        for entry in host.get('omitted_optional', []):
+            record = entry.get('location', {})
+            answer_key = record.get('answer_key')
+            if not answer_key:
+                continue
+            field = 'servers[' + host['host'] + '].installation_folders.item.installation_folder'
+            review_fields.append({**record, 'field': field, 'answer_key': answer_key,
+                'normalized_field': 'servers[].installation_folders.item.installation_folder',
+                'label': entry.get('product', {}).get('value'), 'host': host['host'],
+                'section': '4 SAS Product Bundle installation folders', 'required': False,
+                'rendered_in_document': False, 'omission_reason': entry.get('reason'), 'editable': True})
+    extracted['_web_review_fields'] = review_fields
     statuses = rendered['coverage'].get('summary', {}).get('statuses', {})
     unresolved = sum(value for key, value in statuses.items()
                      if key in {'not_found', 'missing', 'conflict', 'review', 'unresolved'})
     artifacts = {key: rendered[key] for key in
-        ('coverage', 'provenance', 'validation', 'architecture_mapping', 'toc_mapping', 'architecture_artifacts') if key in rendered}
+        ('coverage', 'provenance', 'validation', 'architecture_mapping', 'toc_mapping', 'architecture_artifacts',
+         'product_folders_mapping', 'key_configuration_mapping', 'product_repositories_mapping',
+         'log_locations_mapping', 'remaining_sections_mapping') if key in rendered}
     return {'unresolved': unresolved, 'extracted': extracted,
             'validation': rendered.get('validation', {}), 'artifacts': artifacts}
 

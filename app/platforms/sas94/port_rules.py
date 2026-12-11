@@ -27,6 +27,8 @@ RULES = [
     rule('vfabrchyperc', 'vfabrchyperc.server.webapp.secure.port', 'SAS Environment Manager Configuration', purpose='Management console HTTPS', protocol='HTTPS'),
     rule('hyperagntc', 'hyperagntc.agent.setup.agentPort', 'SAS Environment Manager Agent', purpose='Agent endpoint'),
     rule('sasinfrastructuredata', 'iomsrv.webinfdsvrc.port', 'SAS Web Infrastructure Platform Data Server', 'iomsrv.webinfdsvrc.host', 'Database endpoint'),
+    rule('sasinfrastructuredata', 'server.aacmndbsvrc.port', 'SAS Advanced Analytics Common Data Server', 'server.aacmndbsvrc.host', 'Database endpoint'),
+    rule('sasinfrastructuredata', 'dcmcomdsvrc.port', 'SAS Decision Manager Common Data Server', 'dcmcomdsvrc.host', 'Database endpoint'),
     rule('', 'server.dproserver.port', 'SAS Deployment Tester - Server', 'server.dproserver.host', 'Deployment Tester'),
     *[rule('iom spawner', 'spawner.objectspawnr.portbank.port'+str(i), 'SAS Object Spawner', 'spawner.objectspawnr.host', 'Port bank '+str(i)) for i in (1, 2, 3)],
     rule('bihpgrdc', 'bihpgrdc.lasrserver.port', 'SAS Visual Analytics High-Performance Configuration', 'bihpgrdc.lasrserver.host', 'LASR'),

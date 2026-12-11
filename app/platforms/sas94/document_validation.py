@@ -1,0 +1,420 @@
+"""Deterministic publication gate for the actual SAS 9.4 Word package.
+
+This checks document values, not Collector diagnostics, and never repairs the
+document or supplies missing facts. Findings contain rule codes and coordinates;
+source values and exception text are deliberately excluded from error messages.
+"""
+from collections import Counter, defaultdict
+from copy import deepcopy
+from functools import lru_cache
+import hashlib
+from pathlib import Path, PurePosixPath
+import posixpath
+import re
+from zipfile import BadZipFile, ZipFile
+
+from lxml import etree
+
+from ...documents.text_ranges import text_of
+from .template import DEFAULT_TEMPLATE, load_contract
+
+W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+NS = {'w': W, 'r': R}
+MISSING = 'To be confirmed'
+HEADERS = {
+    ('SAS Product Bundle', 'Installation Folder'): 'installation_folders',
+    ('SAS Product', 'Configuration files/folder'): 'configuration_files',
+    ('SAS Product', 'Repository Location'): 'repositories',
+    ('SAS Product', 'Log File Location'): 'logs',
+}
+PATH_FIELDS = {
+    'installation_folders': 'servers[].installation_folders.item.installation_folder',
+    'configuration_files': 'servers[].configuration_files.item.path',
+    'repositories': 'servers[].repositories.item.path',
+    'logs': 'servers[].logs.item.path',
+}
+_DIAGNOSTIC = re.compile(
+    r'(?i)(?:runtime (?:not verified|unverified)|active logging not verified|'
+    r'configured appender|ARM instrumentation|collection diagnostics?|parser diagnostics?|'
+    r'absolute destination unverified|relative policy value|observed files only|'
+    r'(?:^|[;\s])(?:AppName|GetTimes|LogName|WSLogAppender)\s*=|;\s*configuration\s*:)')
+_MAX_FINDINGS = 200
+
+
+class DocumentValidationError(ValueError):
+    """A safe, machine-readable rejection for CLI and web publication."""
+
+    def __init__(self, report):
+        self.report = report
+        self.findings = tuple(report.get('findings', ()))
+        self.codes = tuple(sorted({item['code'] for item in self.findings
+                                   if item.get('severity') == 'critical'}))
+        super().__init__('Report publication validation failed: ' + ', '.join(self.codes))
+
+
+def _xml(data):
+    if b'<!DOCTYPE' in data.upper() or b'<!ENTITY' in data.upper():
+        raise ValueError('Unsafe XML declaration')
+    return etree.fromstring(data, etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True))
+
+
+@lru_cache(maxsize=1)
+def _chapter_labels():
+    contract = load_contract()
+    with ZipFile(DEFAULT_TEMPLATE) as archive:
+        nodes = list(_xml(archive.read('word/document.xml')).find('w:body', NS))
+    original = {item['original_index']: nodes[i] for i, item in enumerate(contract['body_map'])
+                if item.get('original_index') is not None}
+    return tuple((chapter['original_start'], text_of(original[chapter['original_start']]).strip())
+                 for chapter in contract['chapters'] if chapter['original_start'])
+
+
+def _yellow_mask(node):
+    """Text-position marking, including accidental yellow cell shading."""
+    marked, black = [], []
+    for leaf in node.findall('.//w:t', NS):
+        run = next((parent for parent in leaf.iterancestors() if parent.tag == '{'+W+'}r'), None)
+        colour = run.find('w:rPr/w:color', NS) if run is not None else None
+        yellow = False
+        for parent in (run, *leaf.iterancestors()):
+            if parent is None:
+                continue
+            for child in parent:
+                if child.tag not in {'{'+W+'}rPr', '{'+W+'}pPr', '{'+W+'}tcPr'}:
+                    continue
+                highlight = child.find('w:highlight', NS)
+                shade = child.find('w:shd', NS)
+                yellow |= ((highlight is not None and highlight.get('{'+W+'}val') == 'yellow')
+                           or (shade is not None and shade.get('{'+W+'}fill', '').upper() in {'FFFF00', 'YELLOW'}))
+        size = len(leaf.text or '')
+        marked.extend([yellow] * size)
+        black.extend([colour is None or colour.get('{'+W+'}val', '').lower() in {'000000', 'auto'}] * size)
+    return marked, black
+
+
+def _record_text(record):
+    value = record.get('rendered', record.get('display_value', record.get('value')))
+    return str(MISSING if value is None else value).replace('\n', '')
+
+
+def _variant(record):
+    # Platform target codes alone do not establish different installed variants.
+    rows = record.get('supporting_product_records') or []
+    variants = {(r.get('product_id'), r.get('version'), r.get('installation_variant')) for r in rows}
+    return next(iter(variants)) if len(variants) == 1 else None
+
+
+def _location_valid(family, text):
+    if _DIAGNOSTIC.search(text):
+        return False
+    if family == 'installation_folders':
+        from .product_folders import normalized_installation_path
+        return normalized_installation_path(text) is not None
+    if family == 'configuration_files':
+        from .key_configuration import absolute
+        return absolute(text)
+    if family == 'repositories':
+        from .product_repositories import repository_path
+        return repository_path(text)
+    from .log_locations import report_location
+    return report_location(text)
+
+
+def validate_document(document, *, fields=None, expected_hosts=None, identity=None,
+                      architecture_mapping=None, sections=(), raise_on_error=True):
+    """Inspect final bytes; return an audit or raise a safe publication error.
+
+    Source records are the generator's final field provenance, not input answers.
+    Without them a standalone syntax/structure review remains a draft. Existing
+    identity and architecture mechanisms keep their original-evidence contracts.
+    """
+    findings, total_findings = [], 0
+
+    def finding(code, severity='critical', **coordinates):
+        nonlocal total_findings
+        total_findings += 1
+        if len(findings) < _MAX_FINDINGS:
+            findings.append({'code': code, 'severity': severity, **coordinates})
+
+    path = Path(document)
+    digest = None
+    parts, roots = {}, {}
+    try:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        with ZipFile(path) as archive:
+            names = archive.namelist()
+            if len(names) != len(set(names)):
+                finding('DOCX_DUPLICATE_PART')
+            if archive.testzip() is not None:
+                finding('DOCX_CRC_FAILURE')
+            if any(name.startswith('/') or '..' in PurePosixPath(name).parts or '\\' in name for name in names):
+                finding('DOCX_INVALID_PART_PATH')
+            parts = {name: archive.read(name) for name in names}
+        required = {'[Content_Types].xml', '_rels/.rels', 'word/document.xml',
+                    'word/styles.xml', 'word/numbering.xml', 'word/settings.xml', 'docProps/core.xml'}
+        if not required <= parts.keys():
+            finding('DOCX_REQUIRED_PART_MISSING')
+        for name, data in parts.items():
+            if name.endswith(('.xml', '.rels', '.svg')):
+                roots[name] = _xml(data)
+    except (OSError, ValueError, BadZipFile, etree.XMLSyntaxError, KeyError):
+        finding('DOCX_INVALID_PACKAGE')
+
+    checks = {'technical_tables': 0, 'technical_rows': 0, 'mapped_fields': 0,
+              'highlighted_characters': 0, 'required_chapters': 0}
+    if 'word/document.xml' in roots:
+        document_root = roots['word/document.xml']
+        body = document_root.find('w:body', NS)
+        if document_root.tag != '{'+W+'}document' or body is None:
+            finding('DOCX_DOCUMENT_BODY_MISSING')
+        else:
+            try:
+                _check_package(parts, roots, finding)
+                _check_structure(document_root, body, expected_hosts, finding, checks)
+                _check_technical_tables(document_root, fields, expected_hosts, finding, checks)
+                _check_fields(roots, fields, finding, checks)
+            except (ValueError, KeyError, TypeError, IndexError, etree.XMLSyntaxError, etree.XPathError):
+                finding('DOCX_INVALID_STRUCTURE')
+            try:
+                from ...documents.confidentiality import validate_docx_confidentiality
+                validate_docx_confidentiality(path)
+            except (ValueError, OSError, BadZipFile, etree.XMLSyntaxError):
+                finding('CONFIDENTIALITY_POLICY_FAILED')
+            if architecture_mapping is not None:
+                try:
+                    from .architecture import validate_architecture
+                    validate_architecture(parts, architecture_mapping)
+                except (ValueError, KeyError, TypeError, IndexError, etree.XMLSyntaxError):
+                    finding('ARCHITECTURE_ASSOCIATION_FAILED')
+            else:
+                finding('ARCHITECTURE_EVIDENCE_UNAVAILABLE', 'warning')
+
+    identity = identity or {}
+    if identity.get('status') in {'failed', 'blocked'} or (identity.get('delivery_ready') and identity.get('status') != 'passed'):
+        finding('MACHINE_IDENTITY_FAILED')
+    elif identity.get('delivery_ready') and (identity.get('docx_sha256') != digest
+            or not identity.get('manifest_sha256') or not identity.get('diagram_svg_sha256')):
+        finding('MACHINE_IDENTITY_AUDIT_UNBOUND')
+    elif not identity.get('delivery_ready'):
+        finding('MACHINE_IDENTITY_REVIEW_REQUIRED', 'warning')
+    if fields is None:
+        finding('FIELD_PROVENANCE_UNAVAILABLE', 'warning')
+    missing = sum(1 for row in fields or () if row.get('required') and
+                  (row.get('value') is None or row.get('status') in {'missing', 'not_found', 'conflict', 'unresolved'}))
+    review = sum(1 for row in fields or () if row.get('highlight') or row.get('status') in {'inferred', 'partial', 'review'})
+    omitted = sum(1 for row in sections if row.get('optional_rows_omitted') or row.get('optional_rows_omitted_on_some_hosts'))
+    if missing:
+        finding('LEGITIMATE_MISSING_INFORMATION', 'warning', count=missing)
+    if review:
+        finding('INFORMATION_REVIEW_REQUIRED', 'warning', count=review)
+    if omitted:
+        finding('OPTIONAL_INFORMATION_OMITTED', 'info', count=omitted)
+    critical = any(item['severity'] == 'critical' for item in findings)
+    report = {'schema': 'sas94-document-validation-v1', 'document_sha256': digest,
+              'status': 'blocked' if critical else 'passed',
+              'publication_status': 'blocked' if critical else 'valid_draft' if
+                  (missing or review or not identity.get('delivery_ready') or fields is None
+                   or architecture_mapping is None) else 'valid_final',
+              'download_allowed': not critical, 'findings': findings,
+              'finding_count': total_findings, 'findings_truncated': total_findings > len(findings),
+              'checks': checks, 'legitimate_missing_fields': missing,
+              'review_fields': review, 'optional_omission_sections': omitted,
+              'limitations': ['Checks do not establish service operation or complete collection scope.',
+                             'Pagination depends on the Word renderer and is not certified by this gate.',
+                             'Image labels use exact source-backed image bindings; this gate does not perform OCR.']}
+    if critical and raise_on_error:
+        raise DocumentValidationError(report)
+    return report
+
+
+def _check_package(parts, roots, finding):
+    for name, root in roots.items():
+        if name.endswith('.rels'):
+            owner = '' if name == '_rels/.rels' else name.replace('/_rels/', '/').removesuffix('.rels')
+            relations = {item.get('Id'): item for item in root}
+            if len(relations) != len(root):
+                finding('DOCX_DUPLICATE_RELATIONSHIP')
+            for item in root:
+                if item.get('TargetMode') == 'External':
+                    continue
+                target = item.get('Target', '').split('#', 1)[0]
+                resolved = posixpath.normpath(posixpath.join(posixpath.dirname(owner), target)) if not target.startswith('/') else target[1:]
+                if resolved not in parts:
+                    finding('DOCX_BROKEN_RELATIONSHIP')
+            if owner in roots:
+                for element in roots[owner].iter():
+                    for attribute in ('id', 'embed', 'link'):
+                        value = element.get('{'+R+'}'+attribute)
+                        if value and value not in relations:
+                            finding('DOCX_UNBOUND_RELATIONSHIP')
+        if re.fullmatch(r'word/(?:document|header\d+|footer\d+)\.xml', name):
+            from .word_review import canonical_properties
+            if canonical_properties(deepcopy(root)):
+                finding('DOCX_PROPERTY_ORDER_INVALID')
+    from .word_review import inspect_fields
+    audit = inspect_fields(parts)
+    if audit['errors']:
+        finding('DOCX_FIELD_STRUCTURE_INVALID')
+    if any(re.match(r'(?:INCLUDETEXT|INCLUDEPICTURE|LINK|DDE|DDEAUTO|DATABASE)\b', field['instruction'], re.I)
+           for field in audit['fields']):
+        finding('DOCX_EXTERNAL_FIELD_FORBIDDEN')
+    from .word_integrity import paragraph_id_issues
+    if paragraph_id_issues(parts):
+        finding('DOCX_PARAGRAPH_IDENTIFIERS_INVALID')
+    for name, expected in load_contract()['immutable_parts'].items():
+        if name not in parts or hashlib.sha256(parts[name]).hexdigest() != expected:
+            finding('TEMPLATE_RESOURCE_CHANGED')
+
+
+def _check_structure(root, body, expected_hosts, finding, checks):
+    starts = root.findall('.//w:bookmarkStart', NS)
+    ends = root.findall('.//w:bookmarkEnd', NS)
+    if Counter(item.get('{'+W+'}id') for item in starts) != Counter(item.get('{'+W+'}id') for item in ends):
+        finding('DOCX_BOOKMARKS_UNBALANCED')
+    if len({item.get('{'+W+'}name') for item in starts}) != len(starts):
+        finding('DOCX_BOOKMARK_NAME_DUPLICATE')
+    paragraphs = [paragraph for paragraph in body.findall('w:p', NS)
+                  if not str(paragraph.find('w:pPr/w:pStyle', NS).get('{'+W+'}val', '')
+                             if paragraph.find('w:pPr/w:pStyle', NS) is not None else '').startswith('TOC')]
+    texts = Counter(text_of(paragraph).strip() for paragraph in paragraphs)
+    positions = {label: [index for index, paragraph in enumerate(paragraphs)
+                        if text_of(paragraph).strip() == label] for _, label in _chapter_labels()}
+    last_position = -1
+    for origin, label in _chapter_labels():
+        minimum = (expected_hosts or 1) if origin == 333 else 1
+        if texts[label] < minimum:
+            finding('MANDATORY_CHAPTER_MISSING', chapter=origin)
+        elif positions[label][0] <= last_position:
+            finding('MANDATORY_CHAPTER_ORDER_INVALID', chapter=origin)
+        if positions[label]:
+            last_position = positions[label][-1]
+        checks['required_chapters'] += 1
+    if any(re.search(r'\{\{[^{}]+\}\}', text_of(paragraph)) for paragraph in root.findall('.//w:p', NS)):
+        finding('UNRESOLVED_TEMPLATE_EXPRESSION')
+
+
+def _check_technical_tables(root, fields, expected_hosts, finding, checks):
+    actual, table_counts = defaultdict(list), Counter()
+    for number, table in enumerate(root.findall('.//w:tbl', NS), 1):
+        rows = table.findall('w:tr', NS)
+        if not rows:
+            finding('DOCX_TABLE_WITHOUT_ROWS', table=number)
+            continue
+        header = tuple(text_of(cell).strip() for cell in rows[0].findall('w:tc', NS))
+        family = HEADERS.get(header)
+        if not family:
+            continue
+        checks['technical_tables'] += 1
+        table_counts[family] += 1
+        for index, row in enumerate(rows[1:], 1):
+            cells = row.findall('w:tc', NS)
+            if len(cells) != 2:
+                finding('TECHNICAL_TABLE_COLUMN_COUNT', table=number, row=index)
+                continue
+            product, value = (text_of(cell) for cell in cells)
+            item = {'table': number, 'row': index, 'cells': cells, 'product': product, 'value': value}
+            actual[family].append(item)
+            checks['technical_rows'] += 1
+            if not value or not product:
+                finding('TECHNICAL_TABLE_EMPTY_VALUE', table=number, row=index)
+            if value != MISSING and not _location_valid(family, value):
+                finding('TECHNICAL_LOCATION_INVALID', table=number, row=index, column=2)
+            if _DIAGNOSTIC.search(value) or _DIAGNOSTIC.search(product):
+                finding('DIAGNOSTIC_IN_TECHNICAL_COLUMN', table=number, row=index)
+            if family == 'logs' and value == MISSING:
+                finding('UNRESOLVED_OPTIONAL_LOG_ROW', table=number, row=index)
+        products = [text_of(row.find('w:tc', NS)).casefold() for row in rows[1:] if row.find('w:tc', NS) is not None]
+        if products != sorted(products):
+            finding('TECHNICAL_ROWS_NOT_SORTED', table=number)
+    if expected_hosts is not None:
+        for family in HEADERS.values():
+            count = table_counts[family]
+            if count < expected_hosts or (family != 'configuration_files' and count != expected_hosts):
+                finding('MANDATORY_TECHNICAL_TABLE_MISSING', family=family)
+    expected = {family: [record for record in fields or () if record.get('normalized_field') == field]
+                for family, field in PATH_FIELDS.items()}
+    for family, rows in actual.items():
+        records = expected[family]
+        if fields is not None and len(records) != len(rows):
+            finding('TECHNICAL_ROW_COUNT_MISMATCH', family=family)
+        seen = defaultdict(list)
+        for index, row in enumerate(rows):
+            record = records[index] if index < len(records) else None
+            if fields is not None and record is not None:
+                if row['value'] != _record_text(record):
+                    finding('TECHNICAL_VALUE_PROVENANCE_MISMATCH', table=row['table'], row=row['row'], column=2)
+                else:
+                    _check_highlight(row['cells'][1], record, finding, table=row['table'], row=row['row'], column=2)
+                if record.get('product_label') is not None and record['product_label'] != row['product']:
+                    finding('TECHNICAL_PRODUCT_PROVENANCE_MISMATCH', table=row['table'], row=row['row'], column=1)
+                if record.get('status') in {'inferred', 'conflict', 'missing', 'not_found', 'unresolved'} and row['value'] != MISSING and not record.get('highlight'):
+                    finding('UNCONFIRMED_VALUE_NOT_MARKED', table=row['table'], row=row['row'], column=2)
+                if family in {'repositories', 'logs', 'installation_folders'} and row['value'] == MISSING:
+                    if not record.get('requirement') and not record.get('required_location'):
+                        # Required repository policies are explicit on their row.
+                        # Generic template 'required' does not make an optional
+                        # inventory location mandatory.
+                        finding('UNRESOLVED_OPTIONAL_LOCATION_ROW', table=row['table'], row=row['row'], column=2)
+            if row['value'] != MISSING and row['product'] != MISSING:
+                key = (row['table'], row['product'], row['value'])
+                seen[key].append((row, record))
+        for duplicates in seen.values():
+            if len(duplicates) < 2:
+                continue
+            variants = [_variant(record or {}) for _, record in duplicates]
+            meaningful = family == 'installation_folders' and all(variant is not None for variant in variants) and len(set(variants)) == len(variants)
+            if not meaningful:
+                row = duplicates[-1][0]
+                finding('DUPLICATE_TECHNICAL_ROW', table=row['table'], row=row['row'])
+
+
+def _check_highlight(node, record, finding, **coordinates):
+    text = text_of(node)
+    marked, black = _yellow_mask(node)
+    expected = [bool(record.get('highlight'))] * len(text)
+    for match in re.finditer(re.escape(MISSING), text, re.I):
+        expected[match.start():match.end()] = [True] * (match.end()-match.start())
+    if marked != expected:
+        finding('EVIDENCE_HIGHLIGHT_MISMATCH', **coordinates)
+    if any(is_yellow and not is_black for is_yellow, is_black in zip(marked, black)):
+        finding('YELLOW_TEXT_NOT_BLACK', **coordinates)
+
+
+def _check_fields(roots, fields, finding, checks):
+    grouped = defaultdict(list)
+    for record in fields or ():
+        if record.get('paragraph_xpath'):
+            grouped[(record.get('document_part', 'word/document.xml'), record['paragraph_xpath'])].append(record)
+    for (part, xpath), records in grouped.items():
+        root = roots.get(part)
+        matches = root.xpath(xpath, namespaces=NS) if root is not None else []
+        if len(matches) != 1:
+            finding('FIELD_COORDINATE_MISSING')
+            continue
+        paragraph = matches[0]
+        text = text_of(paragraph)
+        marked, black = _yellow_mask(paragraph)
+        reviewed = [False] * len(text)
+        expected = [False] * len(text)
+        for record in records:
+            value = _record_text(record)
+            if record.get('whole_cell') and text != value:
+                finding('FIELD_VALUE_PROVENANCE_MISMATCH')
+                continue
+            offsets = [match.start() for match in re.finditer(re.escape(value), text)] if value else []
+            if value and not offsets:
+                finding('FIELD_VALUE_PROVENANCE_MISMATCH')
+                continue
+            for offset in offsets:
+                reviewed[offset:offset+len(value)] = [True] * len(value)
+                if record.get('expected_highlight', record.get('highlight')):
+                    expected[offset:offset+len(value)] = [True] * len(value)
+            checks['mapped_fields'] += 1
+        for match in re.finditer(re.escape(MISSING), text, re.I):
+            expected[match.start():match.end()] = [True] * (match.end()-match.start())
+        if any(check and actual != intended for check, actual, intended in zip(reviewed, marked, expected)):
+            finding('EVIDENCE_HIGHLIGHT_MISMATCH')
+        if any(yellow and not foreground for yellow, foreground in zip(marked, black)):
+            finding('YELLOW_TEXT_NOT_BLACK')
+        checks['highlighted_characters'] += sum(marked)
