@@ -205,6 +205,23 @@ def validate_docx_integrity(source, *, raise_on_error=True):
     for name, root in roots.items():
         relations = relation_maps.get(name, {})
         for element in root.iter():
+            # These row properties use CT_OnOffOnly, whose ST_OnOffOnly enum
+            # admits on/off (or omitted val), not the CT_OnOff true/false/1/0
+            # spellings used by e.g. updateFields. SDK regression confirmed.
+            if (element.tag in {W+'cantSplit',W+'tblHeader'}
+                    and element.get(W+'val') not in {None,'on','off'}):
+                finding('DOCX_ROW_FLAG_VALUE_INVALID',part=name,
+                        element=etree.QName(element).localname,attribute='val')
+            if element.tag in {W+'tblBorders',W+'tblCellMar'}:
+                sequence=['top','left','start','bottom','right','end']
+                if element.tag==W+'tblBorders':sequence+=['insideH','insideV']
+                ranks={W+child:index for index,child in enumerate(sequence)}
+                selected=[ranks[child.tag] for child in element if child.tag in ranks]
+                # Unknown/MC extensions are left to SDK validation; do not
+                # reinterpret them as ordinary WordprocessingML children.
+                if selected!=sorted(set(selected)):
+                    finding('DOCX_TABLE_PROPERTY_ORDER_INVALID',part=name,
+                            element=etree.QName(element).localname)
             for attribute in ('id', 'embed', 'link'):
                 value = element.get(R + attribute)
                 if value and value not in relations:
@@ -222,7 +239,7 @@ def validate_docx_integrity(source, *, raise_on_error=True):
     report = {'schema': 'docx-integrity-v1', 'passed': not findings,
               'document_sha256': digest, 'findings': findings,
               'native_microsoft_word_tested': False,
-              'scope': 'OPC relationships/content types, safe XML, settings sequence and body structure; SDK release validation is additional.'}
+              'scope': 'OPC relationships/content types, safe XML, settings sequence, row flag values, table border/margin order and body structure; SDK release validation is additional.'}
     if findings and raise_on_error:
         raise DocxIntegrityError(findings)
     return report

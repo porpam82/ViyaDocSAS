@@ -162,7 +162,8 @@ def test_required_scenario_removal_blocks_release(matrix, scenario):
 def test_report_quality_corrections_require_every_linked_case(matrix, states):
     results = {node: ['passed'] for row in matrix['requirements'] for node in row['tests']}
     selected = {'S94-DOCX-INTEGRITY-P0', 'S94-PRODUCT-NAMES', 'S94-SCENARIO-LOG-09',
-                'S94-SERVICE-QUALITY', 'S94-05', 'S94-09', 'S94-10'}
+                'S94-SERVICE-QUALITY', 'S94-05', 'S94-09', 'S94-10',
+                'S94-SCENARIO-REPOSITORY-07', 'S94-SHARED'}
     requirements = [row for row in matrix['requirements'] if row['id'] in selected]
     assert {row['id'] for row in requirements} == selected
     for requirement in requirements:
@@ -170,6 +171,38 @@ def test_report_quality_corrections_require_every_linked_case(matrix, states):
         for selector in requirement['tests']:
             records = evaluate_results(matrix, {**results, selector: states})
             assert next(row for row in records if row['id'] == requirement['id'])['status'] == 'failed', selector
+
+
+@pytest.mark.parametrize('requirement,scenario,selector', [
+    ('S94-DOCX-INTEGRITY-P0','docx.row_flag_enum',
+     'tests/test_docx_row_flag_integrity.py::test_invalid_row_flag_enum_blocks_publication_without_repair'),
+    ('S94-DOCX-INTEGRITY-P0','docx.populated_viya_catalogue',
+     'tests/test_docx_row_flag_integrity.py::test_populated_viya_catalogue_keeps_all_products_and_valid_row_flags'),
+    ('S94-DOCX-INTEGRITY-P0','docx.table_border_margin_order',
+     'tests/test_docx_table_property_integrity.py::test_invalid_border_or_margin_order_blocks_untouched_publication'),
+    ('S94-SERVICE-QUALITY','services.partial_dispatch_documentation',
+     'tests/test_sas94_service_operand_precedence.py::test_partial_dispatch_keeps_every_explicit_public_operand'),
+    ('S94-SERVICE-QUALITY','services.lexical_opaque_boundaries',
+     'tests/test_sas94_service_operand_lexing.py::test_hash_inside_a_word_cannot_hide_an_open_quote'),
+    ('S94-SERVICE-QUALITY','services.selected_delegate_branch',
+     'tests/test_sas94_service_delegate_resolution.py::test_missing_special_branch_never_borrows_set_property_from_regular_helper'),
+    ('S94-SERVICE-QUALITY','services.delegate_path_observation',
+     'tests/test_sas94_service_delegate_resolution.py::test_path_observation_must_belong_to_the_exact_outer_contract'),
+    ('S94-SERVICE-QUALITY','services.selected_delegate_branch',
+     'tests/test_sas94_service_delegate_collection.py::test_actual_archive_binds_only_selected_helpers_and_keeps_selector_projection_only'),
+    ('S94-SERVICE-QUALITY','services.repeated_header_and_row_integrity',
+     'tests/test_sas94_service_presentation.py::test_format_audit_admits_only_service_row_pagination'),
+    ('S94-PRODUCT-NAMES','services.service_context_names',
+     'tests/test_sas94_service_presentation.py::test_publication_gate_rejects_configuration_component_as_service_name'),
+    ('S94-SCENARIO-REPOSITORY-07','repository.aggregate_source_provenance',
+     'tests/test_sas94_repository_markdown_provenance.py::test_normalized_local_vault_sources_survive_markdown_export'),
+    ('S94-SHARED','runtime.cli_publication_provenance',
+     'tests/test_sas94_repository_markdown_provenance.py::test_normal_cli_publication_finishes_with_normalized_local_vault_evidence'),
+])
+def test_acceptance_discovered_defects_keep_their_mandatory_reproductions(matrix,requirement,scenario,selector):
+    row=next(row for row in matrix['requirements'] if row['id']==requirement)
+    assert scenario in REQUIRED_SCENARIOS and scenario in row['scenarios']
+    assert selector in row['tests'] and selector in row['must_execute_without_skip']
 
 
 def test_recovered_drafts_are_not_relabelled_as_owner_approval(matrix):

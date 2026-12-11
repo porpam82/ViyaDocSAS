@@ -49,7 +49,7 @@ def validate_report(path, extracted):
                 rows = [[AI + value if value else '' for value in row] for row in rows]
             assert actual == [headers, *rows], 'Changed product content.'
             assert table.find('w:tblPr/w:tblW', NS).get(W+'w') == '5000', 'Changed product table width.'
-            assert table.find('w:tr/w:trPr/w:tblHeader', NS).get(W+'val') == '1', 'Missing repeated product header.'
+            assert table.find('w:tr/w:trPr/w:tblHeader', NS).get(W+'val') in {None,'on'}, 'Missing repeated product header.'
         for index in [0, 9, 10, 12, 13, 14]:
             assert etree.tostring(template_tables(expected_static)[index]) == etree.tostring(b[index]), f'Changed static table: {index}'
         original_body = list(before.find(W+'body'))

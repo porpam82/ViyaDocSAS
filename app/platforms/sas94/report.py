@@ -640,7 +640,7 @@ def _format_audit(before, after):
     missing_styles.add(signature(empty, True))
     # The owner explicitly approved wider Change Text in Custom Configuration.
     # Admit only its adjusted grid/cell widths, scoped to that five-column table.
-    from .remaining_sections import custom_column_widths, service_column_widths, library_column_widths
+    from .remaining_sections import custom_column_widths, service_column_widths, library_column_widths, service_pagination
     custom_headers=['Type','File Directory','Filename','Change Text','Reason for Change']
     def custom_table(table):
         if table is None:return False
@@ -660,10 +660,13 @@ def _format_audit(before, after):
         rows=table.findall('w:tr',NS)
         return bool(rows) and [text_of(c) for c in rows[0].findall('w:tc',NS)]==service_headers
     service_styles=defaultdict(set)
+    service_row_styles=defaultdict(set)
     for root in before:
         for table in root.iter(f'{{{W}}}tbl'):
             if not service_table(table):continue
-            prototype=deepcopy(table);service_column_widths(prototype)
+            prototype=deepcopy(table);service_column_widths(prototype);service_pagination(prototype)
+            for index,row in enumerate(prototype.findall('w:tr',NS)):
+                service_row_styles[index==0].add(signature(row.find('w:trPr',NS)))
             for element in prototype.iter():
                 kind=etree.QName(element).localname
                 if kind in {'tblGrid','tcPr'}:service_styles[kind].add(signature(element))
@@ -706,6 +709,10 @@ def _format_audit(before, after):
             if not valid and kind in service_styles:
                 table=next(e.iterancestors(f'{{{W}}}tbl'),None)
                 valid=service_table(table) and signature(e) in service_styles[kind]
+            if not valid and kind=='trPr':
+                table=next(e.iterancestors(f'{{{W}}}tbl'),None)
+                if service_table(table):
+                    valid=signature(e) in service_row_styles[e.getparent() is table.find('w:tr',NS)]
             if not valid and kind in library_styles:
                 table=next(e.iterancestors(f'{{{W}}}tbl'),None)
                 valid=library_table(table) and signature(e) in library_styles[kind]
@@ -716,6 +723,7 @@ def _format_audit(before, after):
             'allowed_changes': ['Missing-only yellow highlighting and black text; dynamic row/block repetition.',
                                 'User-approved Custom Configuration widths: 12/20/15/40/13 percent; same total table width.',
                                 'User-approved Service Created widths: 22/35/13/8/22 percent; same total table width.',
+                                'Service Created repeats its header and keeps each compact row together; no fixed height.',
                                 'User-approved SAS Library widths: 32/14/54 percent; same total table width.',
                                 'Page break before the Deployed Physical Architecture heading keeps its floating image inside the page.']}
 

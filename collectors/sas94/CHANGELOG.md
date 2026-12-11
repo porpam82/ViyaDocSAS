@@ -1,4 +1,20 @@
-# CHANGELOG — SAS94 Collector v5.2.59
+# CHANGELOG — SAS94 Collector v5.2.60
+
+## v5.2.60 — Complete source-bound public service operands
+
+- Preserve literal dash aliases and public Usage when dispatcher extraction is
+  explicitly partial. Bound multiline strings, continuations, heredocs and help
+  tables without executing scripts or treating opaque content as shell code.
+- Extract the explicitly selected Environment Manager Agent bundle and join only
+  its captured helper interfaces to the matching outer control and argument
+  branch. Require source hashes, the same capture and filesystem path observations.
+- Collect a sanitized selector and the selected helpers through existing read
+  limits; no service execution, arbitrary bundle choice or raw properties copy.
+- Retain existing Collector interfaces, archive formats, licence completeness,
+  supported topologies and SAS Viya workflows. Runtime processing requires no AI.
+
+This local candidate requires the release gate and fresh private acceptance.
+Results for earlier versions below do not certify this version.
 
 ## v5.2.59 — Report-quality corrections
 

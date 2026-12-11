@@ -509,9 +509,22 @@ def mapping_markdown(mapping):
         for row in h['rows']:
             refs = []
             for e in row['evidence']:
-                s = e['source']
-                refs.append(f"{s['path']} — {s.get('locator')} — line {s.get('line')}; property {e.get('property')}; property line {e.get('property_line', 'see query source')}; SHA-256 {s.get('sha256')}")
-                if e.get('record_source'):
+                # Raw observations carry one source; normalized records such
+                # as local deployment vaults retain a sources list instead.
+                sources = ([e['source']] if e.get('source') else []) + list(e.get('sources') or [])
+                for s in sources:
+                    location = s.get('path') or s.get('source_id') or 'Source path not recorded'
+                    prop = e.get('property') or row.get('property')
+                    ref = (f"{location} — {s.get('locator')} — line {s.get('line')}; "
+                           f"property {prop}; property line {e.get('property_line', 'see source reference')}; "
+                           f"SHA-256 {s.get('sha256')}")
+                    if s.get('source_id') and s.get('path'):
+                        ref += '; source ID ' + str(s['source_id'])
+                    if s.get('collected_at'):
+                        ref += '; collected ' + str(s['collected_at'])
+                    if ref not in refs:
+                        refs.append(ref)
+                if e.get('record_source') and e['record_source'] not in refs:
                     refs.append(e['record_source'])
             lines.append('| ' + ' | '.join(map(cell, [row['product'], row['path'].get('value') or MISSING,
                                                     row.get('property'), row['path']['status'], '<br>'.join(refs)])) + ' |')

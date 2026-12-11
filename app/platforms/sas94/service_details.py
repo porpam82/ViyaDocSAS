@@ -10,8 +10,14 @@ from .remaining_data import rec
 # usage. Only familiar management arguments can be projected from that partial
 # evidence; arbitrary internal labels require an explicit public usage source.
 MANAGEMENT_ACTIONS = frozenset({'start', 'stop', 'restart', 'status', 'reload', 'pause', 'resume'})
-ACTION = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
-PUBLIC_OPERAND = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}(?: [A-Za-z0-9][A-Za-z0-9_-]{0,63}){0,3}')
+ACTION = re.compile(r'-{0,2}[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+PUBLIC_OPERAND = re.compile(r'-{0,2}[A-Za-z0-9][A-Za-z0-9_-]{0,63}(?: [A-Za-z0-9][A-Za-z0-9_-]{0,63}){0,3}')
+
+
+def ordered_operands(values):
+    order = ['start', 'stop', 'restart', 'status', 'reload', 'pause', 'resume']
+    return sorted(values, key=lambda value: (
+        order.index(value.lstrip('-')) if value.lstrip('-') in order else len(order), value))
 
 
 def _public_operands(model, host, label, records):
@@ -33,17 +39,29 @@ def _public_operands(model, host, label, records):
     signatures = {frozenset(actions(item)) for item in usage}
     if len(signatures) == 1:
         public = set(next(iter(signatures)))
-        # Literal usage is useful even when dispatch is delegated; where a
-        # dispatcher was captured, require its agreement for each argument.
-        # Multiword public operands (for example "stat up") are documented
-        # by the Usage source; an argument-$1 dispatcher selects their first
-        # word. Never turn a bare dispatch label into an invented argument tail.
-        selected = {value for value in public if value.split(' ', 1)[0] in declared} if dispatch else public
+        partial_dispatch = bool(dispatch) and all(item.get('complete') is False for item in dispatch)
+        # A selected-label projection explicitly says it is not exhaustive.
+        # Its missing labels cannot invalidate the script's public documentation.
+        # Untyped legacy records retain conservative corroboration, without
+        # claiming that an absent label proves an unsupported argument. No
+        # supported contract currently certifies complete:true dispatch records.
+        corroborated = {value for value in public if value.split(' ', 1)[0] in declared}
+        selected = public if not dispatch or partial_dispatch else corroborated
         basis = 'documented_public_usage'
-        reason = 'Public usage arguments from the exact service script; matched to literal dispatch when available. Script not executed.'
+        reason = ('Public usage arguments from the exact service script; partial dispatch does not '
+                  'establish absent arguments. Script not executed.' if partial_dispatch or not dispatch else
+                  'Public usage arguments corroborated by legacy dispatch without an exhaustive '
+                  'completeness contract; uncorroborated documentation remains in evidence. Script not executed.')
         evidence = [*usage, *dispatch]
+        if dispatch and public - corroborated:
+            model.issues.append({'section': 'services', 'host': host, 'service': label,
+                                 'kind': 'partial_dispatch_corroboration' if partial_dispatch else 'legacy_dispatch_corroboration',
+                                 'documented_operands_without_projected_label': sorted(public - corroborated),
+                                 'reason': 'The dispatch projection cannot establish that an unprojected label is absent from the script.'})
     else:
-        selected = declared & MANAGEMENT_ACTIONS
+        selected = {value for value in declared
+                    if value.lstrip('-') in MANAGEMENT_ACTIONS
+                    and (not value.startswith('-') or value.lstrip('-') not in declared)}
         basis = 'recognized_management_dispatch'
         reason = 'Recognized management arguments from literal dispatch. Undocumented custom/internal labels remain in evidence; public usage coverage is incomplete.'
         evidence = dispatch
@@ -51,8 +69,7 @@ def _public_operands(model, host, label, records):
             model.issues.append({'section': 'services', 'host': host, 'service': label,
                                  'kind': 'public_usage_conflict',
                                  'reason': 'Conflicting public usage lists; only recognized dispatch arguments are displayed.'})
-    order = ['start', 'stop', 'restart', 'status', 'reload', 'pause', 'resume']
-    ordered = [value for value in order if value in selected] + sorted(selected - set(order))
+    ordered = ordered_operands(selected)
     if not ordered:
         return None
     record = rec(', '.join(ordered), evidence, reason)
@@ -141,6 +158,11 @@ def enrich(model, host, rows):
             public = _public_operands(model, host, label, actual)
             if public:
                 row['operands'] = public
+        if declared_evidence is not None:
+            from .service_delegates import selected_delegate_operands
+            delegated = selected_delegate_operands(model, host, row, declared_evidence)
+            if delegated:
+                row['operands'] = delegated
         # Preserve declared controller accounts separately: a SERVERUSER value
         # alone does not prove the caller or effective identity of the child.
         account_declarations = [fact for fact in local_facts(model, host, 'sas.service.account')

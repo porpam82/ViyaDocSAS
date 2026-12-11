@@ -66,10 +66,12 @@ END {
         else if (mode == "shell_env") { f_shell_environment(); f_library_startup(); f_service_source_effects() }
         else if (mode == "library_presence") f_library_presence()
         else if (mode == "service_source_presence") f_service_source_presence()
-        else if (mode == "service_control") { f_shell_environment(); f_service_control() }
+        else if (mode == "service_control") { f_shell_environment(); f_service_control(); f_service_delegate() }
+        else if (mode == "service_delegate") f_service_delegate()
         else if (mode == "startup") { f_startup(); f_service_readiness() }
         else if (mode == "java_wrapper") f_java_wrapper()
         else if (mode == "deployment_backup") f_configuration()
+        else if (mode == "properties" && f_service_selector_path(source)) f_service_bundle_selector()
         else if (mode == "cfg" || mode == "properties" || mode == "response" || mode == "suggestions") f_configuration()
         else f_error = "unsupported_parser_mode"
     }
@@ -857,6 +859,66 @@ function f_startup_expression(v,    rest,name) {
 # can include private recursive entry points). This grammar accepts one quoted
 # echo/printf argument or one comment, a script token and a bounded alternative
 # list. It never expands the script token or interprets any command body.
+function f_service_selector_path(path) {
+    return path ~ /\/SASEnvironmentManager\/agent-[-A-Za-z0-9_.]+\/conf\/rollback[.]properties$/
+}
+
+# The vendor wrapper uses an unanchored basic-regex grep, followed by awk -F=.
+# Count every compatible line, including comments and near-matching keys. Only
+# one exact literal assignment can establish the selected bundle component.
+function f_service_bundle_selector(    n,i,s,count,line,value) {
+    if(length(f_text)>65536) {
+        f_partial=1
+        f_emit("sas.service.delegate_assessment","{\"complete\":false,\"reason\":\"bundle_selector_source_limit\"}",
+            "literal_source_not_executed","Active bundle selector source exceeds bounded projection",1,"inferred")
+        return
+    }
+    n=split(f_text,f_delegate_lines,"\n");count=0
+    for(i=1;i<=n;i++)if(f_delegate_lines[i] ~ /set.HQ_AGENT_BUNDLE/) {count++;line=i;s=f_delegate_lines[i]}
+    if(count==1 && s ~ /^set[.]HQ_AGENT_BUNDLE=[A-Za-z0-9][-A-Za-z0-9_.]*$/) {
+        value=substr(s,length("set.HQ_AGENT_BUNDLE=")+1)
+        if(length(value)<=128 && value!="." && value!=".." && safe(value)) {
+            f_emit("sas.service.bundle_selector","{\"contract\":\"hq_agent_selected_bundle_v1\",\"property\":\"set.HQ_AGENT_BUNDLE\",\"bundle\":" jquote(value) ",\"compatible_match_count\":1,\"runtime_tested\":false}",
+                "literal_source_not_executed","Unique literal active bundle selector; wrapper grep match checked; not executed",line)
+            return
+        }
+    }
+    f_partial=1
+    f_emit("sas.service.delegate_assessment","{\"complete\":false,\"reason\":\"missing_ambiguous_or_nonliteral_bundle_selector\"}",
+        "literal_source_not_executed","Active bundle selector not established; values omitted",line?line:1,"inferred")
+}
+
+# Recognize one complete wrapper contract, never execute its dirname/symlink,
+# grep/awk, chmod or forwarding commands. The cwd conclusion is conditional on
+# the separate Collector path observation and an absolute configured invocation.
+# Literal JAVA_HOME differs by installation and is checked but not exported.
+function f_service_delegate(    n,i,s,code,expected,line,rhs) {
+    if(source !~ /\/SASEnvironmentManager\/agent-[-A-Za-z0-9_.]+\/bin\/hq-agent[.]sh$/ || length(f_text)>16384)return
+    n=split(f_text,f_delegate_lines,"\n");if(n>128)return
+    code="";line=0
+    for(i=1;i<=n;i++) {
+        s=f_trim(f_delegate_lines[i]);if(s=="" || s ~ /^#/)continue
+        if(s ~ /^HQ_JAVA_HOME=/) {
+            rhs=substr(s,length("HQ_JAVA_HOME=")+1)
+            if(!f_shell_rhs(rhs) || f_shell_dynamic || !safe(f_shell_value) ||
+               f_shell_value !~ /^\/[-A-Za-z0-9_.\/:+]+$/ || f_shell_value ~ /(^|\/)\.\.(\/|$)/)return
+            s="HQ_JAVA_HOME=<literal_absolute_path>"
+        }
+        if(s=="echo \"Bundle $AGENT_BUNDLE does not exist!\"")s=s ";"
+        if(s=="if [ $1 = \"set-property\" ]")s=s ";"
+        if(s ~ /^chmod[ \t]+/)gsub(/[ \t]+/," ",s)
+        if(s ~ /^AGENT_BUNDLE=/)line=i
+        code=code s "\n"
+    }
+    expected="FINDNAME=$0\nwhile [ -h $FINDNAME ] ; do FINDNAME=`ls -ld $FINDNAME | awk '{print $NF}'` ; done\nRUNDIR=`echo $FINDNAME | sed -e 's@/[^/]*$@@'`\nunset FINDNAME\nif test -d $RUNDIR; then\ncd $RUNDIR/..\nelse\ncd ..\nfi\nROLLBACK_PROPERTIES=conf/rollback.properties\nPROP_NAME=set.HQ_AGENT_BUNDLE\nHQ_JAVA_HOME=<literal_absolute_path>\nexport HQ_JAVA_HOME\nAGENT_BUNDLE=`grep $PROP_NAME $ROLLBACK_PROPERTIES | awk -F= '{print $2}'`\nif test -d \"./bundles/$AGENT_BUNDLE\"; then\nchmod -R +x ./bundles/$AGENT_BUNDLE/bin/* > /dev/null 2>&1\nchmod -R +x ./bundles/$AGENT_BUNDLE/pdk/lib/*.sl > /dev/null 2>&1\nchmod +x ./bundles/$AGENT_BUNDLE/* > /dev/null 2>&1\nif [ $1 = \"set-property\" ];\nthen\n./bundles/$AGENT_BUNDLE/bin/hq-agent-nowrapper.sh \"$@\"\nelse\n./bundles/$AGENT_BUNDLE/bin/hq-agent.sh \"$@\"\nfi\nelse\necho \"Bundle $AGENT_BUNDLE does not exist!\";\nfi\n"
+    if(code!=expected || !line)return
+    f_emit("sas.service.delegate","{\"contract\":\"hq_agent_selected_bundle_v1\",\"selector_relative_path\":\"../conf/rollback.properties\",\"selector_key\":\"set.HQ_AGENT_BUNDLE\",\"bundle_root_relative_path\":\"../bundles\",\"branches\":[{\"first_argument_equals\":\"set-property\",\"helper_relative_path\":\"bin/hq-agent-nowrapper.sh\"},{\"first_argument_not_equals\":\"set-property\",\"helper_relative_path\":\"bin/hq-agent.sh\"}],\"forwards_all_arguments\":true,\"working_directory\":\"wrapper_parent\",\"path_resolution_conditions\":[\"absolute_wrapper_invocation\",\"symlink_free_wrapper_and_parent_chain\",\"whitespace_free_wrapper_path\"],\"runtime_tested\":false}",
+        "literal_source_not_executed","Complete selected-bundle forwarding contract; path conditions require Collector evidence; not executed",line)
+}
+
+function f_service_action(s) {
+    return length(s)<=64 && s ~ /^(-|--)?[A-Za-z0-9][A-Za-z0-9_-]*$/
+}
 function f_service_usage(s,line,    v,script,head,tail,format,n,a,i,j,m,words,action,actions,seen) {
     if (!safe(s) || tolower(s) ~ /password|passwd|metapass|secret|token|credential|private.?key/) return
     if (s ~ /^#[[:space:]]*/) {
@@ -891,7 +953,7 @@ function f_service_usage(s,line,    v,script,head,tail,format,n,a,i,j,m,words,ac
         action=f_trim(a[i]);gsub(/[[:space:]]+/, " ", action)
         if (tolower(action) ~ /^(command|commands|option|options|argument|arguments|operand|operands)$/) return
         m=split(action,words," ");if(m<1 || m>4) return
-        for(j=1;j<=m;j++) if(length(words[j])>64 || words[j] !~ /^[A-Za-z0-9][A-Za-z0-9_-]*$/) return
+        for(j=1;j<=m;j++) if(!f_service_action(words[j])) return
         if(action=="") return
         if(!seen[action]++)actions=actions (actions!=""?",":"") jquote(action)
     }
@@ -899,54 +961,263 @@ function f_service_usage(s,line,    v,script,head,tail,format,n,a,i,j,m,words,ac
         "literal_source_not_executed","Literal public Usage alternatives; script not executed",line)
 }
 
+# Find only closed, single-line command substitutions. Their contents are never
+# interpreted. A multiline or unfamiliar substitution stops this projection;
+# unlike quotes and simple here-documents, its Shell grammar is not supported.
+function f_service_substitution_end(s,start,    i,c,q,esc,depth,backtick) {
+    backtick=substr(s,start,1)=="`";q="";esc=0;depth=1
+    for(i=start+(backtick?1:2);i<=length(s);i++) {
+        c=substr(s,i,1)
+        if(c=="\n")return 0
+        if(esc) {esc=0;continue}
+        if(c=="\\" && q!="'") {esc=1;continue}
+        if(backtick) {if(c=="`")return i;continue}
+        if(q!="'" && (substr(s,i,2)=="$(" || substr(s,i,2)=="${" || c=="`"))return 0
+        if(q!="") {if(c==q)q="";continue}
+        if(c=="'" || c=="\"") {q=c;continue}
+        if(c=="`" || substr(s,i,2)=="<<" || c ~ /[#;&|]/)return 0
+        # A case-pattern ')' is not a substitution terminator. Supporting its
+        # grammar here would turn this lexer into a Shell parser.
+        if(substr(s,i) ~ /^case[[:space:]]/ && (i==start+2 || substr(s,i-1,1) ~ /[[:space:]]/))return 0
+        if(c=="(")depth++
+        else if(c==")" && --depth==0)return i
+        if(depth>16)return 0
+    }
+    return 0
+}
+
+function f_service_parameter_end(s,start,    i,c,q,esc,depth) {
+    q="";esc=0;depth=1
+    for(i=start+2;i<=length(s);i++) {
+        c=substr(s,i,1)
+        if(c=="\n")return 0
+        if(esc) {esc=0;continue}
+        if(c=="\\" && q!="'") {esc=1;continue}
+        if(q!="'" && (substr(s,i,2)=="$(" || c=="`" || (q!="" && substr(s,i,2)=="${")))return 0
+        if(q!="") {if(c==q)q="";continue}
+        if(c=="'" || c=="\"") {q=c;continue}
+        if(c=="`" || substr(s,i,2)=="$(")return 0
+        if(substr(s,i,2)=="${") {depth++;i++}
+        else if(c=="}" && --depth==0)return i
+        if(depth>16)return 0
+    }
+    return 0
+}
+
+# Locate statement boundaries, not command semantics. Only static word
+# here-document delimiters are accepted; quoted delimiters and <<- tab removal
+# are supported. Multiple/dynamic delimiters and compound heredoc openers stop
+# further interpretation, so apparent declarations in their bodies cannot leak.
+function f_service_scan(s,    i,c,q,esc,j,k,quote,word,operator,word_started) {
+    q="";esc=0;operator=word_started=0;f_service_hd="";f_service_hd_tabs=0
+    for(i=1;i<=length(s);i++) {
+        c=substr(s,i,1)
+        if(esc) {esc=0;continue}
+        if(c=="\\" && q!="'") {esc=1;word_started=1;continue}
+        if(q=="'") {if(c==q)q="";continue}
+        if(c=="`" || substr(s,i,2) ~ /^[$<>]\($/) {
+            j=f_service_substitution_end(s,i);if(!j)return -1
+            i=j;word_started=1;continue
+        }
+        if(substr(s,i,2)=="${") {
+            j=f_service_parameter_end(s,i);if(!j)return -1
+            i=j;word_started=1;continue
+        }
+        if(q!="") {if(c==q)q="";continue}
+        if(c=="'" || c=="\"") {q=c;word_started=1;continue}
+        if(c=="#" && !word_started) {
+            while(i<=length(s) && substr(s,i,1)!="\n")i++
+            word_started=0
+            continue
+        }
+        if(c ~ /[[:space:]]/) {word_started=0;continue}
+        if(c ~ /[;&|()]/) {operator=1;word_started=0;continue}
+        if(substr(s,i,2)!="<<") {word_started=c !~ /[<>]/;continue}
+        if(f_service_hd!="")return -1
+        j=i+2
+        if(substr(s,j,1)=="-") {f_service_hd_tabs=1;j++}
+        while(substr(s,j,1) ~ /[ \t]/)j++
+        quote=substr(s,j,1)
+        if(quote=="'" || quote=="\"")j++
+        else quote=""
+        k=j
+        while(substr(s,j,1) ~ /[A-Za-z0-9_]/)j++
+        word=substr(s,k,j-k)
+        if(length(word)>64 || word !~ /^[A-Za-z_][A-Za-z0-9_]*$/)return -1
+        if(quote!="") {if(substr(s,j,1)!=quote)return -1;j++}
+        if(j<=length(s) && substr(s,j,1) !~ /[ \t>]/)return -1
+        f_service_hd=word;i=j-1;word_started=1
+    }
+    if(f_service_hd!="" && (operator || q!="" || esc || index(s,"\n")))return -1
+    return q!="" || esc
+}
+
+function f_service_lex(n,    i,start,s,state,count,bytes,body,closed) {
+    for(i=1;i<=n;i++) {
+        start=i;s=f_service_lines[i];count=0
+        state=f_service_scan(s)
+        while(state==1 && i<n && ++count<=64 && length(s)<=16384) {
+            # Retain the newline: an escaped newline is opaque too, and source
+            # line numbers must never be reconstructed from joined text.
+            s=s "\n" f_service_lines[++i];state=f_service_scan(s)
+        }
+        if(state!=0 || length(s)>16384) {
+            f_service_skip[start]=n;f_service_skip_reason[start]="unsupported_or_unclosed_shell_boundary";return
+        }
+        if(f_service_hd!="") {
+            bytes=0;closed=0;count=0
+            while(i<n && ++count<=512 && bytes<=65536) {
+                body=f_service_lines[++i];bytes+=length(body)+1
+                if(f_service_hd_tabs)sub(/^\t+/,"",body)
+                if(body==f_service_hd) {closed=1;break}
+            }
+            if(!closed || bytes>65536) {
+                f_service_skip[start]=n;f_service_skip_reason[start]="unclosed_or_oversized_here_document";return
+            }
+            f_service_skip[start]=i;f_service_skip_reason[start]="here_document_body_not_interpreted"
+        } else if(i>start) {
+            f_service_skip[start]=i;f_service_skip_reason[start]="multiline_statement_not_interpreted"
+        } else if(s ~ /[;)][[:space:]]*case[[:space:]]/) {
+            f_service_skip[start]=i;f_service_skip_reason[start]="compound_case_statement_not_interpreted"
+        }
+    }
+}
+
+function f_service_echo(s) {
+    if(!safe(s) || tolower(s) ~ /password|passwd|metapass|secret|token|credential|private.?key/)return 0
+    sub(/[[:space:]]*;[[:space:]]*$/, "", s)
+    if(s !~ /^echo[[:space:]]+/)return 0
+    sub(/^echo[[:space:]]+/,"",s)
+    if(substr(s,1,1)!="\"" && substr(s,1,1)!="'")return 0
+    return f_shell_rhs(s)
+}
+
+# One literal multiline echo can also document a command list. It must be the
+# complete quoted argument after the bounded function's Usage header. A row's
+# literal action is retained; parenthesized alias shorthand is explicitly left
+# unexpanded. Arbitrary multiline strings and here-document bodies stay opaque.
+function f_service_multiline_help(start,end,    i,s,n,rows,row,action,suffix,seen) {
+    f_service_help_actions=f_service_help_lines="";f_service_help_count=f_service_help_omitted=0
+    if(end-start>32)return 0
+    s=f_trim(f_service_lines[start])
+    for(i=start+1;i<=end;i++)s=s "\n" f_service_lines[i]
+    if(!f_service_echo(f_trim(s)) || f_shell_dynamic)return 0
+    n=split(f_shell_value,rows,"\n")
+    if(rows[1]!="{command} is one of:")return 0
+    for(i=2;i<=n;i++) {
+        row=f_trim(rows[i]);if(row=="")continue
+        action=row;sub(/[[:space:]].*$/,"",action)
+        suffix=f_trim(substr(row,length(action)+1))
+        if(suffix!="" && suffix !~ /^\(or (\[[-A-Za-z0-9_]+\])?[-A-Za-z0-9_]+\)$/)return 0
+        if(!f_service_action(action) || seen[action]++ || ++f_service_help_count>32)return 0
+        if(suffix!="")f_service_help_omitted=1
+        f_service_help_actions=f_service_help_actions (f_service_help_count>1?",":"") jquote(action)
+        f_service_help_lines=f_service_help_lines (f_service_help_count>1?",":"") (start+i-1)
+    }
+    return f_service_help_count>0
+}
+
+# A help table is one complete, bounded function body: literal Usage header,
+# commands label, and literal indented action/description rows. Descriptions
+# are checked but not exported. Blank echo lines are allowed at its edges.
+# Nothing is inferred from disconnected prose or a <command> placeholder alone.
+function f_service_help(start,n,    i,s,state,script,v,action,description,actions,lines,count,bytes,header,block,seen,placeholder,omitted) {
+    s=f_trim(f_service_lines[start]);block=start
+    if(s !~ /^[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)[[:space:]]*\{?$/)return
+    i=start
+    if(s !~ /\{$/) {if(f_trim(f_service_lines[++i])!="{")return}
+    state=0;count=bytes=0;actions=lines=""
+    while(++i<=n && i-start<=64 && bytes<=16384) {
+        if(i in f_service_skip) {
+            if(state!=1 || placeholder!="{command}" || f_service_skip_reason[i]!="multiline_statement_not_interpreted" ||
+               !f_service_multiline_help(i,f_service_skip[i]))return
+            actions=f_service_help_actions;lines=f_service_help_lines;count=f_service_help_count;omitted=f_service_help_omitted
+            state=4;i=f_service_skip[i];continue
+        }
+        s=f_trim(f_service_lines[i]);bytes+=length(s)+1
+        if(s=="}") {
+            if(state<3 || !count)return
+            f_emit("sas.service.actions","{\"actions\":[" actions "],\"usage_line\":" header ",\"action_lines\":[" lines "],\"help_block_start_line\":" block ",\"help_block_end_line\":" i ",\"usage_alternatives_omitted\":" (omitted?"true":"false") ",\"scope\":\"documented_public_usage\",\"complete\":false,\"runtime_tested\":false}",
+                "literal_source_not_executed","Literal public help table; descriptions omitted; script not executed",header)
+            return
+        }
+        if(s=="")continue
+        if(s=="echo" || s=="echo \"\"" || s=="echo ''") {
+            if(state==1 || state==2)return
+            if(state==3)state=4
+            continue
+        }
+        if(!f_service_echo(s))return
+        v=f_shell_value
+        if(state==0) {
+            if(tolower(v) !~ /^usage:[[:space:]]+/)return
+            sub(/^[^:]+:[[:space:]]+/,"",v)
+            script=v;sub(/[[:space:]].*$/,"",script)
+            if(!(script ~ /^[A-Za-z0-9_.\/+\-]+$/ || script ~ /^\$(0|[A-Za-z_][A-Za-z0-9_]*)$/ || script ~ /^\$\{(0|[A-Za-z_][A-Za-z0-9_]*)\}$/))return
+            v=f_trim(substr(v,length(script)+1))
+            if(v !~ /^<(command|commands|option|options)>$/ && v!="{command}")return
+            state=1;header=i;placeholder=v;continue
+        }
+        if(f_shell_dynamic)return
+        if(state==1) {if(tolower(v)!="commands:")return;state=2;continue}
+        if(state==4 || v !~ /^[ \t]+[^ \t]+([ \t][ \t]+|\t)[^ \t]/)return
+        sub(/^[ \t]+/,"",v);action=v;sub(/[ \t].*$/,"",action)
+        description=f_trim(substr(v,length(action)+1))
+        if(!f_service_action(action) || length(description)>256 || description ~ /[$`]/ || seen[action]++ || ++count>32)return
+        actions=actions (count>1?",":"") jquote(action);lines=lines (count>1?",":"") i;state=3
+    }
+}
+
 # Export declared labels of literal argument-dispatch cases separately, not
 # arbitrary code or a claim that every branch will succeed. Nested cases remain
 # separate. A literal Usage projection does not assert runtime availability.
 function f_service_control(    n,i,s,k,rhs,v,level,expression,labels,m,j,a,actions,refs,alias,sensitive) {
     f_partial=1
-    if(index(f_text,"<<")) {
-        f_emit("sas.service.control_assessment","{\"complete\":false,\"reason\":\"here_document_requires_review\"}","collection_execution","Service control source not interpreted",1,"inferred")
-        return
-    }
     n=split(f_text,f_service_lines,"\n")
+    f_service_lex(n)
     for(i=1;i<=n;i++) {
-        s=f_trim(f_service_lines[i]);if(s=="" || s ~ /^#/)continue
-        if(f_shell_continues(s) || f_shell_open_quote!="" || s ~ /[;)][[:space:]]*case[[:space:]]/) {
-            f_emit("sas.service.control_assessment","{\"complete\":false,\"reason\":\"multiline_source_requires_review\"}","collection_execution","Service control source not interpreted",i,"inferred")
-            return
+        if(i in f_service_skip) {
+            f_emit("sas.service.control_assessment","{\"complete\":false,\"reason\":" jquote(f_service_skip_reason[i]) "}","collection_execution","Opaque service source span not interpreted",i,"inferred")
+            f_clear(f_service_alias);level=0;i=f_service_skip[i];continue
         }
-    }
-    for(i=1;i<=n;i++) {
         s=f_trim(f_service_lines[i]);if(s=="")continue
+        f_service_help(i,n)
         f_service_usage(s,i)
         if(s ~ /^#/)continue
         sensitive=(!safe(s) || tolower(s) ~ /password|passwd|metapass|secret|token|credential|private.?key/)
         if(s ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
             k=s;sub(/=.*/,"",k);rhs=substr(s,length(k)+2)
             delete f_service_alias[k]
-            if(f_shell_rhs(rhs) && (f_shell_value=="$1" || f_shell_value=="${1}"))f_service_alias[k]=i
+            if(!f_shell_rhs(rhs))f_clear(f_service_alias)
+            else if(f_shell_dynamic && (f_shell_value=="$1" || f_shell_value=="${1}"))f_service_alias[k]=i
+            else if(f_shell_dynamic)f_clear(f_service_alias)
             if(!sensitive && k ~ /^(SERVERUSER|RUN_AS_USER|SAS_USER)$/ && f_shell_rhs(rhs) && f_shell_value ~ /^[A-Za-z_][A-Za-z0-9_.-]*[$]?$/)
                 f_emit("sas.service.account","{\"name\":" jquote(f_shell_value) ",\"variable\":" jquote(k) ",\"effective_child_identity_verified\":false}","literal_source_not_executed","Literal control account declaration; not effective process identity",i)
+            continue
         }
         if(s ~ /^case[[:space:]]/) {
             level++;f_service_case[level]=0
-            if(sensitive)continue
+            if(sensitive || s !~ /[[:space:]]+in[[:space:]]*$/)continue
             expression=s;sub(/^case[[:space:]]+/,"",expression);sub(/[[:space:]]+in[[:space:]]*$/,"",expression)
-            expression=f_unquote(expression);alias=expression;sub(/^\$\{?/,"",alias);sub(/\}$/, "",alias)
+            if(!f_shell_rhs(expression) || !f_shell_dynamic)continue
+            expression=f_shell_value;alias=expression;sub(/^\$\{?/,"",alias);sub(/\}$/, "",alias)
             if(expression=="$1" || expression=="${1}" || (expression ~ /^\$/ && alias in f_service_alias)) {
                 f_service_case[level]=i;f_service_expr[level]=expression;f_service_alias_line[level]=(alias in f_service_alias?f_service_alias[alias]:0)
             }
             continue
         }
         if(s ~ /^esac([;[:space:]]|$)/) {if(level>0)level--;continue}
+        # Unknown commands/controls can mutate a Shell alias. They cannot carry
+        # a prior $1 assignment into a later dispatcher as proven provenance.
+        f_clear(f_service_alias)
         if(sensitive)continue
         if(!level || !f_service_case[level])continue
         # Labels may share a line with their body. Discard the entire body.
-        if(!match(s,/^[A-Za-z0-9_| -]+\)/))continue
+        if(!match(s,/^[-A-Za-z0-9_|[:space:]]+\)/))continue
         labels=substr(s,1,RLENGTH-1);gsub(/[[:space:]]/,"",labels)
         m=split(labels,a,"|");actions=""
         for(j=1;j<=m;j++) {
-            if(length(a[j])>64 || a[j] !~ /^[A-Za-z0-9][A-Za-z0-9_-]*$/) {actions="";break}
+            if(!f_service_action(a[j])) {actions="";break}
             actions=actions (j>1?",":"") jquote(a[j])
         }
         if(actions!="")f_emit("sas.service.actions","{\"actions\":[" actions "],\"dispatcher_expression\":" jquote(f_service_expr[level]) ",\"dispatcher_line\":" f_service_case[level] ",\"argument_alias_line\":" f_service_alias_line[level] ",\"scope\":\"declared_argument_case_labels\",\"complete\":false,\"runtime_tested\":false}",

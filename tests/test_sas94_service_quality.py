@@ -126,7 +126,7 @@ def test_actual_service_table_has_clean_text_and_field_level_highlighting(tmp_pa
     row = next(r for r in table.findall('w:tr', NS)[1:] if WEB in text_of(r))
     cells = row.findall('w:tc', NS)
     assert [text_of(c).strip() for c in cells] == [
-        'SAS Web Server Configuration', WEB, 'start, stop, status', '', '']
+        'SAS Web Server', WEB, 'start, stop, status', '', '']
     for cell in cells[:3]:
         assert not cell.findall('.//w:highlight', NS)
     assert not any(term in text_of(table) for term in

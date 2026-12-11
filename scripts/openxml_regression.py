@@ -44,6 +44,16 @@ def generate_cases(output):
         path = output / f'viya-run-{iteration}.docx'
         generate(extract(archive), {}, path)
         documents.append(path)
+    for detailed in (False,True):
+        data=extract(archive)
+        labels=[f'CODE{index} Synthetic Product {index} (PRODNUM{index:03d})' if detailed
+                else f'Synthetic product {index}' for index in range(250)]
+        labels.append('Unicode — '+('long product description '*45))
+        data['facts']['software.products']={'value':'\n'.join(labels),
+                                            'source':'synthetic-licence','status':'observed'}
+        path=output / ('viya-products-detailed.docx' if detailed else 'viya-products-simple.docx')
+        generate(data,{},path)
+        documents.append(path)
     return documents
 
 

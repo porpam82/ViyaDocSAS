@@ -1,10 +1,10 @@
-# SAS 9.4 Collector — v5.2.59
+# SAS 9.4 Collector — v5.2.60
 
-Copie `SAS94_Collector_v5.2.59.tar.gz` para o servidor SAS. Na pasta do arquivo:
+Copie `SAS94_Collector_v5.2.60.tar.gz` para o servidor SAS. Na pasta do arquivo:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.59.tar.gz &&
-cd SAS94_Collector_v5.2.59 &&
+tar -xzf SAS94_Collector_v5.2.60.tar.gz &&
+cd SAS94_Collector_v5.2.60 &&
 sh collect_sas94.sh
 ```
 

@@ -47,6 +47,101 @@ empty service rows, missing coverage provenance and a missing, misplaced or
 incorrectly highlighted coverage notice. An explicit incomplete draft remains
 downloadable; it cannot be certified as a complete inventory.
 
+### Public operands and selected helper correction
+
+The normal report acceptance exposed independent omissions: the Collector
+rejected a complete label group when it contained a literal dash alias, and the
+consumer treated an explicitly partial dispatcher as an exhaustive list. A
+unique public Usage list from the exact captured script now remains authoritative
+when every dispatcher record declares `complete:false`. Missing projected labels
+remain diagnostics; they do not erase documented operands. Untyped legacy
+records retain their earlier conservative corroboration rule. No supported
+`complete:true` contract establishes exhaustive dispatch. Conflicting Usage,
+foreign host, capture or hash evidence cannot enrich the service.
+
+Literal dash arguments retain their exact spelling. A dispatcher-only projection
+may present recognized management arguments and prefer an explicitly present
+bare form, but cannot invent one from a dash-only label. Custom or multiword
+arguments still require literal public documentation. Internal recursive tags
+stay outside the Word table.
+
+Closed unrelated multiline strings, continuations and heredocs no longer reject
+an entire control file. The bounded lexer skips their contents and resumes only
+at a proven boundary; embedded Usage-looking text is never parsed as code.
+Unclosed or unsupported boundaries stop collection rather than resynchronize on
+apparent declarations. A `#` inside a shell word, including after escaped
+whitespace, is not a comment boundary. Public command tables require a complete
+recognized literal help block, its own Usage and command headings and literal
+rows. A generic `<command>` placeholder is insufficient. Descriptive shorthand
+such as `[force-]reload` is not expanded into invented arguments. No help function,
+shell expression, sourced script or service control is executed.
+
+The Environment Manager agent wrapper has an explicit selected-bundle contract.
+The selector is only the literal `set.HQ_AGENT_BUNDLE` value in the current
+wrapper's sibling `conf/rollback.properties`. A missing, conflicting, dynamic,
+traversing or ambiguously matched selector cannot choose a helper. A bundle is
+never chosen by directory enumeration or its version-looking name. The captured
+wrapper, selector and every used helper must share the same host and collection
+capture, with exact source hashes and file inventory evidence.
+
+Path resolution also requires the Collector's bounded filesystem observation:
+the configured wrapper invocation is absolute, its regular file and ancestor
+chain are symlink-free and searchable, and its path has no whitespace. This
+observation is tied to the wrapper's source hash and delegate statement line.
+Its `fingerprint_stable:true` result requires matching wrapper/ancestor
+fingerprints before and after projection and a matching wrapper content rehash;
+changing path metadata or bytes cannot establish the binding.
+The parser's conditional source contract alone is not a filesystem observation.
+Only then can the wrapper parent establish the selected bundle's helper paths.
+The `set-property` branch uses `hq-agent-nowrapper.sh`; other arguments use
+`hq-agent.sh`. A helper's Usage cannot supply an argument belonging to the other
+branch. Missing branch evidence remains explicit partial coverage, not an
+invented operand. Helpers enrich the already-qualified outer service; they do
+not create extra rows, prove effective accounts or demonstrate service health.
+
+Collection adds only the selected property, the typed wrapper/path contract and
+the public technical projection of selected helpers. Original mode also uses
+the sanitized property projection. No credentials, raw operational logs, PID
+contents or broad helper bundle contents are needed. The normal fresh Collector
+archive remains the acceptance source; diagnostic source replay cannot replace it.
+
+| Additional source | Necessary projection and consumer | Scope and minimization |
+| --- | --- | --- |
+| Current outer agent control | Conditional delegate contract consumed by `service_delegates.py` for 4.1.10 Operands | Existing control read; no execution, new service row or effective-account inference |
+| Wrapper path and ancestors | Source-line/hash-bound filesystem observation consumed by the same delegate resolver | Metadata only; requires regular readable file and searchable symlink-free chain |
+| Exact sibling `conf/rollback.properties` | One literal `set.HQ_AGENT_BUNDLE` selector consumed by the same resolver | Selected property only in extracts and original modes; ambiguous matches rejected |
+| Selected `bundles/<selector>/bin` helpers | Public Usage for the wrapper's corresponding argument branch | Bounded targeted helper reads; no broad backup/cache/bundle payload collection |
+
+### Service names and row pagination
+
+The shared naming catalogue has a separate service context. The qualified
+controls display `SAS Web Server`, `SAS Environment Manager Server` and
+`SAS Environment Manager Agent`, rather than their deployment configuration
+component names. Original evidence values, product inventory names and persisted
+manual-answer identities remain unchanged. Presentation normalization occurs
+after resolving manual answers; an unrelated custom service name remains literal.
+The publication gate rejects a known configuration-component alias reintroduced
+into the service-name column.
+
+Generated service tables repeat the existing header on subsequent pages and keep
+each compact row together. `cantSplit` and `tblHeader` are constructed in the
+WordprocessingML row-property order, without fixed row heights, template
+replacement or post-generation XML repair. The formatting audit admits only the
+exact header/body service-row prototypes; unrelated row styles remain rejected.
+Its existing allowance for unchanged legacy styles remains valid for targeted
+revisions that do not regenerate the service table.
+These enabled `CT_OnOffOnly` flags omit `w:val`; numeric and generic boolean
+spellings are invalid for their schema type. The shared integrity gate and
+Microsoft SDK checks enforce this distinction, as recorded in
+[DOCX_INTEGRITY.md](DOCX_INTEGRITY.md).
+
+| Acceptance defect | Permanent behavioral regression |
+| --- | --- |
+| Partial dispatch hiding documented operands; exact dash spelling | `test_sas94_service_operand_precedence.py` |
+| Opaque source boundaries, literal help tables and original/extracts archives | `test_sas94_service_operand_lexing.py` |
+| Selected helper routing, path observation and capture/hash isolation | `test_sas94_service_delegate_resolution.py`, `test_sas94_service_delegate_collection.py` |
+| Service display names, preserved edit keys, row properties and actual DOCX | `test_sas94_service_presentation.py` |
+
 ## Current v57 — owner-confirmed dependencies
 
 The owner confirmed the six currently displayed Depends On lists and requested

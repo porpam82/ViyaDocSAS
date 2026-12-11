@@ -223,6 +223,23 @@
       "basis": "Official Administration Guide page 218: The Status Page for the SAS Forecast Server: SOAP Service; deployed WAR/context and top-level SAS Forecast Server descriptor distinguish this component from the parent."
     }
   },
+  "services": {
+    "web_server": {
+      "name": "SAS Web Server",
+      "aliases": ["SAS Web Server Configuration"],
+      "basis": "The qualified Web/WebServer/bin/httpdctl control manages the SAS Web Server. The Configuration label identifies its deployment component, not a separate service."
+    },
+    "environment_manager_server": {
+      "name": "SAS Environment Manager Server",
+      "aliases": ["SAS Environment Manager Configuration"],
+      "basis": "The qualified SASEnvironmentManager/server-*/bin/hq-server.sh control identifies the server; preserve the distinct registry configuration component name outside the service table."
+    },
+    "environment_manager_agent": {
+      "name": "SAS Environment Manager Agent",
+      "aliases": ["SAS Environment Manager Agent Configuration"],
+      "basis": "The qualified SASEnvironmentManager/agent-*/bin/hq-agent.sh control identifies the agent; an inner bundle helper does not create an additional service."
+    }
+  },
   "products": {
     "tsxmid": {
       "name": "SAS Time Series Studio Mid-Tier",

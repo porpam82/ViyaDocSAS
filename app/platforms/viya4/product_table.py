@@ -37,11 +37,11 @@ def product_table(value, category, reference, width):
     node(props, 'jc', val='left')
     node(props, 'tblInd', w=0, type='dxa')
     borders = node(props, 'tblBorders')
-    for side in ('top', 'bottom', 'left', 'right', 'insideH', 'insideV'):
+    for side in ('top', 'left', 'bottom', 'right', 'insideH', 'insideV'):
         node(borders, side, val='single', sz=4, color='B8C6D1')
     node(props, 'tblLayout', type='autofit')
     margins = node(props, 'tblCellMar')
-    for side in ('top', 'bottom', 'left', 'right'):
+    for side in ('top', 'left', 'bottom', 'right'):
         node(margins, side, w=40 if side in {'top', 'bottom'} else 80, type='dxa')
     node(props, 'tblCaption', val=CAPTION)
     grid = node(table, 'tblGrid')
@@ -50,8 +50,8 @@ def product_table(value, category, reference, width):
     for index, values in enumerate([headers, *rows]):
         row = node(table, 'tr')
         row_props = node(row, 'trPr')
-        node(row_props, 'cantSplit', val=int(sum(map(len, values)) < 900))
-        node(row_props, 'tblHeader', val=int(index == 0))
+        node(row_props, 'cantSplit', val='on' if sum(map(len, values)) < 900 else 'off')
+        node(row_props, 'tblHeader', val='on' if index == 0 else 'off')
         for width, text in zip(widths, values):
             cell = node(row, 'tc')
             cp = node(cell, 'tcPr')

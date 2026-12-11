@@ -47,6 +47,9 @@ def mapped_record(model,key,index,column,record,host=None,row_identity=None):
     answer_key=(field+'@row:'+record['manual_row_id'] if record.get('manual_row_id') else
                 scoped_answer_key(field,row_identity) if row_identity is not None else legacy_key)
     record=model.r.manual_record(answer_key,record,field=field,aliases=(legacy_key,))
+    if key=='services' and column=='type':
+        from .product_names import normalize_service_record
+        record=normalize_service_record(record)
     return {'field':field,'answer_key':answer_key,**record}
 
 
@@ -132,6 +135,32 @@ def library_column_widths(table):
     fill_cell(header,{'value':'SAS Library','status':'confirmed','highlight':False})
     return {'column_percentages':dict(zip(('name','engine','location'),percentages)),
             'total_width_twips':total,'basis':'Owner requested wider library labels and the SAS Library header; table style and structure retained.'}
+
+
+def service_pagination(table):
+    """Repeat the header and keep each compact service row together.
+
+    Construct ordered row properties directly; do not rewrite or repair the
+    template, change its geometry, or impose fixed row heights.
+    """
+    from .report import NS
+    w='{'+NS['w']+'}'
+    order='cnfStyle divId gridBefore gridAfter wBefore wAfter cantSplit trHeight tblHeader tblCellSpacing jc hidden ins del trPrChange'.split()
+    ranks={w+name:index for index,name in enumerate(order)}
+    for index,row in enumerate(table.findall('w:tr',NS)):
+        props=row.find('w:trPr',NS)
+        if props is None:
+            props=etree.Element(w+'trPr');row.insert(0,props)
+        for name in ('cantSplit','tblHeader') if index==0 else ('cantSplit',):
+            node=props.find(w+name)
+            if node is None:
+                node=etree.Element(w+name)
+                position=next((i for i,child in enumerate(props)
+                               if ranks.get(child.tag,len(ranks))>ranks[node.tag]),len(props))
+                props.insert(position,node)
+            # CT_OnOffOnly uses "on"/"off", unlike CT_OnOff's broader
+            # boolean lexical space. Omitted val is the schema default on.
+            node.attrib.pop(w+'val',None)
 
 
 def render(key,model,host=None):
@@ -237,6 +266,8 @@ def render(key,model,host=None):
                 mapping['cells'].append(record)
             table.append(clone)
     if key=='services':
+        service_pagination(table)
+        mapping['layout'].update(repeat_header=True,keep_rows_together=True)
         # The approved template already has a spacer directly before the table.
         # Reuse it, preserving node counts, styles and field/table coordinates.
         paragraph=nodes[nodes.index(table)-1]

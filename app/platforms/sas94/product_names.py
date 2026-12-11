@@ -138,3 +138,26 @@ def normalize_product_row(row):
     elif normalized.get('naming_audit'):
         result.setdefault('naming_audit', []).extend(normalized['naming_audit'])
     return result
+
+
+def normalize_service_record(record):
+    """Present a service name after resolving edits; retain original identity.
+
+    Deployment component names remain valid product inventory evidence. Only
+    this explicit service context uses the separate catalogue aliases.
+    """
+    result = deepcopy(record)
+    value = result.get('display_value', result.get('value'))
+    catalogue, _ = _catalogue()
+    matches = [(identifier, entry) for identifier, entry in catalogue.get('services', {}).items()
+               if _key(value) in {_key(alias) for alias in [entry['name'], *entry.get('aliases', [])]}]
+    if len(matches) != 1:
+        return result
+    identifier, entry = matches[0]
+    if entry['name'] != value:
+        result['display_value'] = entry['name']
+        result.setdefault('naming_audit', []).append({
+            'original_value': value, 'canonical_name': entry['name'],
+            'rule': 'service_context_exact_alias',
+            'catalogue': {**catalogue_source(), 'locator': 'services['+identifier+']'}})
+    return result

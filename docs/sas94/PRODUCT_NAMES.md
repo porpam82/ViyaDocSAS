@@ -25,6 +25,17 @@ names and the complete licence product inventory are preserved. Parent products,
 installed components and application instances are not merged based on name
 similarity. No Internet lookup or AI is involved at runtime.
 
+Service controls use a separate `services` catalogue context. Their presentation
+labels are `SAS Web Server`, `SAS Environment Manager Server` and
+`SAS Environment Manager Agent`. The corresponding deployment labels ending in
+`Configuration` remain unchanged in product inventory evidence. This rule applies
+only to a service-name field, after resolving its existing manual-answer key;
+the original value, sources, status and highlighting remain intact. Unknown or
+custom display names are preserved. The catalogue audit records the alias and
+rule used. The report gate independently rejects a known configuration-component
+alias in the service column. `test_sas94_service_presentation.py` verifies this
+boundary, manual-key preservation and the actual generated DOCX.
+
 | Application identifier | Canonical application/component label | Authoritative naming evidence |
 |---|---|---|
 | `sas.dm.lineage.war` | SAS Lineage | [SAS Lineage support/documentation](https://support.sas.com/en/software/lineage-support.html); deployed `/SASLineage` context. Registry Lineage Mid-Tier and BI Lineage components remain distinct. |

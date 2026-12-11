@@ -1,4 +1,4 @@
-# Validação — SAS94 Collector v5.2.59
+# Validação — SAS94 Collector v5.2.60
 
 Esta versão é uma candidata local. A validação de qualidade usa a matriz em
 `docs/sas94/SPECIFICATION_TRACEABILITY.json`, o comando

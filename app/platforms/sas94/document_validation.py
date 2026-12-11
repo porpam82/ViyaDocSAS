@@ -451,7 +451,7 @@ def _check_technical_tables(root, fields, expected_hosts, finding, checks):
 
 def _check_remaining_technical_tables(root, expected_hosts, finding, checks):
     """Validate column contracts independently of the renderer's own mapping."""
-    from .product_names import canonical_name
+    from .product_names import canonical_name, normalize_service_record
     from .product_urls import valid_url
     headers = {
         ('Service Type', 'Script Location', 'Operands', 'Run As', 'Depends On'): 'services',
@@ -493,7 +493,9 @@ def _check_remaining_technical_tables(root, expected_hosts, finding, checks):
             elif family == 'urls':
                 if values[1] != MISSING and not valid_url(values[1]):
                     finding('PRODUCT_URL_INVALID', table=number, row=index, column=2)
-            if family in {'services', 'urls'} and canonical_name(values[0]) != values[0]:
+            name=(normalize_service_record({'value':values[0]}).get('display_value',values[0])
+                  if family=='services' else canonical_name(values[0]))
+            if family in {'services', 'urls'} and name != values[0]:
                 finding('PRODUCT_NAME_NOT_CANONICAL', table=number, row=index, column=1)
             # Relative filesystem values and credential-free remote connection
             # descriptions are valid library configuration. Their source/field

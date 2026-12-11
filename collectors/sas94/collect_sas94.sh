@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN S94_CAPTURE_CWD S94_CAPTURE_PROBE S94_CAPTURE_STATUS S94_CAPTURE_EXIT_CODE S94_CAPTURE_OUTPUT_FILE ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.59
+VERSION=5.2.60
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -1572,6 +1572,90 @@ AWK
   done < "$S94_PRIVATE/startup-guards.tsv"
 }
 
+# A private metadata fingerprint brackets the captured wrapper bytes. Parent
+# directory identity/mode is relevant; unrelated directory mtimes are not.
+service_delegate_fingerprint() {
+  case $1 in */bundles/*|*[[:space:]]*) return 1;; esac
+  case $1 in */SASEnvironmentManager/agent-*/bin/hq-agent.sh) ;; *) return 1;; esac
+  has stat && absolute_safe "$1" && [ -f "$1" ] && [ -r "$1" ] || return 1
+  sf_meta=$(stat -c '%d:%i:%f:%u:%g:%s:%y:%z' -- "$1" 2>/dev/null) || return 1
+  [ -n "$sf_meta" ] || return 1
+  printf 'file\t%s\n' "$sf_meta"
+  sf_parent=${1%/*}
+  while :; do
+    [ -d "$sf_parent" ] && [ -x "$sf_parent" ] && [ ! -L "$sf_parent" ] || return 1
+    sf_meta=$(stat -c '%d:%i:%f:%u:%g' -- "$sf_parent" 2>/dev/null) || return 1
+    [ -n "$sf_meta" ] || return 1
+    printf 'parent\t%s\t%s\n' "$sf_parent" "$sf_meta"
+    [ "$sf_parent" != / ] || break
+    sf_parent=${sf_parent%/*}; [ -n "$sf_parent" ] || sf_parent=/
+  done
+}
+
+# Only this fully recognized outer wrapper can add its selected helpers. The
+# selector is projected through process_file's normal byte/hash/symlink limits;
+# no grep, chmod or other command from the inspected wrapper is ever executed.
+collect_service_delegate_sources() {
+  case $1 in */bundles/*) return;; esac
+  case $1 in */SASEnvironmentManager/agent-*/bin/hq-agent.sh) ;; *) return;; esac
+  [ "$4" = yes ] || return
+  sd_wrapper=$1 sd_hash=$2 sd_bytes=$3
+  case $sd_wrapper in *[[:space:]]*) return;; esac
+  [ "${#sd_hash}" -eq 64 ] || return
+  case $sd_hash in *[!0-9a-f]*) return;; esac
+  absolute_safe "$sd_wrapper" && [ -f "$sd_wrapper" ] && [ -r "$sd_wrapper" ] || return
+  sd_parent=${sd_wrapper%/*}
+  while [ "$sd_parent" != / ]; do
+    [ -d "$sd_parent" ] && [ -x "$sd_parent" ] || return
+    sd_parent=${sd_parent%/*}; [ -n "$sd_parent" ] || sd_parent=/
+  done
+  [ -x / ] || return
+  if ! (ulimit -f 1024 2>/dev/null || :; S94_SOURCE=$sd_wrapper S94_SOURCE_SHA=$sd_hash S94_SOURCE_BYTES=$sd_bytes S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+      awk -v mode=service_delegate -f "$JSON_AWK" -f "$FILES_AWK" "$S94_PRIVATE/input") > "$S94_PRIVATE/service-delegate.jsonl" 2> "$S94_PRIVATE/service-delegate.err"; then return; fi
+  sd_line=$(awk '
+    index($0,"\"key\":\"sas.service.delegate\"") && match($0,/"line":[0-9]+/) {
+      v=substr($0,RSTART,RLENGTH);sub(/^"line":/,"",v);print v;n++
+    }
+    END {if(n!=1)exit 1}' "$S94_PRIVATE/service-delegate.jsonl") || return
+  case $sd_line in ''|*[!0-9]*) return;; esac
+  # Verify the original wrapper again within the same byte budget. Matching
+  # metadata alone cannot detect a same-size/same-timestamp content change.
+  [ $((TOTAL_BYTES+sd_bytes)) -le "$MAX_TOTAL_BYTES" ] || return
+  sd_blocks=$((sd_bytes/1024+1))
+  dd if="$sd_wrapper" of="$S94_PRIVATE/delegate-recheck" bs=1024 count="$sd_blocks" 2> "$S94_PRIVATE/delegate-recheck.err" || return
+  [ "$(bytes "$S94_PRIVATE/delegate-recheck")" -eq "$sd_bytes" ] || return
+  TOTAL_BYTES=$((TOTAL_BYTES+sd_bytes))
+  hash_file "$S94_PRIVATE/delegate-recheck" && [ "$HASH" = "$sd_hash" ] || return
+  service_delegate_fingerprint "$sd_wrapper" > "$S94_PRIVATE/delegate-after" || return
+  awk 'NR==FNR {a[NR]=$0;n=NR;next} {if(a[FNR]!=$0)bad=1;m=FNR} END {exit(bad || m!=n)}' \
+    "$S94_PRIVATE/delegate-before" "$S94_PRIVATE/delegate-after" || return
+  S94_SOURCE=$sd_wrapper S94_SOURCE_SHA=$sd_hash S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED S94_DELEGATE_LINE=$sd_line \
+    awk -f "$JSON_AWK" -f - > "$S94_PRIVATE/service-delegate-path.jsonl" <<'AWK'
+BEGIN {
+ p=ENVIRON["S94_SOURCE"]
+ if(!safe(p))exit 1
+ emit("sas.service.delegate_path_observation","{\"schema\":\"service-delegate-path-v1\",\"path\":" jquote(p) ",\"absolute_path\":true,\"symlink_free\":true,\"parent_chain_searchable\":true,\"regular_file\":true,\"whitespace_free\":true,\"fingerprint_stable\":true,\"probe_completed\":true,\"observer\":\"collector_account\",\"content_read\":false}","confirmed","filesystem_observation","Selected service wrapper path; stable filesystem metadata; captured source hash rechecked",ENVIRON["S94_DELEGATE_LINE"]+0)
+}
+AWK
+  [ "$?" -eq 0 ] && append_facts "$OUT/collection/services/facts.jsonl" "$S94_PRIVATE/service-delegate-path.jsonl" || return
+  sd_root=${sd_wrapper%/bin/hq-agent.sh}
+  sd_selector=$sd_root/conf/rollback.properties
+  # Controllers run before the ordinary properties plan. If another path has
+  # already consumed this selector, decline targeted discovery instead of using
+  # stale scratch bytes; the captured facts still remain available for review.
+  pf_hash=
+  process_file "$sd_selector" properties service_environment_agent_bundle_selector middle-tier
+  [ "$pf_path" = "$sd_selector" ] && [ -n "$pf_hash" ] || return
+  sd_bundle=$(awk '
+    index($0,"\"key\":\"sas.service.bundle_selector\"") && match($0,/"bundle":"[-A-Za-z0-9_.]+"/) {
+      v=substr($0,RSTART+10,RLENGTH-11);print v;n++
+    }
+    END {if(n!=1)exit 1}' "$S94_PRIVATE/file-facts.jsonl") || return
+  case $sd_bundle in ''|.|..|*[!A-Za-z0-9_.-]*) return;; esac
+  process_file "$sd_root/bundles/$sd_bundle/bin/hq-agent.sh" service_control selected_environment_agent_helper middle-tier
+  process_file "$sd_root/bundles/$sd_bundle/bin/hq-agent-nowrapper.sh" service_control selected_environment_agent_helper middle-tier
+}
+
 process_file() {
   pf_path=$1 pf_mode=$2 pf_rule=$3 pf_roles=$4
   # An already present TXT has no proven refresh time or ViewRegistry options.
@@ -1626,6 +1710,10 @@ AWK
   if [ "$FSIZE" -gt "$pf_max" ] || [ $((TOTAL_BYTES+FSIZE)) -gt "$MAX_TOTAL_BYTES" ]; then inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" partial byte_limit_inventory_only; return; fi
   # dd reads at most the permitted bound + one block, even if the source grows.
   pf_blocks=$((pf_max/1024+1))
+  pf_delegate_probe=no
+  case $pf_path in */SASEnvironmentManager/agent-*/bin/hq-agent.sh)
+    if service_delegate_fingerprint "$pf_path" > "$S94_PRIVATE/delegate-before"; then pf_delegate_probe=yes; fi;;
+  esac
   if ! dd if="$pf_path" of="$S94_PRIVATE/input" bs=1024 count="$pf_blocks" 2> "$S94_PRIVATE/read.err"; then inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" failed read_failed; return; fi
   pf_read=$(bytes "$S94_PRIVATE/input")
   if [ "$pf_read" -ne "$FSIZE" ] || [ "$pf_read" -gt "$pf_max" ]; then inventory "$pf_path" "$FSIZE" '' "$pf_rule" "$pf_roles" partial changed_during_read_or_limit; return; fi
@@ -1704,13 +1792,20 @@ AWK
   # BackupServer.ini can contain unrelated database credentials. Its newly
   # introduced source is always a selected sanitized projection, including
   # original-content mode; a local vault never requires copying those secrets.
-  if [ "$FILE_CONTENT" = original ] && [ "$pf_mode" != deployment_backup ]; then
+  pf_delegate_projection=no
+  case $pf_mode:$pf_path in
+    properties:*/SASEnvironmentManager/agent-*/conf/rollback.properties|\
+    service_control:*/SASEnvironmentManager/agent-*/bundles/*/bin/hq-agent.sh|\
+    service_control:*/SASEnvironmentManager/agent-*/bundles/*/bin/hq-agent-nowrapper.sh) pf_delegate_projection=yes;;
+  esac
+  if [ "$FILE_CONTENT" = original ] && [ "$pf_mode" != deployment_backup ] && [ "$pf_delegate_projection" != yes ]; then
     pf_parser=$pf_mode
     if export_original_file "$S94_PRIVATE/input" "ficheiros$pf_path" "$pf_parser" "$pf_path" file; then
       inventory "$pf_path" "$FSIZE" "$pf_hash" "$pf_rule" "$pf_roles" completed original_copy_complete_parse_in_application "$EXPORTED_ORIGINAL" original "$pf_parser"
     else
       inventory "$pf_path" "$FSIZE" "$pf_hash" "$pf_rule" "$pf_roles" partial original_copy_unavailable
     fi
+    collect_service_delegate_sources "$pf_path" "$pf_hash" "$pf_read" "$pf_delegate_probe"
     return
   fi
   case $pf_mode in sid|registry_text|registry_history|registry_xml_history) pf_domain=sas_installation;; grid) pf_domain=grid;; startup|service_control) pf_domain=services;; *) pf_domain=sas_configuration;; esac
@@ -1732,6 +1827,7 @@ AWK
     inventory "$pf_path" "$FSIZE" "$pf_hash" "$pf_rule" "$pf_roles" partial unsupported_or_invalid_content
     event source_parser partial unsupported_or_invalid_content "$pf_path"
   fi
+  collect_service_delegate_sources "$pf_path" "$pf_hash" "$pf_read" "$pf_delegate_probe"
 }
 collect_files() {
   if [ -f "$S94_PRIVATE/discovery-classifier-inputs" ]; then

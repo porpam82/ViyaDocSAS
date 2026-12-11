@@ -250,3 +250,21 @@ locations, conflicts, normalized duplicates, distinct hosts, manual corrections
 and confidential strings. Its full-generation test opens the actual generated
 DOCX, checks ZIP integrity, exact repository rows and ordering, absence of
 diagnostic text, and absence of unjustified yellow highlighting.
+
+### Complete publication and aggregate provenance
+
+The normal offline CLI acceptance exposed a publication failure after successful
+DOCX generation: the repository Markdown mapping exporter required every
+evidence item to have a single `source`. Normalized local-vault records instead
+retain their supporting references in `sources[]`. Both forms are valid and must
+be preserved by the shared exporter. It records each distinct path, locator,
+line, source identity, hash and capture timestamp; identical references may be
+deduplicated without merging different captures or dropping the repository row.
+Absent source coordinates remain absent rather than being invented.
+
+The provenance mapping is a normal publication artifact, so DOCX creation alone
+does not establish a successful CLI workflow. The regression
+`test_sas94_repository_markdown_provenance.py` reproduces raw and aggregate source
+forms, missing and distinct coordinates, safe Markdown characters and complete
+CLI publication through the final artifact manifest. This does not add technical
+diagnostics to the Word location column or change the repository extraction rule.
