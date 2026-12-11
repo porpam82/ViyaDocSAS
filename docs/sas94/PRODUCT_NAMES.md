@@ -37,12 +37,26 @@ similarity. No Internet lookup or AI is involved at runtime.
 | `sas.modelmanager.jca.war` | SAS Model Manager Java Client Access | Actual top-level `web.xml` display name; Metadata `webapp.mmapi.jca.legal.name` and client-access connection identify the abbreviated alias `Model Manager JClntAccss`. |
 | `sas.modelmanager.jsvcs.war` | SAS Model Manager Mid-Tier Java Services | Metadata `webapp.mmapi.jsvcs.legal.name` and the registered services connection identify the abbreviated `Model Manager JavaSvcs` alias. Client access and parent components remain distinct. |
 | `sas.modelmanager.rest.war` | SAS Model Manager Mid-Tier | Metadata `webapp.mmapi.rest.legal.name` for the observed REST component. |
+| `sas.svcs.logon.war` | SAS Logon Manager | Registered versioned Logon Manager Name and `webapp.svcslogon.legal.name`, linked by the same deployed/descriptive component and connection associations. |
+| `sas.preferences.war` | SAS Preferences Manager | Registered versioned Preferences Manager Name and `webapp.preferences.legal.name`, with the same owning deployment/connection chain. |
+| `sas.storedprocess.war` | SAS Stored Process Web Application | Registered versioned Stored Process Web App Name and `webapp.storedprocess.legal.name`, with the same owning deployment/connection chain. |
+| `sas.wip.admin.war` | SAS Web Administration Console | Registered versioned Web Administration Console Name and `webapp.wipadmin.legal.name`, with the same owning deployment/connection chain. |
+| Metadata/registry product `tsxmid` | SAS Time Series Studio Mid-Tier | Registry display name and the same Metadata SoftwareComponent's Name, `tsxmid` class and legal-name property establish the hyphenation alias. The catalogue's separate `products` entry invents no WAR filename. |
 
 Documentation was consulted during development. Exact real-environment source
 paths, hashes and line locators are retained privately. The catalogue records the
 generic property/descriptor association; it does not represent that association
 as a newly observed fact on another deployment. A deployment's unambiguous,
 host-bound legal label remains preferred over a catalogue-only label.
+
+The five additional aliases above were confirmed from original Metadata
+attributes and association rows, with the Time Series display name cross-checked
+against the installation registry. URL equality was only a candidate filter.
+Forecast Server versus its Mid-Tier and Visual Analytics Services versus the
+Hyperlink Service remain distinct. Version suffix matching is limited to the
+named component; custom extensions and unrelated products remain literal.
+`tests/test_sas94_verified_url_aliases.py` also inspects the actual Word URL table,
+both retained sources, unchanged highlighting and supplied-licence labels.
 
 `tests/test_sas94_product_names.py` covers the seven reported identifiers, known
 aliases, acronym casing, controlled versions, custom names, separate products,

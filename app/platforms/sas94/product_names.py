@@ -37,6 +37,14 @@ def _key(value):
     return ' '.join(value.split()).casefold() if isinstance(value, str) else ''
 
 
+def _entries(catalogue):
+    # Registry/Metadata-only aliases share the catalogue without inventing a
+    # WAR association. application_entry remains limited to actual WAR entries.
+    for section in ('applications', 'products'):
+        for identifier, entry in catalogue.get(section, {}).items():
+            yield section+'['+identifier+']', identifier, entry
+
+
 def _match(value):
     """Only known complete names and explicitly scoped version patterns match."""
     key = _key(value)
@@ -44,13 +52,13 @@ def _match(value):
         return None
     catalogue, _ = _catalogue()
     matches = []
-    for application, entry in catalogue['applications'].items():
+    for locator, application, entry in _entries(catalogue):
         aliases = [entry['name'], application, *entry.get('aliases', [])]
         if key in {_key(alias) for alias in aliases}:
-            matches.append((application, entry, 'catalogue_exact_alias'))
+            matches.append((locator, entry, 'catalogue_exact_alias'))
         elif any(re.fullmatch(pattern, value.strip(), re.IGNORECASE)
                  for pattern in entry.get('versioned_aliases', [])):
-            matches.append((application, entry, 'catalogue_versioned_alias'))
+            matches.append((locator, entry, 'catalogue_versioned_alias'))
     # Ambiguous aliases cannot silently combine distinct components.
     if len({entry['name'] for _, entry, _ in matches}) == 1:
         return matches[0]
@@ -62,12 +70,12 @@ def _identifier_match(identifier):
         return None
     catalogue, _ = _catalogue()
     matches = []
-    for application, entry in catalogue['applications'].items():
+    for locator, application, entry in _entries(catalogue):
         identifiers = [application, *entry.get('identifiers', [])]
         if entry.get('metadata_stem'):
             identifiers.append(entry['metadata_stem'])
         if _key(identifier) in {_key(value) for value in identifiers}:
-            matches.append((application, entry, 'catalogue_identifier'))
+            matches.append((locator, entry, 'catalogue_identifier'))
     return matches[0] if len(matches) == 1 else None
 
 
@@ -107,13 +115,13 @@ def normalize_product_record(record, *, identifier=None):
     match = _normalization(result['value'], identifier)
     if not match:
         return result
-    application, entry, rule = match
+    locator, entry, rule = match
     value = entry['name']
     if value == result['value']:
         return result
     audit = {'original_value': result['value'], 'identifier': identifier,
              'canonical_name': value, 'rule': rule,
-             'catalogue': {**catalogue_source(), 'locator': 'applications[' + application + ']'}}
+             'catalogue': {**catalogue_source(), 'locator': locator}}
     result['value'] = value
     result.setdefault('naming_audit', []).append(audit)
     return result

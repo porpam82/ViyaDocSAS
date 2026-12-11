@@ -9,6 +9,9 @@ from .key_configuration import absolute
 SERVICE_PATHS = (
     (r'/[^/]+/MetadataServer/MetadataServer\.sh$', 'SAS Metadata Server'),
     (r'/ObjectSpawner/ObjectSpawner\.sh$', 'SAS Object Spawner'),
+    (r'/[^/]+/OLAPServer/OLAPServer\.sh$', 'SAS OLAP Server'),
+    (r'/ConnectSpawner/ConnectSpawner\.sh$', 'SAS/CONNECT Spawner'),
+    (r'/Web/Applications/SASWIPSchedulingServices[^/]*/dip/DIPJobRunner\.sh$', 'SAS Web Infrastructure Platform Scheduling Services - DIP Job Runner'),
     (r'/SchedulingServer/SchedulingServer\.sh$', 'Operating System Services Scheduling Server'),
     (r'/[^/]+/WorkspaceServer/WorkspaceServer\.sh$', 'SAS Workspace Server'),
     (r'/[^/]+/PooledWorkspaceServer/PooledWorkspaceServer\.sh$', 'SAS Pooled Workspace Server'),
@@ -149,7 +152,8 @@ def startup_rows(model, host):
                     'expansion cannot replace that unresolved controller evidence.')
         if not provisional:
             rows.append({key:missing(reason) for key in ('type','script','operands','run_as','depends_on')})
-        model.issues.append({'section':'services','host':host,'reason':reason})
+        model.issues.append({'section':'services','host':host,
+                             'kind':'incomplete_startup_coverage','reason':reason})
 
     # Explicit owner rule: the separately installed Deployment Agent also belongs
     # here. A registry entry may establish its name, but never invent agent.sh.

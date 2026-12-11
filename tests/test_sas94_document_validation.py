@@ -21,14 +21,20 @@ from tests.test_sas94_product_folder_contract import registry_bundle
 
 @pytest.fixture(scope='module')
 def generated(tmp_path_factory):
+    from tests.test_sas94_service_quality import service_model
     directory = tmp_path_factory.mktemp('synthetic-document-gate')
     registry_bundle(directory / 'registry')
     registry = analyze_sources(directory / 'registry', client='Example', environment='TEST',
                                source_bindings={'node-a.xml': 'node-a'})
+    services = service_model().r.bundle
+    services['client'] = 'Example'
     bundle = consolidate([
         registry,
         log_model([destination('/site/logs/session_%S{pid}_%d{yyyy-MM-dd}.log'),
                    setting('bihpgrdc.autoload.dir', '/site/repositories/AutoLoad')]).r.bundle,
+        # Use a real synthetic member with unknown account/dependencies. A
+        # coverage-only placeholder is no longer a customer-facing table row.
+        services,
     ])
     contexts = observed_contexts()
     bundle['inventories']['discovered_components'].extend(contexts['inventories']['discovered_components'][1:])

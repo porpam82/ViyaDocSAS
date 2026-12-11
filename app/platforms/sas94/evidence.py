@@ -559,6 +559,7 @@ def _derive_query_configuration(bundle, context, objects, attributes, types, con
 
 
 _FILE_RECORD_CONTEXT_FIELDS = {
+    'sas.startup.guard_observation': ('path', 'test', 'negated'),
     'sas.service.source_effects': ('kind', 'name', 'statement_line'),
     'sas.library_startup': ('kind', 'name', 'statement_line'),
     'sas.log_locations': ('appender', 'property', 'record_type'),

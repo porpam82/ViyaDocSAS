@@ -199,6 +199,8 @@ def fields_and_records(job):
     from .web.field_labels import sas94_field_label, sas94_group_label
     ordinals = {}
     for row in [*coverage.get('fields', []), *extracted.get('_web_review_fields', [])]:
+        if row.get('review_prompt') is False:
+            continue
         key = row.get('answer_key') or row.get('field')
         if not key or key in records:
             continue

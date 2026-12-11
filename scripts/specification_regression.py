@@ -71,6 +71,11 @@ REQUIRED_SCENARIOS = {
     'services.direct_projection_effects',
     'services.successful_start_path', 'services.pid_probe_scope', 'services.executable_evidence',
     'services.instance_family_preservation', 'services.runtime_projection_sources',
+    'services.visible_incomplete_inventory', 'services.no_empty_docx_row',
+    'manual.readonly_identity_notes', 'manual.pending_service_row',
+    'services.opaque_nonselection_boundary', 'services.pid_hostname_provenance',
+    'services.literal_guard_observation',
+    'services.vendor_control_collection',
     'library.context_base', 'library.partial_base', 'library.multiple_locations',
     'library.configured_relative', 'library.connection', 'library.capture_isolation',
     'library.shell_semantics', 'library.collector_sources', 'library.docx_formatting',
@@ -81,6 +86,7 @@ REQUIRED_SCENARIOS = {
     'backup.owner_scope', 'backup.explicit_retention', 'backup.conflict',
     'backup.local_capture_isolation', 'backup.no_defaults', 'backup.minimal_collection',
     'backup.original_mode_minimization', 'backup.docx_formatting',
+    'backup.parent_root_discovery',
 }
 
 

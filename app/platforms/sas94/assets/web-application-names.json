@@ -25,7 +25,9 @@
     },
     "sas.preferences.war": {
       "name": "SAS Preferences Manager",
-      "metadata_stem": "preferences"
+      "metadata_stem": "preferences",
+      "versioned_aliases": ["(?:SAS )?Preferences Manager [0-9]+(?:\\.[0-9]+)*"],
+      "basis": "Registered Metadata Name and webapp.preferences.legal.name are connected through the same deployed/descriptive component and SourceConnections association."
     },
     "sas.principal.services.war": {
       "name": "SAS Principal Services",
@@ -37,7 +39,9 @@
     },
     "sas.storedprocess.war": {
       "name": "SAS Stored Process Web Application",
-      "metadata_stem": "storedprocess"
+      "metadata_stem": "storedprocess",
+      "versioned_aliases": ["(?:SAS )?Stored Process Web App [0-9]+(?:\\.[0-9]+)*"],
+      "basis": "Registered Metadata Name and webapp.storedprocess.legal.name are connected through the same deployed/descriptive component and SourceConnections association."
     },
     "sas.svcs.admin.backup.war": {
       "name": "SAS Deployment Backup and Recovery Tool",
@@ -45,7 +49,9 @@
     },
     "sas.svcs.logon.war": {
       "name": "SAS Logon Manager",
-      "metadata_stem": "svcslogon"
+      "metadata_stem": "svcslogon",
+      "versioned_aliases": ["(?:SAS )?Logon Manager [0-9]+(?:\\.[0-9]+)*"],
+      "basis": "Registered Metadata Name and webapp.svcslogon.legal.name are connected through the same deployed/descriptive component and SourceConnections association."
     },
     "sas.svcs.scs.war": {
       "name": "SAS Content Server",
@@ -65,7 +71,9 @@
     },
     "sas.wip.admin.war": {
       "name": "SAS Web Administration Console",
-      "metadata_stem": "wipadmin"
+      "metadata_stem": "wipadmin",
+      "versioned_aliases": ["(?:SAS )?Web Administration Console [0-9]+(?:\\.[0-9]+)*"],
+      "basis": "Registered Metadata Name and webapp.wipadmin.legal.name are connected through the same deployed/descriptive component and SourceConnections association."
     },
     "sas.wip.services.war": {
       "name": "SAS Web Infrastructure Platform Services",
@@ -213,6 +221,13 @@
       "identifiers": ["SASForecastServerSoap"],
       "reference": "https://support.sas.com/documentation/onlinedoc/forecast/14.2/fsag.pdf",
       "basis": "Official Administration Guide page 218: The Status Page for the SAS Forecast Server: SOAP Service; deployed WAR/context and top-level SAS Forecast Server descriptor distinguish this component from the parent."
+    }
+  },
+  "products": {
+    "tsxmid": {
+      "name": "SAS Time Series Studio Mid-Tier",
+      "aliases": ["SAS Time Series Studio Mid Tier"],
+      "basis": "Deployment Registry display name for product tsxmid; the same Metadata SoftwareComponent has ClassIdentifier tsxmid and the unhyphenated legal name. This entry establishes no WAR filename or deployment association."
     }
   }
 }

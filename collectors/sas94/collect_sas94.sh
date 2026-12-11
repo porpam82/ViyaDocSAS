@@ -1520,6 +1520,58 @@ reference_source_override() {
     }
     END {exit !found}' "$S94_PRIVATE/discovery-observations"
 }
+collect_startup_guard_observations() {
+  # Reuse the bounded source grammar only to choose metadata probes. The source
+  # is never executed, and no PID, log or target-file content is read here.
+  [ "$OFFLINE" = no ] || return
+  : > "$S94_PRIVATE/startup-guards.tsv"
+  if ! (ulimit -f 1024 2>/dev/null || :; S94_SOURCE=$pf_path S94_SOURCE_SHA=$pf_hash S94_SOURCE_BYTES=$pf_read S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+    S94_STARTUP_GUARDS=$S94_PRIVATE/startup-guards.tsv \
+    awk -v mode=startup -f "$JSON_AWK" -f "$FILES_AWK" "$S94_PRIVATE/input" > /dev/null) 2> "$S94_PRIVATE/startup-guards.err"; then
+    event startup_guards partial candidate_projection_failed "$pf_path"; return
+  fi
+  while IFS="$(printf '\t')" read -r sg_line sg_test sg_negated sg_target; do
+    case $sg_line in ''|*[!0-9]*) continue;; esac
+    case $sg_test in -x|-r|-d|-f) ;; *) continue;; esac
+    case $sg_negated in true|false) ;; *) continue;; esac
+    sg_checked=true sg_absent=false sg_cursor=$sg_target
+    while :; do
+      if [ -L "$sg_cursor" ]; then sg_checked=false; break; fi
+      if [ -e "$sg_cursor" ]; then
+        if [ "$sg_cursor" != "$sg_target" ] && { [ ! -d "$sg_cursor" ] || [ ! -x "$sg_cursor" ] || [ ! -r "$sg_cursor" ]; }; then
+          sg_checked=false; break
+        fi
+      else sg_absent=true
+      fi
+      [ "$sg_cursor" != / ] || break
+      sg_cursor=${sg_cursor%/*}; [ -n "$sg_cursor" ] || sg_cursor=/
+    done
+    if [ "$sg_checked" != true ]; then
+      event startup_guard partial inaccessible_or_symlinked_path "$pf_path"; continue
+    fi
+    sg_result=false
+    case $sg_test in
+      -x) [ ! -x "$sg_target" ] || sg_result=true;;
+      -r) [ ! -r "$sg_target" ] || sg_result=true;;
+      -d) [ ! -d "$sg_target" ] || sg_result=true;;
+      -f) [ ! -f "$sg_target" ] || sg_result=true;;
+    esac
+    S94_SOURCE=$pf_path S94_SOURCE_SHA=$pf_hash S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+      S94_GUARD_LINE=$sg_line S94_GUARD_TEST=$sg_test S94_GUARD_NEGATED=$sg_negated S94_GUARD_TARGET=$sg_target \
+      S94_GUARD_RESULT=$sg_result S94_GUARD_ABSENT=$sg_absent \
+      awk -f "$JSON_AWK" -f - > "$S94_PRIVATE/startup-guard.jsonl" <<'AWK'
+BEGIN {
+ p=ENVIRON["S94_GUARD_TARGET"]
+ if(!safe(p))exit 1
+ emit("sas.startup.guard_observation", "{\"schema\":\"startup-guard-observation-v1\",\"path\":" jquote(p) ",\"test\":" jquote(ENVIRON["S94_GUARD_TEST"]) ",\"negated\":" ENVIRON["S94_GUARD_NEGATED"] ",\"test_result\":" ENVIRON["S94_GUARD_RESULT"] ",\"absence_verified\":" ENVIRON["S94_GUARD_ABSENT"] ",\"parent_chain_searchable\":true,\"symlink_free\":true,\"probe_completed\":true,\"observer\":\"collector_account\",\"content_read\":false}", "confirmed", "filesystem_observation", "Exact controller guard; filesystem metadata only; source not executed", ENVIRON["S94_GUARD_LINE"]+0)
+}
+AWK
+    if [ "$?" -ne 0 ] || ! append_facts "$OUT/collection/services/facts.jsonl" "$S94_PRIVATE/startup-guard.jsonl"; then
+      event startup_guard partial observation_output_unavailable "$pf_path"
+    fi
+  done < "$S94_PRIVATE/startup-guards.tsv"
+}
+
 process_file() {
   pf_path=$1 pf_mode=$2 pf_rule=$3 pf_roles=$4
   # An already present TXT has no proven refresh time or ViewRegistry options.
@@ -1648,6 +1700,7 @@ AWK
     else event service_source_presence partial observation_unavailable "$pf_path"
     fi
   ;; esac
+  [ "$pf_mode" != startup ] || collect_startup_guard_observations
   # BackupServer.ini can contain unrelated database credentials. Its newly
   # introduced source is always a selected sanitized projection, including
   # original-content mode; a local vault never requires copying those secrets.

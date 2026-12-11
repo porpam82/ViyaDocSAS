@@ -15,6 +15,7 @@ from .remaining_data import RemainingData
 from .template import load_contract
 
 MISSING='To be confirmed'
+SERVICE_COVERAGE_NOTICE='Service inventory completeness requires confirmation.'
 HEADINGS={'ports':'SAS Product port assignments (','webapps':'SAS Applications by Web Application Server (',
  'custom':'Custom Configuration (','services':'Service Definitions (','libraries':'SAS Libraries Assigned in Metadata',
  'identities':'User IDs assigned to SAS Products','groups':'Groups Created','va':'SAS Solution Configuration Information',
@@ -167,6 +168,19 @@ def render(key,model,host=None):
                        statuses=dict(Counter(c['status'] for c in mapping['cells'])))
         return nodes,mapping
     rows=getattr(model,key)(host) if key in {'ports','webapps','custom','services'} else getattr(model,key)()
+    if key=='services':
+        incomplete=(not rows or any(not any(cell.get('value') not in (None,'') for cell in row.values())
+                                    for row in rows)
+                    or any(issue.get('kind')=='incomplete_startup_coverage' and issue.get('host')==host
+                           for issue in model.issues))
+        mapping['inventory_coverage']={
+            'field':('servers['+host+'].' if host else '')+'services.inventory_coverage',
+            'value':SERVICE_COVERAGE_NOTICE if incomplete else '',
+            'status':'inferred' if incomplete else 'confirmed','highlight':incomplete,
+            'coverage_status':'partial' if incomplete else 'recorded',
+            'method':'rule_based_coverage','sources':[],'fact_ids':[],'editable':False,'review_prompt':False,
+            'reason':'Startup membership coverage is assessed separately from individual service fields.'}
+        mapping['omitted_empty_rows']=0
     if spec['columns'] is not None:
         from .web_editing import appended_rows
         extra=appended_rows(model.r,key,host)
@@ -193,13 +207,27 @@ def render(key,model,host=None):
             fill_cell(cell,record);mapping['cells'].append(record)
     else:
         columns=spec['columns'];prototype=table.findall('w:tr',NS)[1];table.remove(prototype)
-        if not rows:rows=[{c:missing('No source-backed row is available for this section.') for c in columns}]
+        if not rows and key!='services':
+            rows=[{c:missing('No source-backed row is available for this section.') for c in columns}]
         for index,row in enumerate(rows):
             clone=deepcopy(prototype)
             identity={column:{'value':value.get('value'),'fact_ids':sorted(value.get('fact_ids',[])),
                               'sources':value.get('sources',[])} for column,value in row.items()}
-            for column,cell in zip(columns,clone.findall('w:tc',NS)):
-                record=mapped_record(model,key,index,column,row[column],host,row_identity=identity)
+            records=[mapped_record(model,key,index,column,row[column],host,row_identity=identity) for column in columns]
+            if key=='services' and not any(str(record.get('display_value',record.get('value')) or '').strip()
+                                           for record in records):
+                if any(record.get('manual_row_id') for record in records):
+                    # An explicit operator-added row remains available for
+                    # completion. One standard missing marker distinguishes it
+                    # from an invisible automatic coverage placeholder.
+                    records[0]['display_value']=MISSING
+                    records[0]['highlight']=True
+                else:
+                    # Keep the model's coverage assessment, but never render an
+                    # invisible row. Resolve legacy/manual keys before this filter.
+                    mapping['omitted_empty_rows']+=1
+                    continue
+            for record,cell in zip(records,clone.findall('w:tc',NS)):
                 if key=='services':
                     record['display_value']=str(record.get('display_value',record.get('value')) or '')
                     fill_cell(cell,record,missing_text='',clear_highlight=True)
@@ -208,9 +236,20 @@ def render(key,model,host=None):
                 else:fill_cell(cell,record)
                 mapping['cells'].append(record)
             table.append(clone)
+    if key=='services':
+        # The approved template already has a spacer directly before the table.
+        # Reuse it, preserving node counts, styles and field/table coordinates.
+        paragraph=nodes[nodes.index(table)-1]
+        if paragraph.tag!='{'+NS['w']+'}p' or text_of(paragraph).strip():
+            raise ValueError('Service coverage paragraph differs from the approved template.')
+        notice=mapping['inventory_coverage']['value']
+        replace_range(paragraph,0,len(text_of(paragraph)),notice)
+        if notice:highlight_phrases(paragraph,notice)
     statuses=Counter(c['status'] for c in mapping['cells'])
     pending=sum(not c.get('value') or bool(c.get('highlight')) for c in mapping['cells'])
     mapping.update(status='partial' if pending else 'recorded',pending_cells=pending,statuses=dict(statuses))
+    if key=='services' and mapping['inventory_coverage']['coverage_status']=='partial':
+        mapping['status']='partial'
     if key=='groups':
         group_issues=[issue for issue in model.issues if issue.get('section')=='groups']
         mapping['group_scope']='operating_system'

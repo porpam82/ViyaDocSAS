@@ -245,6 +245,7 @@ def validate_document(document, *, fields=None, expected_hosts=None, identity=No
                 _check_structure(document_root, body, expected_hosts, finding, checks)
                 _check_technical_tables(document_root, fields, expected_hosts, finding, checks)
                 _check_remaining_technical_tables(document_root, expected_hosts, finding, checks)
+                _check_service_coverage(document_root, fields, finding)
                 _check_fields(roots, fields, finding, checks)
                 cover = validate_cover_products(document_root, source_bundle, raise_on_error=False)
                 checks['cover_licence_products'] = cover['expected_products']
@@ -483,6 +484,8 @@ def _check_remaining_technical_tables(root, expected_hosts, finding, checks):
             if any(_DIAGNOSTIC.search(value) for value in values):
                 finding('DIAGNOSTIC_IN_TECHNICAL_COLUMN', table=number, row=index)
             if family == 'services':
+                if not any(values):
+                    finding('EMPTY_SERVICE_ROW', table=number, row=index)
                 if any(service_diagnostics.search(value) for value in values[:3]):
                     finding('SERVICE_INTERNAL_EXPRESSION', table=number, row=index)
                 if values[1] not in {'', MISSING} and not _location_valid('configuration_files', values[1]):
@@ -502,6 +505,56 @@ def _check_remaining_technical_tables(root, expected_hosts, finding, checks):
         for family, expected in (('services', expected_hosts), ('libraries', 1), ('urls', 1)):
             if counts[family] != expected:
                 finding('MANDATORY_TECHNICAL_TABLE_MISSING', family=family)
+
+
+def _check_service_coverage(root, fields, finding):
+    """Bind each host's coverage assessment to the notice beside its table."""
+    if fields is None:
+        return
+    from .remaining_sections import SERVICE_COVERAGE_NOTICE
+    records=[record for record in fields
+             if record.get('normalized_field')=='servers[].services.inventory_coverage']
+    tables=[(number,table) for number,table in enumerate(root.findall('.//w:tbl',NS),1)
+            if tuple(text_of(cell).strip() for cell in table.findall('w:tr/w:tc',NS)[:5])==
+               ('Service Type','Script Location','Operands','Run As','Depends On')]
+    if len(records)!=len(tables):
+        finding('SERVICE_COVERAGE_PROVENANCE_MISSING')
+    for number,table in tables:
+        paragraph=table.getprevious()
+        xpath=root.getroottree().getpath(paragraph) if paragraph is not None else None
+        bound=[record for record in records if record.get('paragraph_xpath')==xpath
+               and record.get('document_part','word/document.xml')=='word/document.xml']
+        if len(bound)!=1 or paragraph is None or paragraph.tag!='{'+W+'}p':
+            finding('SERVICE_COVERAGE_PROVENANCE_MISSING',table=number)
+            continue
+        record=bound[0]
+        heading=paragraph.getprevious()
+        while heading is not None and heading.tag=='{'+W+'}p':
+            if text_of(heading).startswith(('Service Created (','Service Definitions (')):
+                break
+            heading=heading.getprevious()
+        heading_xpath=(root.getroottree().getpath(heading)
+                       if heading is not None and heading.tag=='{'+W+'}p' else None)
+        identities=[item for item in fields
+                    if item.get('paragraph_xpath')==heading_xpath
+                    and item.get('document_part','word/document.xml')=='word/document.xml'
+                    and item.get('normalized_field')=='servers[].summary.machine_name'
+                    and str(item.get('location','')).endswith(':server-heading')]
+        host=identities[0].get('host') if len(identities)==1 else None
+        expected_field='servers['+host+'].services.inventory_coverage' if isinstance(host,str) and host else None
+        if (expected_field is None or record.get('host')!=host
+                or record.get('field')!=expected_field or record.get('source_field')!=expected_field):
+            finding('SERVICE_COVERAGE_HOST_MISMATCH',table=number)
+        status=record.get('coverage_status')
+        if status not in {'partial','recorded'}:
+            finding('SERVICE_COVERAGE_PROVENANCE_MISSING',table=number)
+            continue
+        notice=SERVICE_COVERAGE_NOTICE if status=='partial' else ''
+        if text_of(paragraph)!=notice or _record_text(record)!=notice:
+            finding('SERVICE_COVERAGE_NOTICE_MISMATCH',table=number)
+        _check_highlight(paragraph,{'highlight':status=='partial'},finding,table=number)
+        if status=='partial':
+            finding('SERVICE_INVENTORY_COVERAGE_UNVERIFIED','warning',table=number)
 
 
 def _check_highlight(node, record, finding, **coordinates):
@@ -538,7 +591,7 @@ def _check_fields(roots, fields, finding, checks):
         assigned = [None] * len(text)
         for record in records:
             value = _record_text(record)
-            if record.get('whole_cell') and text != value:
+            if (record.get('whole_cell') or record.get('whole_paragraph')) and text != value:
                 finding('FIELD_VALUE_PROVENANCE_MISMATCH')
                 continue
             spans = record.get('rendered_character_ranges')

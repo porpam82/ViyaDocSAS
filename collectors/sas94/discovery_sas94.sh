@@ -978,6 +978,15 @@ discovery_file_views() {
   DISCOVERY_FILE_ELIGIBLE=no
   while IFS="$TAB" read -r dv_depth dv_order dv_kind dv_root; do
     discovery_lookup_file "$dv_kind" "${dscan_path#"$dv_root/"}"
+    # --config-root may select the parent of one or more deployment levels.
+    # Reuse the exact local-backup catalog rule beneath those levels; its
+    # projection-only mode must also apply in original-content collections.
+    # Existing traversal bounds and lifecycle pruning still decide eligibility.
+    if [ -z "$DL_MODE" ] && [ "$dv_kind" = config ]; then
+      case ${dscan_path#"$dv_root/"} in
+        */Backup/BackupServer.ini) discovery_lookup_file config Backup/BackupServer.ini;;
+      esac
+    fi
     case $dv_kind in config|additional|logs|grid)
       if discovery_operational_log_name "$rf_base"; then
         DL_MODE=inventory DL_RULE=operational_log_inventory DL_ROLES=all
@@ -996,7 +1005,7 @@ discovery_file_views() {
         *:batchserver*.sh|*:sasbatch*.sh|*:objectspawner*.sh|*:connectspawner*.sh|*:connectserver*.sh|\
         *:olapserver*.sh|*:gridserver*.sh|*:schedulingserver*.sh|*:deploymenttesterserver.sh|\
         *:remoteservices.sh|*:irstudio.sh|*:webinfdsvrc*.sh|*:aacmndbsvrc*.sh|*:dcmcomdsvrc*.sh|*:tcruntime-ctl.sh|*:hq-agent.sh|*:hq-server.sh|\
-        *:geode-locator.sh|*:*autoexec*.sas|*:lsf.shared|*:lsf.cluster.*|*:lsb.queues|*:lsb.hosts|*:lsb.params) ;;
+        *:geode-locator.sh|*:dipjobrunner.sh|*:activemq|*:httpdctl|*:*autoexec*.sas|*:lsf.shared|*:lsf.cluster.*|*:lsb.queues|*:lsb.hosts|*:lsb.params) ;;
         *) continue;;
       esac
     fi
@@ -1169,7 +1178,7 @@ discovery_native_home() {
       'BatchServer*.sh' 'SASBatch*.sh' 'ObjectSpawner*.sh' 'ConnectSpawner*.sh' 'ConnectServer*.sh' \
       'OLAPServer*.sh' 'GridServer*.sh' 'SchedulingServer*.sh' DeploymentTesterServer.sh \
       RemoteServices.sh IRStudio.sh 'webinfdsvrc*.sh' 'aacmndbsvrc*.sh' 'dcmcomdsvrc*.sh' \
-      tcruntime-ctl.sh hq-agent.sh hq-server.sh geode-locator.sh '*autoexec*.sas' \
+      tcruntime-ctl.sh hq-agent.sh hq-server.sh geode-locator.sh DIPJobRunner.sh activemq httpdctl '*autoexec*.sas' \
       lsf.shared 'lsf.cluster.*' lsb.queues lsb.hosts lsb.params BackupServer.ini; do
       set -- "$@" -o -iname "$dn_pattern"
     done

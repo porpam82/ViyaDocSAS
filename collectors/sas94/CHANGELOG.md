@@ -12,6 +12,9 @@
 - Preserve successful explicit-empty Common Vault settings distinctly from failed
   queries. Project only required local backup configuration fields in both
   collection modes; never copy backup contents or raw BackupServer.ini.
+- Discover the same sanitized local-backup projection when the selected
+  configuration root contains deployment levels, preserving scan bounds and
+  historical/payload pruning in both collection modes.
 - Preserve complete licence discovery and existing archive/CLI interfaces.
 - Correct BusyBox AWK portability and reject NUL from original file/stdin bytes
   before projection, preserving source lines and DTD/entity rejection.

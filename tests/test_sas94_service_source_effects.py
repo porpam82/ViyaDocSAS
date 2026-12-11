@@ -45,6 +45,28 @@ def test_empty_complete_source_does_not_change_proved_controller_membership():
     assert data.r.bundle == before
 
 
+@pytest.mark.parametrize('name', ['AUXNOTE', 'SHOSTNAME'])
+def test_opaque_scalar_reassignment_does_not_remove_an_independent_service(name):
+    controller = name + '=before\n' + RAW + '. $LEVELDIR/level_env.sh\n' + DISPATCH
+    data = sourced_model(name + '=after\n', controller=controller)
+    before = deepcopy(data.r.bundle)
+    assert selected(data) == {WEB}
+    assert data.r.bundle == before
+
+
+@pytest.mark.parametrize('use', ['path', 'condition', 'source'])
+def test_opaque_source_scalar_cannot_supply_controller_selection(use):
+    raw = 'AUXNOTE=before\n' + RAW
+    if use == 'path':
+        raw = raw.replace('WEB_DIR="$LEVELDIR/Web/WebServer"', 'WEB_DIR=$AUXNOTE')
+    elif use == 'condition':
+        raw = raw.replace('start_web;', 'if [ "$AUXNOTE" = "YES" ]; then\nstart_web;\nfi')
+    else:
+        raw += '. $AUXNOTE/another.sh\n'
+    controller = raw + '. $LEVELDIR/level_env.sh\n' + DISPATCH
+    assert not selected(sourced_model('AUXNOTE=/synthetic/Lev9/Web/WebServer\n', controller=controller))
+
+
 def test_complete_source_chain_with_confirmed_absent_optional_file():
     raw = ('LEVEL_ROOT=' + ROOT + '\n. $LEVEL_ROOT/level_env_usermods.sh\n'
            'if [ -f $LEVEL_ROOT/hadoop_env.sh ]; then\n. $LEVEL_ROOT/hadoop_env.sh\nfi\n')

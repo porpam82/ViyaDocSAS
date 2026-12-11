@@ -154,15 +154,11 @@ def qualify_helper_success(controller, function, frames, evidence, qualified_scr
                 or settings['SCONTEXT'] not in {'$'+stem+'_CONTEXT', '${'+stem+'_CONTEXT}'}
                 or not re.fullmatch(r'[A-Za-z0-9_.-]+', settings['SLOGNAME'] or '')):
             continue
-        from .startup_source_effects import qualify_controller_sources
+        from .startup_source_effects import pid_filename_binding, qualify_controller_sources
         safe, source_proof = qualify_controller_sources(evidence.model, evidence.host, controller, evidence, local_frames)
         if not safe:
             continue
-        names = [row.get('literal_filename') for row in source_proof
-                 if row.get('kind') == 'assignment' and row.get('name') == 'SERVER_PID_FILE_NAME']
-        bindings = {}
-        if names and all(isinstance(name, str) for name in names) and len(set(names)) == 1:
-            bindings['SERVER_PID_FILE_NAME'] = names[0]
+        bindings = pid_filename_binding(source_proof)
         pid = controller.expand(settings['SERVER_PID_FILE'], local_frames, bindings)
         logs = controller.expand(settings['LOGDIR'], local_frames)
         if (not pid or not absolute(pid[0]) or PurePosixPath(pid[0]).parent != PurePosixPath(path[0]).parent

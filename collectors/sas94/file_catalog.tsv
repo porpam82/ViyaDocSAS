@@ -29,6 +29,9 @@ metadata_journal_inventory	metadata	config	*/MetadataServer/Journal/MetadataJour
 scheduling_log_config	compute	config	SchedulingServer/logconfig*.xml	xml	component	yes	Scheduling appender destinations and rotation patterns
 scheduling_cfg	compute	config	SchedulingServer/sasv9*.cfg	cfg	component	yes	Selected scheduling logging configuration and options
 scheduling_start	compute	config	SchedulingServer/SchedulingServer*.sh	service_control	component	yes	Static permitted launcher settings; no execution; unresolved expressions reported; selected literal argument-dispatch labels for Operands
+olap_start	compute	config	*/OLAPServer/OLAPServer.sh	service_control	component	yes	Configured OLAP service control path and selected public operands; never execute; service membership requires reached controller evidence
+connect_spawner_start	compute	config	ConnectSpawner/ConnectSpawner.sh	service_control	component	yes	Configured SAS CONNECT Spawner path and selected public operands; never execute; service membership requires reached controller evidence
+dip_jobrunner_start	middle-tier	config	Web/Applications/SASWIPSchedulingServices*/dip/DIPJobRunner.sh	service_control	component	yes	Configured WIP Scheduling Services DIP Job Runner control path and public operands; never execute or collect job contents
 workspace_cfg	compute,workspace	config	*/WorkspaceServer/sasv9.cfg	cfg	component	yes	Workspace SAS options and paths
 workspace_usermods	compute,workspace	config	*/WorkspaceServer/sasv9_usermods.cfg	cfg	optional	yes	Workspace SAS option overrides
 workspace_autoexec	compute,workspace	config	*/WorkspaceServer/autoexec*.sas	sas	optional	yes	Only safe literal LIBNAME and include references; never execute

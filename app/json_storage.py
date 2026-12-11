@@ -27,7 +27,11 @@ class _CompressedJSONWriter:
         self.digest = hashlib.sha256()
 
     def write(self, value):
-        self.pending.extend(value.encode('utf-8'))
+        self.write_bytes(value.encode('utf-8'))
+        return len(value)
+
+    def write_bytes(self, value):
+        self.pending.extend(value)
         if len(self.pending) >= 128 * 1024:
             self.flush()
         return len(value)
@@ -52,10 +56,28 @@ class _CompressedJSONWriter:
         self.compressor.close()
 
 
+class _JSONByteSink(io.RawIOBase):
+    """Adapt the existing bounded compressor to standard buffered UTF-8 I/O."""
+
+    def __init__(self, writer):
+        self.writer = writer
+
+    def writable(self):
+        return True
+
+    def write(self, data):
+        return self.writer.write_bytes(data)
+
+
 def _serialize(value, stream, *, default=None):
     writer = _CompressedJSONWriter(stream)
     try:
-        json.dump(value, writer, ensure_ascii=False, separators=(',', ':'), default=default)
+        # json.dump emits many tiny tokens. Buffer their encoding in the
+        # standard I/O layer without materializing the complete JSON string or
+        # changing JSON semantics, size limits, digest or compressed format.
+        with io.TextIOWrapper(io.BufferedWriter(_JSONByteSink(writer), buffer_size=128 * 1024),
+                              encoding='utf-8', newline='') as text:
+            json.dump(value, text, ensure_ascii=False, separators=(',', ':'), default=default)
         writer.finish()
     finally:
         writer.compressor.close()

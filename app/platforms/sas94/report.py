@@ -867,6 +867,18 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
             emitted.append(entry)
             emitted_paragraphs.append((entry, paragraph))
 
+        if key == 'services':
+            record = mapping['inventory_coverage']
+            paragraph = table.getprevious() if table.getparent() is not None else nodes[nodes.index(table)-1]
+            entry = {**record, 'source_field':record['field'],
+                     'normalized_field':normalize_field(record['field']), 'section':key,
+                     'location':'remaining:service-coverage', 'host':context.get('host'),
+                     'required':True, 'rendered':record['value'], 'whole_paragraph':True,
+                     'expected_highlight':record['highlight'],
+                     'rendered_character_ranges':[[0,len(record['value'])]]}
+            emitted.append(entry)
+            emitted_paragraphs.append((entry,paragraph))
+
     def append_product_record(row,path_field,context,section):
         record=row.get('product_record')
         if record:

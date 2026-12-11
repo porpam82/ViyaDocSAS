@@ -86,7 +86,7 @@ def _unresolved_fields(coverage):
         return (row.get('field') == 'support.entitlement_statement'
                 and row.get('status') == 'standard' and row.get('method') == 'template_standard'
                 and row.get('highlight') is False)
-    return [row for row in coverage.get('fields', []) if row.get('required', True)
+    return [row for row in coverage.get('fields', []) if row.get('required', True) and row.get('review_prompt') is not False
             and row.get('status') not in complete and not standard_support(row)]
 
 

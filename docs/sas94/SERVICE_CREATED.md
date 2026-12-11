@@ -23,6 +23,30 @@ rules are enforced by `test_sas94_service_quality.py` and
 `test_sas94_service_usage_projection.py`, including generated DOCX cells and
 highlighting. Historical owner-supplied values remain scoped to their own case.
 
+An incomplete startup inventory must remain visible even when the known service
+fields are confirmed. The existing paragraph immediately before the table displays
+the highlighted standard notice, "Service inventory completeness requires
+confirmation." This states that exhaustive coverage is unproven, rather than
+asserting that a known service is absent. Detailed causes remain in evidence. Entirely empty coverage rows
+are omitted after resolving manual answers; unknown individual fields in a real
+service row still remain blank. A complete inventory does not acquire this notice
+merely because an account or dependency is unknown. This corrects the interaction
+between the historical blank-cell rule and the coverage placeholder; it does not
+replace collection or parsing of available service information.
+
+An explicitly operator-added empty row remains available for completion. Its
+Service Type shows the existing highlighted `To be confirmed` marker, with the
+other cells blank and all five fields still missing. This does not create a
+configured service or restore automatic empty coverage rows. Read-only identity
+fields and their review notes remain visible; only the computed coverage record
+has `review_prompt=false` so it cannot become an ineffective answer prompt.
+
+`test_sas94_service_coverage_document.py` verifies actual generated DOCX content,
+preserved manual answers and field highlighting. The publication gate rejects
+empty service rows, missing coverage provenance and a missing, misplaced or
+incorrectly highlighted coverage notice. An explicit incomplete draft remains
+downloadable; it cannot be certified as a complete inventory.
+
 ## Current v57 — owner-confirmed dependencies
 
 The owner confirmed the six currently displayed Depends On lists and requested
@@ -410,3 +434,82 @@ uses the existing command timeout. Regression tests inspect actual DOCX fields,
 configuration/control negatives, archive source integrity and normal Collector
 archive import in both original and extracts modes. Source-effect and readiness
 projections have separate negative tests and requirement traceability.
+
+### Bounded vendor guards, PID names and helper bookkeeping
+
+Generated controllers also use `level_env.sh` to declare a PID basename from the
+first label of the kernel hostname. Only the exact supported hostname transform
+and a quoted basename can be resolved, using consistent original `uname -n` and
+`hostname -s` captures from the same package. This binding is restricted to PID
+names: it cannot supply a machine FQDN or another controller variable. Opaque
+scalars remain unavailable to path/condition expansion; their harmless assignment
+does not invalidate unrelated configured membership. Shell state, selection
+variables, list/loop variables and probe inputs remain protected.
+
+Explicit controller guards are observed with bounded filesystem metadata probes,
+never by executing their source. Absence requires a searchable, symlink-free
+ancestor chain. A failed permission test by the Collector account cannot prove
+that another service account would fail it. Every observation is tied to its
+controller hash, physical statement line, path, test, host and capture; conflicting
+observations remain unknown.
+
+PostgreSQL first-line PID reads, output-only PID diagnostics and the bounded
+same-service status pattern retain their literal source semantics. No PID file,
+log contents or status command is read or run. Web helper log bookkeeping is
+classified only for its effects. The complete helper, including statements after
+uncertain returns, must contain understood operations and no inherited selection
+mutation. Typed log values and return status stay unknown. This can preserve a
+later unconditional service, but never prove a success-gated service. Command
+overrides, unbound command macros, foreign paths, arbitrary calls/sources/eval and
+loop transfers escaping into a caller remain barriers. A single-arm prefix case
+uses only an instance captured from the same controller; it does not enumerate
+instances by executing shell commands.
+
+### Required control-file collection
+
+OLAP and SAS/CONNECT controls were included in filename discovery but were not
+classified as parsed service controls. An executable controller guard therefore
+had no corresponding captured control hash, preventing reliable membership and
+blocking later controller traversal. The referenced WIP Scheduling Services
+`DIPJobRunner.sh` control had the same omission. Exact layout rules use the existing
+`service_control` parser and normal archive workflow. A candidate filename or a
+documented product default still cannot establish configured membership.
+The existing extensionless `activemq` and `httpdctl` controls also require their
+exact layout rules in fallback/native discovery when a collected root contains
+a nested configuration level; catalogue-only direct-root tests missed this case.
+
+| Source and scope | Necessary projection | Consumer and report field | Regression |
+| --- | --- | --- | --- |
+| Current `sas.servers` and invoked companions | Typed statements, exact guard metadata; no execution | `startup_declarations.py`, section 4.1.10 configured members | `test_sas94_service_guard_observations.py`, `test_sas94_service_readonly_effects.py` |
+| Current `level_env.sh` plus original hostname captures | Complete safe assignment effects and bounded PID basename | `startup_source_effects.py`, same-service PID association | `test_sas94_service_source_effects.py`, `test_sas94_service_pid_filename.py` |
+| `*/OLAPServer/OLAPServer.sh` in a configured application context | File hash, technical declarations and public operands | `service_control`, SAS OLAP Server path/operands in 4.1.10 | `test_sas94_service_olap_collection.py` |
+| `ConnectSpawner/ConnectSpawner.sh` | File hash, technical declarations and public operands | `service_control`, SAS/CONNECT Spawner path/operands in 4.1.10 | `test_sas94_service_olap_collection.py` |
+| `Web/Applications/SASWIPSchedulingServices*/dip/DIPJobRunner.sh` | File hash, technical declarations and public operands; no job content | `service_control`, WIP Scheduling Services DIP Job Runner in 4.1.10 | `test_sas94_service_olap_collection.py` |
+| `Web/activemq/bin/activemq`, `Web/WebServer/bin/httpdctl` | Existing control projection retained for nested configuration roots | `service_control`, JMS Broker and Web Server paths/operands in 4.1.10 | `test_sas94_service_olap_collection.py` |
+
+The added control-file rules do not collect arbitrary shell scripts, operational
+logs, PID contents or application data. Synthetic normal-Collector tests cover
+both original and extracts archives, use isolated process/root fixtures and
+verify a never-executed sentinel. Diagnostic replay of selected original control
+files is development evidence only; final acceptance requires a new complete
+Collector archive processed through the normal workflow.
+
+The standard `is_atypical_server_up` helper has a separate exact-source effects
+contract. It checks the same service's declared PID/log parameters and the
+captured literal GREP command binding, rejects modified bodies and command
+overrides, and accounts for every written global. It never proves successful
+startup or provides an effective filename/return value. These boundaries and
+the distinction between unconditional and success-gated callers are exercised by
+`test_sas94_service_atypical_effects.py`.
+
+Generated ActiveMQ PID names and Environment Manager control selection use a
+bounded two-arm `OSTYPE` choice, limited to `PIDFILE` or a technical `*_CMD`
+path. The selector must be an earlier unambiguous literal, and the selected
+assignment must remain within the same enclosing lexical conditions as its
+use. Its source and selector evidence are retained. Exact generated `hostname`
+and `uname -n` declarations can supply only a PID hostname binding, from
+consistent original kernel/short-host captures; service aliases and report
+headings cannot supply it. These values never enter ordinary path/condition
+expansion. `test_sas94_service_platform_choice.py` covers Linux/z/OS branches,
+missing/conflicting inputs, command overrides, escaped scope and forged typed
+projection fields. No platform branch or hostname command is executed.

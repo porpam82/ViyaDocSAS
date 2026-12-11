@@ -328,6 +328,11 @@ function c_fallback(i, id,    b,typ) {
     if (c_ekind[i] == "file" && c_usable(i)) {
         if (b ~ /^sas[.]servers([.](pre|mid))?$/) return "startup"
         if (b ~ /^(metadataserver|objectspawner|schedulingserver|deploymenttesterserver|remoteservices|irstudio|webinfdsvrc|tcruntime-ctl|hq-agent|hq-server|geode-locator)[.]sh$/) return "service_control"
+        if (b == "olapserver.sh" && c_epath[i] ~ /\/[^\/]+\/OLAPServer\/OLAPServer[.]sh$/) return "service_control"
+        if (b == "connectspawner.sh" && c_epath[i] ~ /\/ConnectSpawner\/ConnectSpawner[.]sh$/) return "service_control"
+        if (b == "dipjobrunner.sh" && c_epath[i] ~ /\/Web\/Applications\/SASWIPSchedulingServices[^\/]*\/dip\/DIPJobRunner[.]sh$/) return "service_control"
+        if ((b == "activemq" && c_epath[i] ~ /\/Web\/activemq\/bin\/activemq$/) ||
+            (b == "httpdctl" && c_epath[i] ~ /\/Web\/WebServer\/bin\/httpdctl$/)) return "service_control"
         if (b ~ /^(webinfdsvrc|aacmndbsvrc|dcmcomdsvrc)(_shared|_usermods)?[.]sh$/) return "service_control"
         if (b ~ /^sasenv(_local|_usermods)?([.]sh)?$/ || b ~ /^level_env(_usermods)?[.]sh$/ || b == "setenv.sh" ||
             b ~ /^(metadataserver|workspaceserver|pooledworkspaceserver|storedprocessserver|batchserver|objectspawner|gridserver|sasbatch)(_usermods)?[.]sh$/) return "shell_env"

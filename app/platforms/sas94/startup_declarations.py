@@ -43,7 +43,13 @@ class _Evidence:
             self.catalog[source.get('id')].append(source)
         self.packages = model.r.bundle.get('collection_packages', [])
         self.files = defaultdict(list)
+        self.guard_observations = defaultdict(list)
         for fact in model.r.facts:
+            if fact.get('key') == 'sas.startup.guard_observation':
+                capture = self.capture(fact)
+                source = fact.get('source', {})
+                if capture is not None:
+                    self.guard_observations[capture, source.get('path'), source.get('sha256'), _line(fact)].append(fact)
             if fact.get('key') != 'inventory.collection_files':
                 continue
             capture = self.capture(fact)
@@ -99,6 +105,44 @@ class _Evidence:
         if digest is not None and rows[0]['value']['sha256'] != digest:
             return None
         return rows[0]
+
+    def guard(self, controller, row, path):
+        """An exact captured predicate observation cannot fill another guard."""
+        observed = self.guard_observations.get((controller.capture, controller.path,
+                    row.get('source', {}).get('sha256'), _line(row)), [])
+        if not observed:
+            return False, None, []
+        results = set()
+        for fact in observed:
+            value = fact.get('value')
+            source = fact.get('source', {})
+            catalog = self.catalog[source['source_id']][0]
+            if (fact.get('status') != 'confirmed'
+                    or fact.get('evidence_class') != 'filesystem_observation'
+                    or not isinstance(value, dict)
+                    or value.get('schema') != 'startup-guard-observation-v1'
+                    or value.get('path') != path or value.get('test') != row.get('test')
+                    or value.get('negated') is not row.get('negated', False)
+                    or type(value.get('test_result')) is not bool
+                    or type(value.get('absence_verified')) is not bool
+                    or any(value.get(flag) is not True for flag in
+                           ('parent_chain_searchable', 'symlink_free', 'probe_completed'))
+                    or value.get('observer') != 'collector_account' or value.get('content_read') is not False
+                    or any(record.get('lifecycle') in {'reference', 'historical_candidate', 'payload'}
+                           or str(record.get('rule', '')).startswith('lifecycle_')
+                           for record in (fact, source, catalog))):
+                return True, None, observed
+            if value['absence_verified'] and (value['test_result'] or any(
+                    capture == controller.capture and (candidate == path or candidate.startswith(path.rstrip('/')+'/'))
+                    for capture, candidate in self.files)):
+                return True, None, observed
+            # A permission failure for the Collector's account is not proof
+            # that a differently configured service account would fail it.
+            if (value['test'] in {'-x', '-r'} and not value['test_result']
+                    and not value['absence_verified']):
+                return True, None, observed
+            results.add(value['test_result'])
+        return True, next(iter(results)) if len(results) == 1 else None, observed
 
 
 def actual_controller_available(model, host):
@@ -197,6 +241,34 @@ class _Controller:
                     return
         self.valid = True
 
+    def opaque_variables(self):
+        """Names whose only declarations remain unavailable to every expander.
+
+        Ignoring an opaque scalar's reassignment must never turn its omitted
+        value into a path, condition, list, PID parameter or readiness macro.
+        Keep the latter semantic inputs protected even when their ordinary
+        scalar projection is deliberately unavailable.
+        """
+        kinds = defaultdict(set)
+        protected = {'SERVER_PID_FILE_NAME', 'MATCH', 'st', 'SERVER_PID',
+                     'CHKLOG', 'MATCH_TIME'}
+        for row in self.rows:
+            name = row.get('variable')
+            if isinstance(name, str):
+                kinds[name].add(row.get('kind'))
+            protected.update(row[key] for key in ('result_variable', 'iterator', 'list_variable')
+                             if isinstance(row.get(key), str))
+            protected.update(row.get('written_variables', []))
+            macros = row.get('macro_lines')
+            if isinstance(macros, dict):
+                protected.update(macros)
+            if row.get('kind') == 'readonly_command_binding' and isinstance(row.get('name'), str):
+                protected.add(row['name'])
+            if row.get('kind') == 'pid_hostname_binding' and isinstance(row.get('name'), str):
+                protected.add(row['name'])
+        from .startup_source_effects import SHELL_STATE
+        return {name for name, writes in kinds.items() if writes == {'nonselection_assignment'}} - protected - SHELL_STATE
+
     def definitions(self, frames):
         """Use only unambiguous declarations preceding each declared call.
 
@@ -214,11 +286,13 @@ class _Controller:
                     continue
                 kind = row.get('kind')
                 name = row.get('variable')
-                if kind == 'instance_enumeration':
+                if kind in {'instance_enumeration', 'runtime_status_guard', 'runtime_status_readiness'}:
                     blocked.add(row.get('result_variable'))
+                    blocked.update(row.get('written_variables', []))
                 elif kind in {'list_initialization', 'list_member_declaration', 'list_no_match_guard'}:
                     blocked.add(row.get('result_variable'))
-                elif kind in {'assignment_unresolved', 'nonselection_assignment', 'selection_mutation', 'runtime_timestamp_assignment'}:
+                elif kind in {'assignment_unresolved', 'nonselection_assignment', 'selection_mutation', 'runtime_timestamp_assignment',
+                              'runtime_log_assignment', 'runtime_scalar_assignment'}:
                     blocked.add(name)
                 elif kind == 'assignment':
                     expression = row.get('expression')
@@ -228,10 +302,44 @@ class _Controller:
                         blocked.add(name)
                     else:
                         definitions[name].append((expression, row, _line(row) < cutoff))
+                elif kind == 'platform_choice_assignment':
+                    options = definitions.get('OSTYPE', [])
+                    platform = {value for value, _, _ in options if re.fullmatch(r'[A-Za-z0-9_-]+', value)}
+                    if (not options or len(platform) != 1 or 'OSTYPE' in blocked
+                            or len(platform) != len({value for value, _, _ in options})
+                            or row.get('runtime_executed') is not False
+                            or not isinstance(row.get('platform'), str) or not re.fullmatch(r'[A-Za-z0-9_-]+', row['platform'])
+                            or type(row.get('end_line')) is not int or not _line(row) < row['end_line'] < cutoff
+                            or not set(self.condition_scope(context, _line(row))).issubset(self.condition_scope(context, cutoff))
+                            or not isinstance(name, str) or (name != 'PIDFILE' and not re.fullmatch(r'[A-Z][A-Z0-9_]*_CMD', name))):
+                        blocked.add(name)
+                    else:
+                        key = 'yes_expression' if next(iter(platform)) == row.get('platform') else 'no_expression'
+                        expression = row.get(key)
+                        if not isinstance(expression, str) or not EXPRESSION.fullmatch(expression):
+                            blocked.add(name)
+                        else:
+                            definitions[name].append((expression, {**row, 'selection_evidence':[item for _, item, _ in options]}, True))
         for name, choices in definitions.items():
             if len({value for value, _, _ in choices}) != 1:
                 blocked.add(name)
         return definitions, blocked
+
+    def condition_scope(self, context, line):
+        """Lexical conditions enclosing a statement; no condition is executed."""
+        active = []
+        for row in self.contexts[context]:
+            if _line(row) >= line:
+                break
+            kind, text = row.get('kind'), row.get('text', '').rstrip(';')
+            if kind in {'file_guard','condition','list_condition','runtime_condition','instance_loop','instance_case'} or (
+                    kind == 'control' and text in {'if','for','while','until','case'}):
+                active.append((_line(row), False))
+            elif kind == 'call_or_control' and text == 'else' and active:
+                active[-1] = (active[-1][0], True)
+            elif kind == 'control' and text in {'fi','done','esac'} and active:
+                active.pop()
+        return tuple(active)
 
     def expand(self, expression, frames, bindings=None):
         if not isinstance(expression, str) or not EXPRESSION.fullmatch(expression):
@@ -257,6 +365,7 @@ class _Controller:
             if expanded is None:
                 return None
             used.extend(row for _, row in choices)
+            used.extend(item for _, row in choices for item in row.get('selection_evidence', []))
             return replace(value[:match.start()] + expanded + value[match.end():], seen)
 
         result = replace(expression)
@@ -381,7 +490,13 @@ class _Controller:
             return row['configured_success_outcome'], row.get('successful_start_evidence', [])
         kind = row.get('kind')
         if kind == 'instance_loop':
-            return bool(bindings and row.get('iterator') in bindings), []
+            return (True if bindings and row.get('iterator') in bindings else None), []
+        if kind == 'instance_case':
+            selector, pattern = row.get('selector'), row.get('pattern')
+            if (bindings and selector in bindings and isinstance(pattern, str)
+                    and re.fullmatch(r'[A-Za-z0-9_]+\*', pattern)):
+                return bindings[selector].startswith(pattern[:-1]), []
+            return None, []
         if kind == 'list_condition':
             candidate_loop = {'iterator':'_CAPTURED_INSTANCE', 'list_variable':row.get('list_variable')}
             values = self.iterations(candidate_loop, frames, evidence)
@@ -393,6 +508,8 @@ class _Controller:
             if not expanded:
                 return None, []
             captured = evidence.file(self.capture, expanded[0])
+            observed, observation, observation_proof = evidence.guard(self, row, expanded[0])
+            value = None
             if captured is None:
                 # Reading an exact descendant file establishes the traversed
                 # directory's existence and search permission at capture time.
@@ -400,15 +517,20 @@ class _Controller:
                                if capture == self.capture and path.startswith(expanded[0].rstrip('/') + '/')]
                 descendants = [item for item in descendants if item]
                 if descendants and row.get('test') in {'-x', '-d'}:
-                    return not row.get('negated', False), [*expanded[1], descendants[0]]
+                    value = True
+                    expanded[1].append(descendants[0])
                 # Absence from a partial inventory is not an absent file.
-                return None, expanded[1]
-            test = row.get('test')
-            value = (True if test in {'-f', '-r'} else
-                     captured['value'].get('executable_by_collector') if test == '-x' else None)
+            else:
+                test = row.get('test')
+                value = (True if test in {'-f', '-r'} else
+                         True if test == '-x' and captured['value'].get('executable_by_collector') is True else None)
+            if observed:
+                if observation is None or value is not None and value != observation:
+                    return None, [*expanded[1], *observation_proof]
+                value = observation
             if value is not None and row.get('negated'):
                 value = not value
-            return value, [*expanded[1], captured]
+            return value, [*expanded[1], *([captured] if captured else []), *observation_proof]
         if kind == 'condition' and row.get('operator') in {'=', '!='}:
             expanded = self.expand(row.get('left_expression'), frames, bindings)
             if expanded:
@@ -456,14 +578,17 @@ def declared_startup_rows(model, host):
     traversed = [0]
 
     def qualified_pid_guards(controller, guards, frames, bound, path, proof):
+        from .startup_source_effects import pid_filename_binding, controller_pid_hostname_bindings
+        from .service_readonly_effects import component_root
+        if guards and set(controller.functions) & {'cat', 'head', 'kill', 'echo', 'test'}:
+            return False
         for guard in guards:
-            values = [row.get('literal_filename') for row in proof
-                      if row.get('kind') == 'assignment' and row.get('name') == 'SERVER_PID_FILE_NAME']
             replacements = dict(bound or {})
-            if values and all(isinstance(value, str) for value in values) and len(set(values)) == 1:
-                replacements['SERVER_PID_FILE_NAME'] = values[0]
+            replacements.update(pid_filename_binding(proof))
+            hostname_bindings, hostname_proof = controller_pid_hostname_bindings(controller, evidence, frames)
+            replacements.update(hostname_bindings)
             pid_path = controller.expand(guard.get('path_expression'), frames, replacements)
-            if not pid_path or not absolute(pid_path[0]) or not PurePosixPath(pid_path[0]).is_relative_to(PurePosixPath(path).parent):
+            if not pid_path or not absolute(pid_path[0]) or not PurePosixPath(pid_path[0]).is_relative_to(component_root(path)):
                 return False
             if guard.get('log_helper'):
                 helper_proof = controller.output_helper(guard['log_helper'], frames)
@@ -471,6 +596,7 @@ def declared_startup_rows(model, host):
                     return False
                 proof.extend(helper_proof)
             proof.extend([guard, *pid_path[1]])
+            proof.extend(hostname_proof)
         return True
 
     def walk(controller, function, ancestry, frames, chain, inherited_external, inherited_conditions, visited, bindings=None, outcome=None):
@@ -489,15 +615,20 @@ def declared_startup_rows(model, host):
         outcome['effects_safe'] = True
         ancestor_definitions, ancestor_blocked = controller.definitions(frames)
         protected = {name for name, choices in ancestor_definitions.items() if any(before for _, _, before in choices)} | ancestor_blocked
+        protected.difference_update(controller.opaque_variables())
+        protected.update(bindings or {})
         protected |= {'PATH','IFS','CDPATH','ENV','BASH_ENV','SHELLOPTS','BASHOPTS','GLOBIGNORE','FIGNORE','FUNCNEST','POSIXLY_CORRECT','BASH_COMPAT'}
         external = [*inherited_external, *controller.external([function])]
         chain = [*chain, *definition]
-        controls, pid_guards = [], []
+        controls, pid_guards, status_guards = [], [], []
+        pending_pid_writes = set()
         last_start = []
+        last_script = None
         for row in body:
             traversed[0] += 1
             kind, text = row.get('kind'), row.get('text', '')
-            if kind in {'assignment','assignment_unresolved','nonselection_assignment','selection_mutation','runtime_timestamp_assignment'} and row.get('variable') in protected:
+            if kind in {'assignment','platform_choice_assignment','assignment_unresolved','nonselection_assignment','selection_mutation','runtime_timestamp_assignment',
+                        'runtime_log_assignment','runtime_scalar_assignment'} and row.get('variable') in protected:
                 outcome['effects_safe'] = False
                 outcome['inherited_mutation'] = True
                 model.issues.append({'section':'services','host':host,'kind':'unproven_controller_mutation',
@@ -506,12 +637,13 @@ def declared_startup_rows(model, host):
             if kind == 'condition' and row.get('left_expression') == '$?' and last_start and row.get('right_literal') == '0' and row.get('operator') in {'-eq', '-ne'}:
                 row = {**row, 'configured_success_outcome':row['operator'] == '-eq',
                        'successful_start_evidence':last_start}
-            if kind in {'condition', 'file_guard', 'list_condition', 'instance_loop'} or (kind == 'control' and text in {'if', 'for', 'while', 'until', 'case'}):
+            if kind in {'condition', 'runtime_condition', 'file_guard', 'list_condition', 'instance_loop', 'instance_case'} or (kind == 'control' and text in {'if', 'for', 'while', 'until', 'case'}):
                 last_start = []
-            if kind in {'assignment', 'assignment_unresolved', 'nonselection_assignment', 'selection_mutation', 'runtime_timestamp_assignment', 'unresolved_effect', 'output_only', 'output_helper_call', 'no_op',
+            if kind in {'assignment', 'platform_choice_assignment', 'assignment_unresolved', 'nonselection_assignment', 'selection_mutation', 'runtime_timestamp_assignment', 'unresolved_effect', 'output_only', 'output_helper_call', 'no_op',
                         'source_reference', 'external_source_or_eval', 'list_initialization',
                         'list_member_declaration', 'instance_enumeration'}:
                 last_start = []
+                last_script = None
             if kind in {'unresolved_effect', 'output_helper_call'}:
                 branch_states = []
                 for group in controls:
@@ -527,11 +659,97 @@ def declared_startup_rows(model, host):
                             'source':row.get('source'),'reason':'An unsupported controller operation may alter later membership or paths.'})
                         return False
                     chain.extend([row, *helper_proof])
-            if kind == 'runtime_pid_guard':
-                pid_guards.append(row)
+            if kind == 'output_only' and 'echo' in controller.functions:
+                outcome['effects_safe'] = False
+                return False
+            from .service_readonly_effects import OBSERVATIONS, associated_script, qualify_observation
+            if kind in OBSERVATIONS:
+                current_frames = [*frames, (function, _line(row))]
+                states = []
+                for group in controls:
+                    state, _ = controller.condition(group[0], current_frames, evidence, bindings)
+                    if state is not None and any(item.get('text') == 'else' for item in group):
+                        state = not state
+                    states.append(state)
+                if False in states:
+                    continue
+                script = associated_script(controller, function, frames, evidence, bindings)
+                if not qualify_observation(controller, row, current_frames, bindings, script):
+                    outcome['effects_safe'] = False
+                    model.issues.append({'section':'services','host':host,'kind':'unproven_service_observation',
+                        'source':row.get('source'),'reason':'A bounded observation is not bound to this service or its literal command settings.'})
+                    return False
+                chain.append(row)
+                last_start = []
+                last_script = None
+                continue
+            if kind == 'runtime_pid_diagnostic':
+                current_frames = [*frames, (function, _line(row))]
+                if (not last_start or not last_script or any(item.get('kind') != 'command_reference' for item in last_start)
+                        or not qualified_pid_guards(controller, [row], current_frames, bindings,
+                                                    last_script[0], last_script[1])):
+                    outcome['effects_safe'] = False
+                    model.issues.append({'section':'services','host':host,'kind':'unproven_service_pid_diagnostic',
+                        'source':row.get('source'),'reason':'Post-start PID diagnostics are not bound to the preceding configured service.'})
+                    return False
+                chain.extend([row, *last_script[1]])
+                # Logging-only health diagnostics cannot establish return
+                # success or preserve the preceding command's exit status.
                 last_start = []
                 continue
-            if kind in {'file_guard', 'condition', 'list_condition', 'instance_loop'}:
+            if kind == 'runtime_status_guard':
+                if (row.get('contract') != 'same_script_online_probe_v1'
+                        or row.get('result_variable') != 'CMDSTAT'
+                        or 'CMDSTAT' in protected or 'CMDSTAT' in (bindings or {})
+                        or set(controller.functions) & {'echo', 'test'}):
+                    outcome['effects_safe'] = False
+                    return False
+                status_guards.append(row)
+                last_start = []
+                continue
+            if kind == 'runtime_status_readiness':
+                current_frames = [*frames, (function, _line(row))]
+                branch_states = []
+                for group in controls:
+                    state, _ = controller.condition(group[0], current_frames, evidence, bindings)
+                    if state is not None and any(item.get('text') == 'else' for item in group):
+                        state = not state
+                    branch_states.append(state)
+                if False in branch_states:
+                    continue
+                if None in branch_states:
+                    outcome['effects_safe'] = False
+                    return False
+                expanded = controller.expand(row.get('path_expression'), current_frames, bindings)
+                writes = row.get('written_variables')
+                success_branch = any(group[0].get('configured_success_outcome') is False
+                                     and any(item.get('text') == 'else' for item in group)
+                                     and last_script and group[0].get('successful_start_evidence') == [last_script[2]]
+                                     for group in controls)
+                if (row.get('contract') != 'same_script_online_probe_v1'
+                        or row.get('success_exit_status') != 0
+                        or writes != ['CMDSTAT','RETRY_SERIES','MATCH','st']
+                        or set(writes).intersection(protected | set(bindings or {}))
+                        or set(controller.functions) & {'echo','sleep','test'}
+                        or not last_script or not expanded or expanded[0] != last_script[0]
+                        or not success_branch):
+                    outcome['effects_safe'] = False
+                    model.issues.append({'section':'services','host':host,'kind':'unproven_service_status_readiness',
+                        'source':row.get('source'),'reason':'The bounded status readiness block is not bound to the preceding start or changes caller selection.'})
+                    return False
+                outcome['successful_return'] = True
+                outcome['return_evidence'] = [row, *expanded[1], *last_script[1]]
+                return False
+            if kind == 'runtime_pid_guard':
+                pid_guards.append(row)
+                writes = {'pid'} | ({'IS_UP'} if row.get('variant') == 'state' else set())
+                pending_pid_writes.update(writes.intersection(protected | set(bindings or {})))
+                if pending_pid_writes:
+                    outcome['effects_safe'] = False
+                    outcome['inherited_mutation'] = True
+                last_start = []
+                continue
+            if kind in {'file_guard', 'condition', 'runtime_condition', 'list_condition', 'instance_loop', 'instance_case'}:
                 controls.append([row])
             elif kind == 'control':
                 if text in {'if', 'for', 'while', 'until', 'case'}:
@@ -548,11 +766,21 @@ def declared_startup_rows(model, host):
                         state = not state
                     states.append(state)
                 if False not in states:
+                    if text in {'break', 'continue'}:
+                        # A helper's unscoped break/continue can alter its
+                        # caller's loop. Only the complete effects scan may
+                        # qualify a transfer confined to a helper-local loop.
+                        outcome['effects_safe'] = False
+                        return False
                     # An unconditional or potentially active return makes
                     # subsequent calls unproven. A known-false return does not.
                     if None not in states and kind == 'flow_termination' and text == 'return':
                         outcome['successful_return'] = row.get('exit_status') == 0
                         outcome['return_evidence'] = [row]
+                    elif None in states:
+                        # An uncertain return does not prove that later helper
+                        # operations cannot run and change caller selection.
+                        outcome['effects_safe'] = False
                     return text in {'exit', 'exec'}
             elif kind in {'call_or_control', 'command_reference'}:
                 active = [item for group in controls for item in group]
@@ -585,7 +813,8 @@ def declared_startup_rows(model, host):
                                     'reason':'Controller membership requires a supported, source-backed configuration condition.'})
                             break
                     if not applicable:
-                        if state is None and kind == 'call_or_control' and text.rstrip(';') in controller.functions:
+                        if (state is None and kind == 'call_or_control'
+                                and text.rstrip(';') not in {'then', 'else', 'do'}):
                             outcome['effects_safe'] = False
                             return False
                         continue
@@ -632,6 +861,12 @@ def declared_startup_rows(model, host):
                                             child_outcome['inherited_mutation'] = True
                                             model.issues.append({'section':'services','host':host,'kind':'unproven_controller_mutation',
                                                 'source':row.get('source'),'reason':'The recognized readiness path changes an inherited controller value; return success does not restore that value.'})
+                            if (not selection_effects_safe and not child_outcome.get('inherited_mutation')
+                                    and len(results) > previous_count):
+                                from .service_readonly_effects import qualify_helper_effects
+                                selection_effects_safe = qualify_helper_effects(
+                                    controller, target, current_frames, evidence, bound,
+                                    [cells['script'] for _, cells in results[previous_count:]])
                             if not selection_effects_safe:
                                 outcome['effects_safe'] = False
                                 outcome['inherited_mutation'] = child_outcome.get('inherited_mutation') is True
@@ -652,6 +887,8 @@ def declared_startup_rows(model, host):
                     action_result = controller.expand(parts[1], current_frames, bound)
                     if path_result is None or action_result is None or action_result[0] != 'start':
                         continue
+                    if pending_pid_writes.intersection({item.get('variable') for item in [*path_result[1], *action_result[1]]}):
+                        continue
                     path = path_result[0]
                     if not absolute(path):
                         continue
@@ -666,6 +903,12 @@ def declared_startup_rows(model, host):
                     if inventory is None:
                         continue
                     proof = [*chain, row, *active, *instance_proof, *qualification, *path_result[1], *action_result[1], inventory]
+                    if any(not (expanded := controller.expand(guard.get('path_expression'), current_frames, bound))
+                           or expanded[0] != path for guard in status_guards):
+                        outcome['effects_safe'] = False
+                        return False
+                    proof.extend(status_guards)
+                    status_guards = []
                     if not qualified_pid_guards(controller, pid_guards, current_frames, bound, path, proof):
                         model.issues.append({'section':'services','host':host,'kind':'unproven_service_pid_guard',
                             'source':row.get('source'),'reason':'PID/probe control is not bound to this exact configured service.'})
@@ -721,9 +964,17 @@ def declared_startup_rows(model, host):
                     cells['run_as'] = missing('A declared controller reference does not establish the service execution account.')
                     cells['depends_on'] = missing('Declared call order and guards do not establish service dependencies.')
                     results.append((controller.capture, cells))
+                    last_script = path, proof, row
                     last_start = [row]
+                    if pending_pid_writes:
+                        # The already qualified invocation remains a configured
+                        # member, but its helper cannot restore caller globals
+                        # changed by a possible PID-state path.
+                        return False
                     if len(results) >= MAX_REFERENCES:
                         return
+        if pid_guards or status_guards:
+            outcome['effects_safe'] = False
         if last_start:
             outcome['successful_return'] = True
             outcome['return_evidence'] = last_start

@@ -815,7 +815,7 @@ function f_service_source_effects(    n,i,j,s,k,rhs,v,rest,ok,size,line,a,b,test
         # This generated hostname substitution executes in a subshell and only
         # assigns SHOSTNAME in its parent; its value is deliberately not copied.
         if(s=="SHOSTNAME=`hostname | awk -F. '{ printf $1 }'`") {
-            f_service_effect("assignment","SHOSTNAME","",line,"");continue
+            f_service_effect("assignment","SHOSTNAME","",line,",\"hostname_transform\":\"kernel_hostname_first_label_v1\"");continue
         }
         if(s ~ /^(export )?[A-Za-z_][A-Za-z0-9_]*=/) {
             sub(/^export /,"",s);k=s;sub(/=.*/,"",k);rhs=substr(s,length(k)+2)
@@ -827,6 +827,9 @@ function f_service_source_effects(    n,i,j,s,k,rhs,v,rest,ok,size,line,a,b,test
             expr="";extra=""
             if(k=="SERVER_PID_FILE_NAME" && !f_shell_dynamic && f_shell_value ~ /^[A-Za-z0-9_.-]+$/ && f_shell_value!="." && f_shell_value!="..")
                 extra=",\"literal_filename\":" jquote(f_shell_value)
+            if(k=="SERVER_PID_FILE_NAME" && f_shell_dynamic && rhs ~ /^"[^"]+"$/ &&
+               f_shell_value ~ /^[A-Za-z0-9_.-]+\$(SHOSTNAME|[{]SHOSTNAME[}])[A-Za-z0-9_.-]+$/)
+                extra=",\"filename_expression\":" jquote(f_shell_value)
             if(k ~ /^(LEVEL_ROOT|APPSERVER_ROOT|CONFIGDIR)$/ || f_shell_kind(k)=="path")expr=f_library_expression(rhs)
             # Secret values and source text are never part of this projection.
             f_service_effect("assignment",k,expr,line,extra);continue
@@ -968,15 +971,16 @@ function f_service_readiness_line(s,    i,c,q,esc) {
     }
     return s
 }
-function f_service_readiness(    n,i,s,k,rhs,value,name,current,depth,size,ok,extra,expected_is_server_up,expected_check_match) {
+function f_service_readiness(    n,i,s,k,rhs,value,name,current,depth,size,ok,extra,expected_is_server_up,expected_check_match,expected_atypical) {
     expected_is_server_up="is_server_up()\n{\nMATCH=\nfor st in $RETRY_SERIES\ndo\nsleep $st\nif [ -f \"$SERVER_PID_FILE\" ];\nthen\n{\nMATCH=yes\nbreak;\n}\nfi\ndone\nif [ -z \"$MATCH\" ];\nthen\n{\nreturn 0;\n}\nfi\nSERVER_PID=`cat \"$SERVER_PID_FILE\"`\nCHKLOG=\"`echo $SLOGNAME $SCRIPT_TIME $SHOSTNAME $SERVER_PID | awk '{ printf \"%s_%s-%s-%s_%s_%s.log\", $1, substr($2,1,4),substr($2,5,2),substr($2,7,2), $3, $4 }'`\"\nif [ \"$SCONTEXT\" != \"NULL\" ];\nthen\nCHKLOG=\"${SCONTEXT}_${CHKLOG}\"\nfi\nMATCH=\nfor st in $RETRY_SERIES\ndo\nsleep $st\n$GREP \"$SERVER_UP\" \"$LOGDIR/$CHKLOG\" > /dev/null 2>&1\nif [ \"$?\" -eq 0 ];\nthen\n{\nMATCH=`$GREP \"$SERVER_UP\" \"$LOGDIR/$CHKLOG\" | awk '{ printf \"%s\\n\", $0 }' | ${TAIL}1`;\ncheck_match;\nif [ \"$?\" -eq 1 ];\nthen return 1;\nfi\n}\nfi\ndone\nnew_day_match;\nif [ \"$?\" -eq 1 ];\nthen return 1;\nelse return 0;\nfi\n}\n"
     expected_check_match="check_match()\n{\nMATCH_TIME=\"`echo $MATCH | awk '{ printf \"%s%s%s%s%s%s\",substr($1,1,4),substr($1,6,2),substr($1,9,2),substr($1,12,2),substr($1,15,2),substr($1,18,2) }'`\"\nif [ $SCRIPT_TIME -le $MATCH_TIME ];\nthen\nreturn 1;\nelse\nreturn 0;\nfi\n}\n"
+    expected_atypical="is_atypical_server_up()\n{\nif [ \"$SCONTEXT\" != \"NULL\" ];\nthen\nCHKLOG=\"$SCONTEXT_$SLOGNAME.log\"\nelse\nCHKLOG=\"$SLOGNAME.log\"\nfi\nMATCH=\nfor st in $RETRY_SERIES\ndo\nsleep $st\n$GREP \"$SERVER_UP\" \"$LOGDIR/$CHKLOG\" > /dev/null 2>&1\nif [ \"$?\" -eq 0 ];\nthen\n{\nif [ -f $SERVER_PID_FILE ];\nthen\n{\npid=`cat $SERVER_PID_FILE`\nkill -0 $pid >/dev/null 2>&1\nif [ $? -eq 0 ]; then\nreturn 1;\nelse\nreturn 0;\nfi\n}\nelse\ncontinue;\nfi\n}\nfi\ndone\nreturn 0;\n}\n"
     size=ENVIRON["S94_SOURCE_BYTES"]
     if(size !~ /^[0-9]+$/ || (size+0!=length(f_original_text) && size+0!=length(f_original_text)-1))return
     n=split(f_text,f_sr_lines,"\n")
     for(i=1;i<=n;i++) {
         s=f_service_readiness_line(f_sr_lines[i]);if(s=="")continue
-        if(s ~ /^(is_server_up|check_match)[[:space:]]*\(\)$/) {
+        if(s ~ /^(is_server_up|check_match|is_atypical_server_up)[[:space:]]*\(\)$/) {
             name=s;sub(/[[:space:]]*\(\)$/,"",name)
             f_sr_count[name]++;f_sr_start[name]=i
             current=name;depth=0;f_sr_code[current]=name "()\n";continue
@@ -998,6 +1002,8 @@ function f_service_readiness(    n,i,s,k,rhs,value,name,current,depth,size,ok,ex
             }
         }
     }
+    if(f_sr_count["is_atypical_server_up"]==1 && f_sr_code["is_atypical_server_up"]==expected_atypical)
+        f_startup_statement("readiness_effects_contract","",f_sr_start["is_atypical_server_up"],"is_atypical_server_up",",\"contract\":\"sas_atypical_pid_log_effects_v1\",\"written_variables\":[\"CHKLOG\",\"MATCH\",\"st\",\"pid\"],\"complete_probe_source\":true,\"runtime_executed\":false,\"logs_read\":false,\"probe_end_line\":" f_sr_end["is_atypical_server_up"])
     if(f_sr_count["is_server_up"]!=1 || f_sr_count["check_match"]!=1 ||
        f_sr_code["is_server_up"]!=expected_is_server_up || f_sr_code["check_match"]!=expected_check_match)return
     for(k in f_sr_macro_count)if(f_sr_macro_count[k]!=1 || !f_sr_macro_valid[k])return
@@ -1019,10 +1025,184 @@ function f_startup_statement(kind,text,line,context,details) {
 # Only these technical declarations can participate in a static startup path.
 # Invalid definitions export the variable name, never their omitted contents.
 function f_startup_variable(k) {
-    return k ~ /^(LEVELDIR|SCRIPTDIR|MYPATH|SCRIPT_PRE|SCRIPT_MID|SERVERUSER|STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD|OSTYPE|ENABLED|PID_FILE|IS_UP|Logmsg|SLOGNAME|LOGDIR|SERVER_UP|SERVER_PID_FILE|SCONTEXT|GREP|TAIL|RETRY_SERIES|SCRIPT_TIME|[A-Z][A-Z0-9_]*_(DIR|CMD|LOGS|CONTEXT|ENABLED))$/
+    return k ~ /^(LEVELDIR|SCRIPTDIR|MYPATH|SCRIPT_PRE|SCRIPT_MID|SERVERUSER|STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD|OSTYPE|ENABLED|PID_FILE|IS_UP|Logmsg|SLOGNAME|LOGDIR|SERVER_UP|SERVER_PID_FILE|SCONTEXT|GREP|TAIL|RETRY_SERIES|SCRIPT_TIME|[A-Z][A-Z0-9_]*_(DIR|CMD|CMD_LOG|LOGS|CONTEXT|ENABLED))$/
 }
 
-function f_startup_pid_block(first,total,context,    j,s,n,a,line,path,readpath,variant,logcall) {
+function f_startup_command_binding(k,rhs,line,context,platform,anchor,    v,a,n,i,types) {
+    if(k!="GREP" && k!="TAIL")return
+    if(!f_shell_rhs(rhs) || f_shell_dynamic)return
+    v=f_shell_value
+    if(k=="GREP" && v !~ /^(\/(usr\/)?bin\/)?grep( -a)?$/)return
+    if(k=="TAIL" && v !~ /^(\/(usr\/)?bin\/|\/usr\/xpg4\/bin\/)?tail -n[ ]+$/)return
+    types="";n=split(platform,a,"|")
+    for(i=1;i<=n;i++)if(a[i]!="")types=types (types!=""?",":"") jquote(a[i])
+    f_startup_statement("readonly_command_binding","",line,context,",\"name\":" jquote(k) ",\"command\":" jquote(tolower(k)) ",\"platform_types\":[" types "],\"platform_guard_line\":" (anchor?anchor:"null") ",\"runtime_executed\":false")
+}
+
+# Exactly one literal technical path selection for a configured OS. This is
+# not general conditional assignment evaluation; both arms must be present.
+function f_startup_platform_choice(first,total,context,    s,j,n,a,k,rhs,name,yes,no,platform) {
+    s=f_trim(f_lines[first])
+    if(s !~ /^if \[ "\$OSTYPE" = "[A-Za-z0-9_-]+" \];([ ]*then)?$/)return 0
+    platform=s;sub(/^if \[ "\$OSTYPE" = "/,"",platform);sub(/".*/,"",platform)
+    n=0
+    for(j=first+1;j<=total && j<first+10;j++) {
+        s=f_service_readiness_line(f_lines[j]);if(s=="" || s=="then")continue
+        if(!f_service_source_safe(s))return 0
+        n++
+        if(n==1 || n==3) {
+            if(s !~ /^[A-Za-z_][A-Za-z0-9_]*=/)return 0
+            k=s;sub(/=.*/,"",k);rhs=substr(s,length(k)+2)
+            if(k!="PIDFILE" && k!~/^[A-Z][A-Z0-9_]*_CMD$/)return 0
+            if((index(rhs,"'") && index(rhs,"$")) || rhs ~ /\\\$/ || !f_shell_rhs(rhs) || !f_startup_expression(f_shell_value) || f_shell_value !~ /^(\/|\$)/)return 0
+            if(n==1) {name=k;yes=f_shell_value}
+            else {if(k!=name)return 0;no=f_shell_value}
+        } else if(n==2) {if(s!="else")return 0}
+        else if(n==4) {
+            if(s!="fi")return 0
+            f_startup_statement("platform_choice_assignment","",first,context,",\"variable\":" jquote(name) ",\"platform\":" jquote(platform) ",\"yes_expression\":" jquote(yes) ",\"no_expression\":" jquote(no) ",\"end_line\":" j ",\"runtime_executed\":false")
+            return j
+        }
+    }
+    return 0
+}
+
+function f_startup_output_only(s,    rhs) {
+    if(s !~ /^echo[[:space:]]+/ || !f_service_source_safe(s))return 0
+    rhs=s;sub(/^echo[[:space:]]+/,"",rhs);sub(/;$/, "",rhs)
+    return f_startup_safe_assignment(rhs)
+}
+
+function f_startup_instance_case(first,total,context,    s,j,selector,pattern,arms,ends) {
+    if(context=="")return 0
+    s=f_trim(f_lines[first]);if(s !~ /^case "\$[A-Za-z_][A-Za-z0-9_]*" in$/)return 0
+    selector=s;sub(/^case "\$/,"",selector);sub(/" in$/,"",selector)
+    for(j=first+1;j<=total && j<first+100;j++) {
+        s=f_service_readiness_line(f_lines[j]);if(s=="")continue
+        if(s ~ /^[A-Za-z0-9_]+[*][)]$/) {
+            arms++;if(arms!=1)return 0
+            pattern=s;sub(/[)]$/,"",pattern);f_case_arm_line=j
+        } else if(s==";;")ends++
+        else if(s=="esac") {
+            if(arms!=1 || ends!=1)return 0
+            f_case_end_line=j
+            f_startup_statement("instance_case","",first,context,",\"selector\":" jquote(selector) ",\"pattern\":" jquote(pattern) ",\"case_end_line\":" j ",\"condition_evaluated\":false")
+            return f_case_arm_line
+        } else if(s ~ /^case[[:space:]]/ || s ~ /^[^[:space:]]+[)]$/ || s ~ /^;[;&]/)return 0
+    }
+    return 0
+}
+
+# Selected read-only log bookkeeping. Values are deliberately not evaluated;
+# only the variable written and exact technical input expression are retained.
+function f_startup_readonly_observation(s,line,context,    k,rhs,path,operation,prefix,suffix) {
+    if(!f_service_source_safe(s))return 0
+    if(s=="rc=$?") {
+        f_startup_statement("runtime_scalar_assignment","",line,context,",\"variable\":\"rc\",\"operation\":\"last_exit_status\",\"runtime_executed\":false")
+        return 1
+    }
+    if(s ~ /^sleep \$st;?$/) {
+        f_startup_statement("runtime_sleep","",line,context,",\"variable\":\"st\",\"runtime_executed\":false")
+        return 1
+    }
+    if(s ~ /^echo `date` - \$\(basename "\$0"\) \$STARTCMD >> /) {
+        path=s;sub(/^echo `date` - \$\(basename "\$0"\) \$STARTCMD >> /,"",path)
+        if((index(path,"'") && index(path,"$")) || path ~ /\\\$/ || !f_shell_rhs(path) || !f_startup_expression(f_shell_value))return 0
+        f_startup_statement("runtime_output","",line,context,",\"path_expression\":" jquote(f_shell_value) ",\"contract\":\"service_timestamp_output_v1\",\"runtime_executed\":false")
+        return 1
+    }
+    if(s ~ /^(MYMARK|ROLLMARK|ROLLCHK)=`.*`$/) {
+        k=s;sub(/=.*/,"",k);rhs=substr(s,length(k)+3,length(s)-length(k)-3)
+        path="";operation=""
+        if(k=="MYMARK" && rhs ~ /^cat .* \| wc -l$/) {
+            path=rhs;sub(/^cat /,"",path);sub(/ \| wc -l$/,"",path);operation="log_line_count"
+        } else if(k=="MYMARK" && rhs=="expr $MYMARK + 1")operation="next_log_line"
+        else if((k=="ROLLMARK" || k=="ROLLCHK") && rhs ~ /^ls -l /) {
+            path=rhs;sub(/^ls -l /,"",path);operation="log_size_record"
+        } else if((k=="ROLLMARK" || k=="ROLLCHK") && rhs=="echo $" k " | tr -s ' ' | cut -d ' ' -f 5")operation="log_size_field"
+        if(operation=="")return 0
+        if(path!="") {
+            if((index(path,"'") && index(path,"$")) || path ~ /\\\$/ || !f_shell_rhs(path) || !f_startup_expression(f_shell_value))return 0
+            path=f_shell_value
+        }
+        f_startup_statement("runtime_log_assignment","",line,context,",\"variable\":" jquote(k) ",\"operation\":" jquote(operation) ",\"path_expression\":" jquote(path) ",\"runtime_executed\":false")
+        return 1
+    }
+    prefix="$TAIL +${MYMARK} ";suffix=" | $GREP \"Server startup in .* milliseconds\" >/dev/null 2>&1"
+    sub(/[[:space:]]*;$/, "",s)
+    if(index(s,prefix)==1 && length(s)>length(prefix)+length(suffix) && substr(s,length(s)-length(suffix)+1)==suffix) {
+        path=substr(s,length(prefix)+1,length(s)-length(prefix)-length(suffix))
+        if((index(path,"'") && index(path,"$")) || path ~ /\\\$/ || !f_shell_rhs(path) || !f_startup_expression(f_shell_value))return 0
+        f_startup_statement("runtime_log_match","",line,context,",\"path_expression\":" jquote(f_shell_value) ",\"contract\":\"server_startup_log_match_v1\",\"runtime_executed\":false")
+        return 1
+    }
+    return 0
+}
+
+# Two exact generated status idioms: an already-online short circuit and the
+# bounded same-script readiness loop. Neither the command nor sleep is run.
+function f_startup_status_block(first,total,context,    j,s,n,path,readiness,rhs,a,items,k,tail) {
+    s=f_trim(f_lines[first]);readiness=s ~ /^RETRY_SERIES=/
+    if(!readiness && s !~ /^CMDSTAT=`/)return 0
+    n=0;tail=0
+    for(j=first;j<=total && j<first+100;j++) {
+        s=f_trim(f_lines[j]);if(s=="" || s ~ /^#/)continue
+        sub(/[[:space:]]+#.*/,"",s);s=f_trim(s)
+        if(s=="{" || s=="}" || s=="then" || s=="do")continue
+        if(!f_service_source_safe(s))return 0
+        sub(/;[[:space:]]*then$/, "",s);sub(/;$/, "",s)
+        n++
+        if(readiness && n==1) {
+            rhs=s;sub(/^RETRY_SERIES=/,"",rhs)
+            if(!f_shell_rhs(rhs) || f_shell_dynamic || f_shell_value !~ /^[0-9]+( [0-9]+)*$/)return 0
+            items=split(f_shell_value,a," ");if(items>64)return 0
+            for(k=1;k<=items;k++)if(a[k]+0<1 || a[k]+0>3600)return 0
+            continue
+        }
+        if(readiness && n==2) {if(s!="MATCH=")return 0;continue}
+        if(readiness && n==3) {if(s!="for st in $RETRY_SERIES")return 0;continue}
+        if((!readiness && n==1) || (readiness && n==4)) {
+            if(s !~ /^CMDSTAT=`[^`]+ status 2>&1`$/)return 0
+            path=s;sub(/^CMDSTAT=`/,"",path);sub(/ status 2>&1`$/,"",path)
+            if(!f_startup_expression(path) || path !~ /^(\/|\$)/)return 0
+            continue
+        }
+        if((!readiness && n==2) || (readiness && n==5)) {
+            if(s!="if [[ \"$CMDSTAT\" == *\"online\"* ]]")return 0
+            continue
+        }
+        if(!readiness) {
+            if(n==3 && !f_startup_output_only(s))return 0
+            if(n==4 && s!="return 0")return 0
+            if(n==5) {
+                if(s!="fi")return 0
+                f_startup_statement("runtime_status_guard","",first,context,",\"path_expression\":" jquote(path) ",\"result_variable\":\"CMDSTAT\",\"contract\":\"same_script_online_probe_v1\",\"runtime_executed\":false,\"end_line\":" j)
+                return j
+            }
+            continue
+        }
+        if(n==6 && s!="MATCH=yes")return 0
+        if(n==7 && s!="break")return 0
+        if(n==8 && s!="else")return 0
+        if(n==9 && !f_startup_output_only(s))return 0
+        if(n==10 && s!="sleep $st")return 0
+        if(n==11 && s!="fi")return 0
+        if(n==12 && s!="done")return 0
+        if(n==13 && s!="if [ -z \"$MATCH\" ]")return 0
+        if(n>=14) {
+            if(tail==0 && f_startup_output_only(s) && n<19)continue
+            if(tail==0 && s=="return 1")tail=1
+            else if(tail==1 && s=="fi")tail=2
+            else if(tail==2 && s=="return 0") {
+                f_startup_statement("runtime_status_readiness","",first,context,",\"path_expression\":" jquote(path) ",\"result_variable\":\"CMDSTAT\",\"written_variables\":[\"CMDSTAT\",\"RETRY_SERIES\",\"MATCH\",\"st\"],\"contract\":\"same_script_online_probe_v1\",\"success_exit_status\":0,\"runtime_executed\":false,\"end_line\":" j)
+                return j
+            } else return 0
+        }
+    }
+    return 0
+}
+
+function f_startup_pid_block(first,total,context,    j,s,n,a,line,path,readpath,variant,logcall,literalcall,diagnostic) {
     # Exact generated same-service already-running probe. Its inactive/success
     # paths are modeled later; neither cat nor kill is executed by the parser.
     if(f_trim(f_lines[first]) !~ /^if[[:space:]]+\[[[:space:]]+-r[[:space:]]/)return 0
@@ -1035,12 +1215,14 @@ function f_startup_pid_block(first,total,context,    j,s,n,a,line,path,readpath,
         if(n==1) {
             if(s !~ /^if \[ -r .* \]$/)return 0
             path=s;sub(/^if \[ -r /,"",path);sub(/ \]$/,"",path)
+            if((index(path,"'") && index(path,"$")) || path ~ /\\\$/)return 0
             if(!f_shell_rhs(path) || !f_startup_expression(f_shell_value))return 0
             path=f_shell_value
         }
         if(n==2) {
-            if(s !~ /^pid=`cat .*`$/)return 0
-            readpath=s;sub(/^pid=`cat /,"",readpath);sub(/`$/,"",readpath)
+            if(s !~ /^pid=`(cat |head -n 1 ).*`$/)return 0
+            readpath=s;sub(/^pid=`(cat |head -n 1 )/,"",readpath);sub(/`$/,"",readpath)
+            if((index(readpath,"'") && index(readpath,"$")) || readpath ~ /\\\$/)return 0
             if(!f_shell_rhs(readpath) || f_shell_value!=path)return 0
         }
         if(n==3 && s !~ /^kill -0 \$pid[[:space:]]*>[[:space:]]*\/dev\/null[[:space:]]+2>&1$/)return 0
@@ -1049,13 +1231,29 @@ function f_startup_pid_block(first,total,context,    j,s,n,a,line,path,readpath,
             if(s=="return 0")variant="short_circuit"
             else if(s=="IS_UP=\"true\"")variant="state"
             else if(s ~ /^\$Logmsg "\$[A-Za-z_][A-Za-z0-9_]*"$/) {logcall=1;continue}
+            else if(f_startup_output_only(s)) {logcall=1;literalcall=1;continue}
             else return 0
         }
-        if(n==6 && logcall) {if(s!="IS_UP=\"true\"")return 0;variant="state"}
+        if(n==6 && logcall) {
+            if(!literalcall && s=="else")diagnostic=1
+            else if(literalcall && s=="return 0")variant="short_circuit"
+            else if(s=="IS_UP=\"true\"")variant="state"
+            else return 0
+        }
+        if(diagnostic) {
+            if((n==7 || n==10) && s !~ /^\$Logmsg "\$[A-Za-z_][A-Za-z0-9_]*"$/)return 0
+            if((n==8 || n==11) && s!="fi")return 0
+            if(n==9 && s!="else")return 0
+            if(n==11) {
+                f_startup_statement("runtime_pid_diagnostic","",first,context,",\"path_expression\":" jquote(path) ",\"log_helper\":\"$Logmsg\",\"runtime_executed\":false,\"end_line\":" j)
+                return j
+            }
+            continue
+        }
         if(n==6+logcall && s!="fi")return 0
         if(n==7+logcall) {
             if(s!="fi")return 0
-            f_startup_statement("runtime_pid_guard","",first,context,",\"path_expression\":" jquote(path) ",\"variant\":" jquote(variant) ",\"log_helper\":" (logcall?"\"$Logmsg\"":"null") ",\"runtime_executed\":false,\"end_line\":" j)
+            f_startup_statement("runtime_pid_guard","",first,context,",\"path_expression\":" jquote(path) ",\"variant\":" jquote(variant) ",\"log_helper\":" (logcall && !literalcall?"\"$Logmsg\"":"null") ",\"runtime_executed\":false,\"end_line\":" j)
             return j
         }
     }
@@ -1117,6 +1315,7 @@ function f_startup_platform_block(first,total,    j,s,k,rhs,a,n,q,patterns,arm,n
         if(k=="WHOAMI" && f_shell_value !~ /^(\/usr\/bin\/|\/bin\/)?whoami$/)return 0
         if(k=="TAIL" && f_shell_value !~ /^(\/usr\/bin\/|\/usr\/xpg4\/bin\/|\/bin\/)?tail -n[ ]+$/)return 0
         if(k=="GREP" && f_shell_value !~ /^(\/usr\/bin\/|\/bin\/)?grep( -a)?$/)return 0
+        f_startup_command_binding(k,rhs,j,"",arm,first)
     }
     return 0
 }
@@ -1145,14 +1344,22 @@ function f_startup_guard(s,line,context,    test,op,path,a,n,left,right,neg) {
     }
     if(test ~ /^-[xrdf][[:space:]]/) {
         op=substr(test,1,2);path=test;sub(/^-[xrdf][[:space:]]+/,"",path)
+        if((index(path,"'") && index(path,"$")) || path ~ /\\\$/)return 0
         if(!f_shell_rhs(path) || !f_startup_expression(f_shell_value))return 0
         path=f_shell_value;if(path !~ /^(\/|\$)/)return 0
+        f_guard_line[++f_guard_count]=line;f_guard_path[f_guard_count]=path
+        f_guard_test[f_guard_count]=op;f_guard_negated[f_guard_count]=neg
         f_startup_statement("file_guard",s,line,context,",\"test\":" jquote(op) ",\"path_expression\":" jquote(path) ",\"negated\":" (neg?"true":"false") ",\"condition_evaluated\":false")
         return 1
     }
     if(neg)return 0
     n=split(test,a,/[[:space:]]+/);if(n!=3)return 0
     left=f_unquote(a[1]);op=a[2];right=f_unquote(a[3])
+    if((left=="$rc" && op=="-ne" && right=="0") || (left=="$ROLLCHK" && op=="-lt" && right=="$ROLLMARK")) {
+        if(a[1] ~ /'/ || a[3] ~ /'/)return 0
+        f_startup_statement("runtime_condition","",line,context,",\"condition_evaluated\":false")
+        return 1
+    }
     if(!((left ~ /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/ && op ~ /^(=|!=)$/ && right ~ /^[A-Za-z0-9_.-]+$/) ||
          (left=="$OSTYPE" && op=="=" && right ~ /^(rhel|aix|zos|linux)$/) ||
          (left=="$IS_UP" && op=="=" && right ~ /^(true|false)$/) ||
@@ -1213,6 +1420,28 @@ function f_startup_resolve(value,    step,token,name,line) {
     return value !~ /[$}{]/ ? value : ""
 }
 
+# These are candidate filesystem observations, not interpreted conditions.
+# The processing engine must independently expand the reached exact guard and
+# match its source/hash/line before consuming an observation. Only descendants
+# of the captured controller directory can be probed; no glob or shell runs.
+function f_startup_guard_candidates(    destination,parent,i,path,step,token,name) {
+    destination=ENVIRON["S94_STARTUP_GUARDS"]
+    if(destination=="" || f_error || f_guard_count>512)return
+    parent=source;sub(/\/[^\/]+$/,"",parent)
+    for(i=1;i<=f_guard_count;i++) {
+        path=f_guard_path[i]
+        for(step=0;step<32 && match(path,/\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/);step++) {
+            token=substr(path,RSTART,RLENGTH);name=token;sub(/^\$\{?/,"",name);sub(/\}$/, "",name)
+            if(!(name in f_guard_vars) || f_guard_conflict[name]) {path="";break}
+            path=substr(path,1,RSTART-1) f_guard_vars[name] substr(path,RSTART+RLENGTH)
+        }
+        if(length(path)>4096 || path !~ /^\/[A-Za-z0-9_.\/:+-]+$/ || path ~ /\/\.\.?($|\/)/ ||
+           index(path,parent "/")!=1 || !f_service_source_safe(path))continue
+        print f_guard_line[i] "\t" f_guard_test[i] "\t" (f_guard_negated[i]?"true":"false") "\t" path >> destination
+    }
+    close(destination)
+}
+
 function f_startup_command(s,    space,path,action,tail,redirect,pos) {
     # Only path + action, optionally redirected to /dev/null. Arbitrary args,
     # credentials, hooks, substitutions and other output targets are not copied.
@@ -1240,7 +1469,7 @@ function f_startup_command(s,    space,path,action,tail,redirect,pos) {
     return 1
 }
 
-function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_control,seen_start,closed,bad,start_count,j,path,action,refs,obj,dispatch,arm,invoked,external,flow_depth,projection_bad,projection_external,entry,global_braces,start_returned) {
+function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_control,seen_start,closed,bad,start_count,j,path,action,refs,obj,dispatch,arm,invoked,external,flow_depth,projection_bad,projection_external,entry,global_braces,start_returned,case_end) {
     if (index(f_text,"<<")) {
         f_partial=1
         f_emit("sas.startup.assessment", "{\"complete\":false,\"reason\":\"here_document_not_interpreted\"}", "collection_execution", "Startup source requires review",1,"inferred")
@@ -1320,6 +1549,14 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
         }
         j=f_startup_pid_block(i,n,context)
         if(j) {i=j;if(context=="start_servers")bad=1;continue}
+        j=f_startup_status_block(i,n,context)
+        if(j) {i=j;if(context=="start_servers")bad=1;continue}
+        j=f_startup_platform_choice(i,n,context)
+        if(j) {i=j;if(context=="start_servers")bad=1;continue}
+        j=f_startup_instance_case(i,n,context)
+        if(j) {i=j;case_end=f_case_end_line;flow_depth++;continue}
+        if(s==";;" && context!="" && case_end>i) {f_startup_statement("case_separator","",i,context);continue}
+        if(f_startup_readonly_observation(s,i,context)) {if(context=="start_servers")bad=1;continue}
         # Preserve supported inline branch bodies; an else changes reachability.
         if(s ~ /^(then|else)[[:space:]]+(return[[:space:]]+[0-9]+|\$Logmsg[[:space:]]+"\$[A-Za-z_][A-Za-z0-9_]*")/) {
             if(s ~ /^else[[:space:]]/)f_startup_statement("call_or_control","else",i,context)
@@ -1345,11 +1582,11 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
         if(s ~ /^(return|exit|exec|break|continue)([[:space:];]|$)/) {
             name=s;sub(/[[:space:];].*/,"",name)
             value=s;sub(/^[A-Za-z]+[[:space:]]*/,"",value);sub(/;?[[:space:]]*#.*/,"",value);sub(/;$/,"",value);value=f_trim(value)
-            f_startup_statement("flow_termination",name,i,context,",\"exit_status\":" (value ~ /^[0-9]+$/?value:"null"))
+            f_startup_statement("flow_termination",name,i,context,",\"exit_status\":" (value ~ /^[0-9]+$/?value:"null") ",\"loop_levels\":" (name ~ /^(break|continue)$/?(value==""?1:(value ~ /^[1-9][0-9]*$/?value:"null")):"null"))
             if(context=="start_servers") {start_returned=1;if(name!="return" || s !~ /^return 0;?$/)bad=1}
             continue
         }
-        if(s=="echo \"$*\"") {f_startup_statement("output_only","",i,context);continue}
+        if(s=="echo \"$*\"" || f_startup_output_only(s)) {f_startup_statement("output_only","",i,context);continue}
         if(s==":" || s==":;") {f_startup_statement("no_op","",i,context);continue}
         if(s ~ /^(unset|read)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*;?$/) {
             name=s;sub(/^[A-Za-z]+[[:space:]]+/,"",name);sub(/;$/, "",name)
@@ -1366,6 +1603,12 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
         }
         if(s ~ /^(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=/) {
             rhs=s;sub(/^export[[:space:]]+/,"",rhs);k=rhs;sub(/=.*/,"",k);rhs=substr(rhs,length(k)+2)
+            f_startup_command_binding(k,rhs,i,context,"",0)
+            if((k=="SHOSTNAMEUNX" && rhs=="`hostname`") || (k=="SHOSTNAMEZOS" && rhs=="`uname -n`")) {
+                f_startup_statement("pid_hostname_binding","",i,context,",\"name\":" jquote(k) ",\"transform\":\"kernel_hostname_v1\",\"unconditional\":" ((context==""?global_control:flow_depth)==0?"true":"false") ",\"runtime_executed\":false")
+                f_startup_statement("nonselection_assignment","",i,context,",\"variable\":" jquote(k))
+                continue
+            }
             if(k=="SCRIPT_TIME" && rhs=="`date +%Y%m%d%H%M%S`") {
                 f_startup_statement("runtime_timestamp_assignment","",i,context,",\"variable\":\"SCRIPT_TIME\",\"runtime_executed\":false")
                 if(context=="start_servers")bad=1
@@ -1389,6 +1632,12 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
                     (k ~ /^SCRIPT_(PRE|MID)$/ && value !~ /^(YES|NO)$/) ||
                     (k ~ /_CONTEXT$/ && value !~ /^[A-Za-z0-9_.-]+$/) ||
                     (k ~ /^(STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD)$/ && value !~ /^(start|stop|restart|reload|status)$/)) {f_startup_invalid_assignment(s,i,context);f_omitted++;continue}
+                # Candidate observations are not effective variable settings.
+                # A unique literal declaration may request a metadata probe
+                # even inside a helper. Python separately proves its reachability
+                # and exact value before that observation can select a branch.
+                if(k in f_guard_vars && f_guard_vars[k]!=value)f_guard_conflict[k]=1
+                f_guard_vars[k]=value
                 if(context=="" && global_control==0) {
                     if(k in f_startup_vars && f_startup_vars[k]!=value)f_startup_conflict[k]=1
                     f_startup_vars[k]=value;f_startup_var_lines[k]=i
@@ -1461,6 +1710,7 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
     f_startup_statement("projection_assessment","",1,"",",\"structural_valid\":" (!projection_bad && context=="" && global_control==0 && global_braces==0 && seen_start==1 && closed && entry==1?"true":"false") ",\"external_source_or_eval\":" (projection_external?"true":"false") ",\"complete\":false,\"condition_evaluated\":false")
     f_emit("sas.startup.assessment","{\"complete\":false,\"reason\":\"selected_startup_statements_only_indirect_or_conditional_flow_requires_review\",\"omitted_lines\":" (f_omitted+0) "}",
            "collection_execution","Startup source coverage; not a service health check",1,"inferred")
+    if(!projection_bad && context=="" && global_control==0 && global_braces==0)f_startup_guard_candidates()
 }
 
 function f_path_expression(v,    rest,name) {
