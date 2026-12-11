@@ -332,8 +332,8 @@ def revise(source, output):
     assert parts['word/settings.xml']==old['word/settings.xml']
     assert not inspect_fields(parts)['errors'];assert not paragraph_id_issues(parts)
     output.parent.mkdir(parents=True,exist_ok=True)
-    with ZipFile(output,'x') as z:
-        for i in infos:z.writestr(i,parts[i.filename])
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     return {'source':str(source),'source_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),'output':str(output),
             'sha256':hashlib.sha256(output.read_bytes()).hexdigest(),'paragraphs_preserved':len(before),
             'visible_text_breaks_fields_bookmarks_preserved':True,'cover_version_date_inline_labels':True,'table_count':len(root.findall('.//'+W+'tbl')),

@@ -27,3 +27,12 @@ jobs:
         run: |
           ulimit -c 0
           python scripts/specification_regression.py --output "$RUNNER_TEMP/specification-regression"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build development-only Microsoft Open XML validator
+        run: dotnet build scripts/openxml/Validator.csproj --configuration Release
+      - name: Validate untouched SAS 9.4 and Viya DOCX with Microsoft Open XML SDK
+        run: |
+          ulimit -c 0
+          python scripts/openxml_regression.py --output "$RUNNER_TEMP/openxml-regression" --validator scripts/openxml/bin/Release/net8.0/Validator.dll

@@ -488,9 +488,8 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
     if paragraph_id_issues(parts):
         raise ValueError('Cover revision would retain or introduce invalid paragraph identities.')
     output.parent.mkdir(parents=True, exist_ok=True)
-    with ZipFile(output, 'x', ZIP_DEFLATED) as z:
-        for name, data in parts.items():
-            z.writestr(name, data)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     validation = {'status': 'passed', 'non_cover_document_xml_byte_identical': True,
         'non_cover_zip_members_byte_identical': not changed_page_parts, 'static_cover_elements_unchanged': True,
         'page_update_parts': changed_page_parts,

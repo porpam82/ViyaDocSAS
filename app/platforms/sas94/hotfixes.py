@@ -202,9 +202,8 @@ def revise_hotfixes(bundle, base_docx, output_docx):
     if len(oldspans) != len(finalspans) or any(before[a:b] != final[c:d] for i, ((a, b), (c, d)) in enumerate(zip(oldspans, finalspans)) if i not in changes):
         raise ValueError('XML outside the hotfix section changed.')
     parts['word/document.xml'] = final; output.parent.mkdir(parents=True, exist_ok=True)
-    with ZipFile(output, 'x', ZIP_DEFLATED) as z:
-        for name, data in parts.items():
-            z.writestr(name, data)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     return {'document': str(output.resolve()), 'page_mapping': model.mapping(),
             'validation': {'status': 'passed', 'changed_body_indices': changes,
                            'other_body_xml_byte_identical': True, 'other_zip_members_byte_identical': True,

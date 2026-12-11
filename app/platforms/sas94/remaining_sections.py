@@ -114,6 +114,25 @@ def service_column_widths(table):
             'total_width_twips':total,'basis':'Owner requested improved service-table readability; total width, styles, margins and static text retained.'}
 
 
+def library_column_widths(table):
+    """Owner-approved readable library label with unchanged table style/width."""
+    from .report import NS
+    percentages=(32,14,54)
+    columns=table.findall('w:tblGrid/w:gridCol',NS)
+    if len(columns)!=3:raise ValueError('Library table must retain its three columns.')
+    total=sum(int(c.get('{'+NS['w']+'}w')) for c in columns)
+    widths=[total*p//100 for p in percentages[:-1]];widths.append(total-sum(widths))
+    for column,width in zip(columns,widths):column.set('{'+NS['w']+'}w',str(width))
+    for row in table.findall('w:tr',NS):
+        for cell,percentage in zip(row.findall('w:tc',NS),percentages):
+            width=cell.find('w:tcPr/w:tcW',NS)
+            width.set('{'+NS['w']+'}type','pct');width.set('{'+NS['w']+'}w',str(percentage*50))
+    header=table.findall('w:tr',NS)[0].findall('w:tc',NS)[0]
+    fill_cell(header,{'value':'SAS Library','status':'confirmed','highlight':False})
+    return {'column_percentages':dict(zip(('name','engine','location'),percentages)),
+            'total_width_twips':total,'basis':'Owner requested wider library labels and the SAS Library header; table style and structure retained.'}
+
+
 def render(key,model,host=None):
     from .report import NS
     spec=catalog()['sections'][key]
@@ -165,6 +184,7 @@ def render(key,model,host=None):
     table=next(n for n in nodes if n.tag.endswith('tbl'))
     if key=='custom':mapping['layout']=custom_column_widths(table)
     if key=='services':mapping['layout']=service_column_widths(table)
+    if key=='libraries':mapping['layout']=library_column_widths(table)
     if spec['columns'] is None:
         cells=[r.findall('w:tc',NS)[1] for r in table.findall('w:tr',NS)[1:]]
         if len(rows)!=len(cells):raise ValueError('Static template fields do not match the mapping.')
@@ -254,8 +274,8 @@ def revise_remaining(bundle,base_docx,output_docx,*,manual_answers=None,sections
     if [before[a:b] for i,(a,b) in enumerate(spans) if i not in excluded] != [after[a:b] for i,(a,b) in enumerate(newspans) if i not in newexcluded]:
         raise ValueError('Content outside remaining sections changed.')
     parts['word/document.xml']=after;output.parent.mkdir(parents=True,exist_ok=True)
-    with ZipFile(output,'x',ZIP_DEFLATED) as z:
-        for name,data in parts.items():z.writestr(name,data)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     return {'document':str(output.resolve()),'sections':mappings,'issues':model.issues,
         'validation':{'status':'passed','other_body_xml_byte_identical':True,'other_zip_members_byte_identical':True,
             'base_sha256':hashlib.sha256(Path(base_docx).read_bytes()).hexdigest(),'document_sha256':hashlib.sha256(output.read_bytes()).hexdigest(),

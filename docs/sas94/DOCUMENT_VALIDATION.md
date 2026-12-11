@@ -7,6 +7,15 @@ successful generation. Both CLI and web use that generator. The gate never
 changes a technical value, infers an answer, edits a document or calls an AI
 service.
 
+The shared non-repairing [DOCX integrity gate](DOCX_INTEGRITY.md) also validates
+settings ordering, content types and relationships before atomic publication.
+Web jobs retain a typed `document_integrity` failure and safe diagnostics;
+regeneration failure preserves previous versions. Recovery revalidates the exact
+package even when its manifest hashes match. Downloads check the published size,
+SHA-256 and structure and refuse altered or truncated files. Native Microsoft
+Word acceptance remains a separate release requirement; these checks do not
+claim to have opened the file in Word.
+
 ## Publication result
 
 The existing `validation.status = passed` interface remains compatible. Its
@@ -36,10 +45,12 @@ display these codes while retaining the unsuccessful attempt privately.
 | `TEMPLATE_RESOURCE_CHANGED` | Exact controlled styles, numbering, theme and immutable artwork | Existing template/preservation suites and gate |
 | `MANDATORY_CHAPTER_*` | Original required chapter labels and ordering | Deleted and moved chapter headings |
 | `COVER_LICENCE_PRODUCTS_MISMATCH` / `COVER_PRODUCT_DUPLICATE` / `COVER_PRODUCT_STRUCTURE_INVALID` / `COVER_PRODUCT_HIGHLIGHT_MISMATCH` | Complete supplied-licence catalogue, source order, unique equivalent names, cover boundaries and source-based highlighting, independently of the emitted field mapping | Omitted, duplicated, summarized, reordered or wrongly classified names; renderer/mapping agreement on an incomplete list; incorrect missing-value highlighting |
-| `MANDATORY_TECHNICAL_TABLE_MISSING` | Installation-folder, configuration, repository and logging structures for each report host | Deleted technical table |
+| `MANDATORY_TECHNICAL_TABLE_MISSING` | Installation-folder, configuration, repository, logging and service structures for each report host; installation library and URL tables | Deleted technical table |
 | `TECHNICAL_*` | Appropriate section-specific path syntax, columns, row counts, ordering and agreement with final field provenance | Relative repositories, bare log patterns, unresolved directory variables, changed values/owners |
 | `DUPLICATE_TECHNICAL_ROW` | Identical meaningful rows within a host table; explicitly evidenced installed variants remain distinct | Duplicated folder, repository and log rows; multi-host/variant tests |
 | `DIAGNOSTIC_IN_TECHNICAL_COLUMN` | Appender explanations, runtime verification messages and parser/collection prose cannot replace technical locations | Actual DOCX cell mutations with prohibited descriptions |
+| `SERVICE_INTERNAL_EXPRESSION` / `SERVICE_SCRIPT_LOCATION_INVALID` | Service names, scripts and operands contain appropriate values without shell expressions, parser flow or internal tags | Actual generated service cell mutations |
+| `PRODUCT_URL_INVALID` / `PRODUCT_NAME_NOT_CANONICAL` | URLs retain valid configured syntax and known aliases use the shared catalogue | Invalid endpoint and old internal product label mutations |
 | `EVIDENCE_HIGHLIGHT_MISMATCH` | Actual character highlights/shading match evidence and the section's existing review rule at the field's exact occurrence | Verified path made yellow; inferred/missing value made plain; yellow cell shading; multiline review highlighting retained while missing fragments are formatted |
 | `FIELD_*_MISMATCH` / `FIELD_COORDINATE_MISSING` / `FIELD_RANGE_*` | All mapped generated paragraphs/cells retain final text and actual OOXML coordinates, including the specific occurrence of repeated text; invalid or conflicting ranges are rejected | Changed technical values and moved/removed content; correct text at the wrong occurrence cannot mask a changed field or cause a false failure |
 | `CONFIDENTIALITY_POLICY_FAILED` | Existing full-package confidentiality projection, including relationships and embedded artifacts | Password, bearer token, private key and embedded binary controls |
@@ -51,6 +62,13 @@ DOCX packages. It therefore proves that incorrect Word output is detected even
 when preceding parsing or extraction succeeded. The section contract suites
 separately test source selection, optional/mandatory information, deduplication,
 variables, multiple hosts and contexts.
+
+The final-table gate also detects duplicate library/service/URL rows. Configured
+relative library paths remain valid configuration; their independent resolution
+and field highlighting are tested against source evidence. URL audience and
+availability do not override configuration validity. The source contract tests
+separately exercise root-origin exclusion and Common/local-vault distinctions;
+the gate never guesses these semantics from the spelling of a displayed path.
 
 Repeated text does not make two fields interchangeable. A field's final rendered
 occurrence is bound to its own value and evidence state; matching text elsewhere

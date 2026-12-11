@@ -1,3 +1,53 @@
+## Report quality and Word integrity amendment — 11 December 2026
+
+The owner's subsequent review makes unreadable Word content a P0 release
+blocker and refines the existing section rules below. It does not reopen the
+whole project audit or authorize changing the approved report structure.
+
+- Document generation must construct valid OPC/WordprocessingML, including
+  settings, relationships, tables, fields and drawings. A readable ZIP,
+  well-formed XML, python-docx import or LibreOffice PDF is insufficient evidence.
+  Use standards-aware Microsoft Open XML SDK checks in development/CI and a
+  lightweight deterministic runtime gate before atomic publication. Native Word
+  acceptance must be recorded separately and never claimed when unavailable.
+- Logging locations require evidence of an actual logging destination, not
+  merely a working, executable, installation or configuration directory. Do not
+  blacklist directory names: a genuine configured destination remains valid.
+- Use a shared local catalogue of verified SAS product aliases and component
+  display names. Preserve unknown sourced names and distinct components. Keep
+  original names/provenance and the complete supplied-SID cover catalogue.
+- Service cells contain only names, script paths, supported public operands,
+  established effective accounts and confirmed dependencies. Keep shell flow,
+  line numbers, internal tags and parser diagnostics outside Word. A field's
+  evidence status must not inherit uncertainty from unrelated service fields.
+  Script existence alone does not establish conditional service membership;
+  startup ordering alone does not establish a dependency.
+- A configured relative library location is not an invalid value merely because
+  its effective absolute location is unavailable. Resolve it only using evidence
+  of the owning application context and execution base. Preserve host/context,
+  multiple locations and credential-free database connection information. The
+  owner authorizes a readable `SAS Library` header and wider first column while
+  retaining the existing table style and columns.
+- URL configuration validity, product identity and runtime availability are
+  separate. Confirmed configured URLs need no live HTTP request and must not
+  inherit yellow from an untested runtime. Deduplicate proven product aliases
+  for the same endpoint; retain distinct components/endpoints. Root-only values
+  require explicit product endpoint evidence, not a missing-context fallback.
+- Common Vault is distinct from local deployment vaults and Metadata backup.
+  A successful authoritative configuration query can establish an absent Common
+  Vault as `Not configured — Local vaults are used`; a failed/inaccessible query
+  cannot. Defaults require explicit labelling unless confirmed. Collect only
+  necessary sanitized configuration, never backup contents or credentials.
+
+The exact failing report must remain private and unchanged. Regression tests
+must reproduce confirmed defects and inspect actual generated/downloaded DOCX
+content and formatting. Preserve all earlier product-folder, configuration,
+repository, log, licence-cover, capture-isolation and confidentiality corrections.
+The final acceptance uses a fresh complete Collector execution, automatic web
+processing, offline/repeated processing, CLI/web comparison and independent
+review. No AI dependency, manual technical injection or manual DOCX repair is
+part of the production workflow.
+
 ## Cover catalogue amendment — 11 December 2026
 
 The report owner explicitly requires **every product from the supplied licence

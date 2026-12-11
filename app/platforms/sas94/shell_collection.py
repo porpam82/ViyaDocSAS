@@ -31,6 +31,7 @@ MAX_LINE_BYTES = 1024 * 1024
 MANIFEST = 'manifest/files.jsonl'
 CHECKSUMS = 'manifest/SHA256SUMS'
 ORIGINAL_INDEX = 'evidence/original-files.jsonl'
+SERVICE_IDENTITIES = 'collection/services/process-identities.tsv'
 DOMAINS = {'system', 'hardware', 'network', 'services', 'sas_installation',
            'sas_configuration', 'sas_session', 'metadata', 'grid', 'logs', 'security'}
 FACT_STATES = {'confirmed', 'inferred', 'not_found', 'not_applicable', 'error', 'conflict'}
@@ -124,7 +125,7 @@ def _payload_name(name):
     _relative_name(name)
     if name in {'collection.json', MANIFEST, CHECKSUMS, 'evidence/files.jsonl',
                 'validation/events.jsonl', 'validation/report.json', 'README.txt',
-                'evidence/source-tree.jsonl', ORIGINAL_INDEX}:
+                'evidence/source-tree.jsonl', ORIGINAL_INDEX, SERVICE_IDENTITIES}:
         return True
     if _projection_name(name):
         return True
@@ -475,6 +476,59 @@ def _fact(record, envelope, *, payload, line, source_hashes):
 def _fact_identity(fact):
     return json.dumps({key: value for key, value in fact.items() if key != 'validation'},
                       sort_keys=True, ensure_ascii=True, separators=(',', ':'))
+
+
+def _verify_service_identities(payloads, envelope, facts):
+    """Bind process facts to the exact received seven-column projection.
+
+    The single allowed filename does not permit arbitrary process listings.
+    Unreferenced observations remain internal evidence; only matching source
+    lines can establish an effective service account downstream.
+    """
+    selected = [fact for fact in facts if fact['key'] == 'sas.service.runtime_identity']
+    raw = payloads.get(SERVICE_IDENTITIES)
+    if raw is None:
+        if selected:
+            raise ValueError('Service identity projection source is missing')
+        return
+    try:
+        lines = raw.decode('utf-8').splitlines()
+    except UnicodeError as exc:
+        raise ValueError('Invalid service identity projection encoding') from exc
+    if len(lines) > MAX_RECORDS:
+        raise ValueError('Service identity projection record limit')
+    rows = {}
+    for number, line in enumerate(lines, 1):
+        values = line.split('\t')
+        if len(line.encode('utf-8')) > MAX_LINE_BYTES or len(values) != 7:
+            raise ValueError('Invalid service identity projection columns')
+        pid, ticks, uid, account, kind, path, process = values
+        if (not all(re.fullmatch(r'[0-9]{1,20}', value) for value in (pid, ticks, uid))
+                or int(pid) < 1 or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.@\\$-]{0,127}', account)
+                or kind not in {'config', 'directory'}
+                or not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}', process)):
+            raise ValueError('Invalid service identity projection value')
+        _absolute_original_name(path)
+        expected = dict(pid=int(pid), start_ticks=ticks, effective_uid=int(uid),
+                        effective_user=account, binding_kind=kind, binding_path=path,
+                        process_name=process, identity_stable=True,
+                        observation_basis='selected_proc_fields_and_ps_effective_identity')
+        _safe_object(expected, 'service identity projection')
+        rows[number] = expected
+    digest = _hash(raw)
+    for fact in selected:
+        source, value = fact['source'], fact['value']
+        expected = rows.get(source.get('line'))
+        if (source.get('file') != SERVICE_IDENTITIES or source.get('command') is not None
+                or source.get('sha256') != digest
+                or source.get('collected_utc') != envelope['collected_utc']
+                or source.get('collection_host') != envelope['hostname']
+                or fact.get('host') != envelope['hostname']
+                or fact.get('evidence_class') != 'live_process_identity'
+                or fact.get('status') != 'confirmed' or value != expected
+                or not isinstance(value, dict) or type(value.get('pid')) is not int
+                or type(value.get('effective_uid')) is not int or value.get('identity_stable') is not True):
+            raise ValueError('Service identity fact differs from its captured source line')
 
 
 def _verify_projections(payloads, inventory, envelope, source_hashes, known_facts):
@@ -888,6 +942,7 @@ def read_shell_collection(path):
                 facts.append(fact)
                 if len(facts) > MAX_RECORDS:
                     raise ValueError('Shell fact count limit')
+    _verify_service_identities(payloads, envelope, facts)
     originals = _verify_originals(payloads, inventory, envelope)
     for entry in originals.values():
         original_output, digest = entry['source'].get('output_file'), _digest_value(entry['source'].get('sha256'))

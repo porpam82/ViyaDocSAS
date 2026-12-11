@@ -4,7 +4,7 @@ This matrix recovers the existing specification; it does not replace it. The [co
 
 Recovered existing docs/sas94/REPORT_RULES.md index, its section documents, original executable template contract, and explicit owner correction and complete-cover-catalogue amendments dated 2026-12-11.
 
-Coverage: **307 literal template fields**, **11 chapters**, **59 requirements** and **552 behavioral test selectors**. Repeated server/licence fields are assigned exactly once; runtime host counts are not limited by template slots.
+Coverage: **307 literal template fields**, **11 chapters**, **63 requirements** and **717 behavioral test selectors**. Repeated server/licence fields are assigned exactly once; runtime host counts are not limited by template slots.
 
 ## Recovered approval boundaries
 
@@ -32,7 +32,7 @@ The structural matrix tests detect missing/duplicate field assignments, nonexist
 
 | Requirement | Report section | Template fields | Source specification | Implementation | Behavioral tests |
 |---|---|---:|---|---|---|
-| S94-COVER | Cover | 5 | [COVER](COVER.md) | [cover](../../app/platforms/sas94/cover.py) | [test_sas94_branding_deployment](../../tests/test_sas94_branding_deployment.py), [test_sas94_cover](../../tests/test_sas94_cover.py), [test_sas94_cover_catalogue](../../tests/test_sas94_cover_catalogue.py), [test_sas94_cover_independent_review](../../tests/test_sas94_cover_independent_review.py), [test_sas94_setinit_products](../../tests/test_sas94_setinit_products.py), [test_sas94_supplied_license_adapter](../../tests/test_sas94_supplied_license_adapter.py) (41) |
+| S94-COVER | Cover | 5 | [COVER](COVER.md) | [cover](../../app/platforms/sas94/cover.py) | [test_sas94_branding_deployment](../../tests/test_sas94_branding_deployment.py), [test_sas94_cover](../../tests/test_sas94_cover.py), [test_sas94_cover_catalogue](../../tests/test_sas94_cover_catalogue.py), [test_sas94_cover_independent_review](../../tests/test_sas94_cover_independent_review.py), [test_sas94_foundation_licence_discovery](../../tests/test_sas94_foundation_licence_discovery.py), [test_sas94_setinit_products](../../tests/test_sas94_setinit_products.py), [test_sas94_supplied_license_adapter](../../tests/test_sas94_supplied_license_adapter.py) (42) |
 | S94-01 | 1 Document History | 11 | [PAGE_06](PAGE_06.md) | [report_metadata](../../app/platforms/sas94/report_metadata.py) | [test_sas94_document_history](../../tests/test_sas94_document_history.py) (7) |
 | S94-02 | 2 Software Order Information | 11 | [SOFTWARE_ORDER](SOFTWARE_ORDER.md) | [software_order](../../app/platforms/sas94/software_order.py) | [test_final_software_order_review](../../tests/test_final_software_order_review.py), [test_sas94_software_order](../../tests/test_sas94_software_order.py) (17) |
 | S94-03-ENGAGEMENT | 3 Engagement Summary | 12 | [PAGE_08](PAGE_08.md) | [engagement](../../app/platforms/sas94/engagement.py) | [test_sas94_engagement](../../tests/test_sas94_engagement.py), [test_sas94_installation](../../tests/test_sas94_installation.py) (19) |
@@ -44,18 +44,19 @@ The structural matrix tests detect missing/duplicate field assignments, nonexist
 | S94-04-HOTFIXES | 4.n.3 SAS Product Hot Fixes installed | 7 | [HOTFIXES](HOTFIXES.md) | [hotfixes](../../app/platforms/sas94/hotfixes.py) | [test_sas94_generated_registry_hotfixes](../../tests/test_sas94_generated_registry_hotfixes.py), [test_sas94_hotfixes](../../tests/test_sas94_hotfixes.py) (10) |
 | S94-04-CONFIG | 4.n.4 Key Configuration Files | 42 | [KEY_CONFIGURATION](KEY_CONFIGURATION.md) | [key_configuration](../../app/platforms/sas94/key_configuration.py) | [test_sas94_configuration_evidence_contract](../../tests/test_sas94_configuration_evidence_contract.py), [test_sas94_generation_indexes](../../tests/test_sas94_generation_indexes.py), [test_sas94_key_configuration](../../tests/test_sas94_key_configuration.py) (18) |
 | S94-04-REPOSITORIES | 4.n.5 SAS Product Repositories | 6 | [PRODUCT_REPOSITORIES](PRODUCT_REPOSITORIES.md) | [product_repositories](../../app/platforms/sas94/product_repositories.py) | [test_sas94_generation_indexes](../../tests/test_sas94_generation_indexes.py), [test_sas94_product_repositories](../../tests/test_sas94_product_repositories.py), [test_sas94_repository_location_contract](../../tests/test_sas94_repository_location_contract.py) (25) |
-| S94-04-LOGS | 4.n.6 Location of SAS log files | 8 | [LOG_LOCATIONS](LOG_LOCATIONS.md) | [log_locations](../../app/platforms/sas94/log_locations.py) | [test_independent_permanent_review](../../tests/test_independent_permanent_review.py), [test_sas94_data_server_reporting](../../tests/test_sas94_data_server_reporting.py), [test_sas94_generation_indexes](../../tests/test_sas94_generation_indexes.py), [test_sas94_log_destination_contract](../../tests/test_sas94_log_destination_contract.py), [test_sas94_log_locations](../../tests/test_sas94_log_locations.py) (37) |
+| S94-04-LOGS | 4.n.6 Location of SAS log files | 8 | [LOG_LOCATIONS](LOG_LOCATIONS.md) | [log_locations](../../app/platforms/sas94/log_locations.py) | [test_independent_permanent_review](../../tests/test_independent_permanent_review.py), [test_sas94_data_server_reporting](../../tests/test_sas94_data_server_reporting.py), [test_sas94_generation_indexes](../../tests/test_sas94_generation_indexes.py), [test_sas94_log_destination_contract](../../tests/test_sas94_log_destination_contract.py), [test_sas94_log_filename_classification](../../tests/test_sas94_log_filename_classification.py), [test_sas94_log_locations](../../tests/test_sas94_log_locations.py) (43) |
 | S94-04-PORTS | 4.n.7 SAS Product port assignments | 8 | [PORT_ASSIGNMENTS](PORT_ASSIGNMENTS.md) | [port_rules](../../app/platforms/sas94/port_rules.py) | [test_sas94_port_assignments](../../tests/test_sas94_port_assignments.py) (8) |
 | S94-04-WEBAPPS | 4.n.8 SAS Applications by Web Application Server | 6 | [WEB_APPLICATION_ASSIGNMENTS](WEB_APPLICATION_ASSIGNMENTS.md) | [remaining_data](../../app/platforms/sas94/remaining_data.py) | [test_sas94_web_application_names](../../tests/test_sas94_web_application_names.py), [test_sas94_web_product_logs](../../tests/test_sas94_web_product_logs.py) (8) |
 | S94-04-CUSTOM | 4.n.9 Custom Configuration | 20 | [CUSTOM_CONFIGURATION](CUSTOM_CONFIGURATION.md) | [custom_configuration](../../app/platforms/sas94/custom_configuration.py) | [test_sas94_custom_configuration](../../tests/test_sas94_custom_configuration.py), [test_sas94_custom_configuration_snapshot_scope](../../tests/test_sas94_custom_configuration_snapshot_scope.py), [test_sas94_highlight_range_review](../../tests/test_sas94_highlight_range_review.py) (28) |
-| S94-04-SERVICES | 4.n.10 Services Created | 20 | [SERVICE_CREATED](SERVICE_CREATED.md) | [service_configuration](../../app/platforms/sas94/service_configuration.py) | [test_sas94_service_configuration](../../tests/test_sas94_service_configuration.py), [test_sas94_service_details](../../tests/test_sas94_service_details.py), [test_sas94_service_order](../../tests/test_sas94_service_order.py) (18) |
-| S94-05 | 5.1 SAS Libraries | 3 | [LIBRARIES](LIBRARIES.md) | [remaining_data](../../app/platforms/sas94/remaining_data.py) | [test_sas94_remaining_sections](../../tests/test_sas94_remaining_sections.py) (11) |
+| S94-04-SERVICES | 4.n.10 Services Created | 20 | [SERVICE_CREATED](SERVICE_CREATED.md) | [service_configuration](../../app/platforms/sas94/service_configuration.py) | [test_sas94_service_configuration](../../tests/test_sas94_service_configuration.py), [test_sas94_service_details](../../tests/test_sas94_service_details.py), [test_sas94_service_order](../../tests/test_sas94_service_order.py), [test_sas94_service_source_effects](../../tests/test_sas94_service_source_effects.py), [test_sas94_service_usage_projection](../../tests/test_sas94_service_usage_projection.py) (20) |
+| S94-SERVICE-QUALITY | 4.n.10 Services Created / quality correction | 0 | [SERVICE_CREATED](SERVICE_CREATED.md) | [service_configuration](../../app/platforms/sas94/service_configuration.py) | [test_sas94_catalog_coverage](../../tests/test_sas94_catalog_coverage.py), [test_sas94_required_values](../../tests/test_sas94_required_values.py), [test_sas94_service_collector_roundtrip](../../tests/test_sas94_service_collector_roundtrip.py), [test_sas94_service_flow](../../tests/test_sas94_service_flow.py), [test_sas94_service_instances](../../tests/test_sas94_service_instances.py), [test_sas94_service_membership_review](../../tests/test_sas94_service_membership_review.py), [test_sas94_service_projection_package](../../tests/test_sas94_service_projection_package.py), [test_sas94_service_quality](../../tests/test_sas94_service_quality.py), [test_sas94_service_runtime](../../tests/test_sas94_service_runtime.py), [test_sas94_service_source_effects](../../tests/test_sas94_service_source_effects.py), [test_sas94_service_startup_success](../../tests/test_sas94_service_startup_success.py), [test_sas94_service_usage_projection](../../tests/test_sas94_service_usage_projection.py), [test_sas94_startup_projection](../../tests/test_sas94_startup_projection.py), [test_sas94_startup_reference](../../tests/test_sas94_startup_reference.py) (80) |
+| S94-05 | 5.1 SAS Libraries | 3 | [LIBRARIES](LIBRARIES.md) | [remaining_data](../../app/platforms/sas94/remaining_data.py) | [test_sas94_library_evidence_review](../../tests/test_sas94_library_evidence_review.py), [test_sas94_library_locations](../../tests/test_sas94_library_locations.py), [test_sas94_remaining_sections](../../tests/test_sas94_remaining_sections.py) (29) |
 | S94-06-USERS | 6.1 User IDs assigned to SAS Products | 2 | [USER_IDS](USER_IDS.md) | [account_rules](../../app/platforms/sas94/account_rules.py) | [test_sas94_account_rules](../../tests/test_sas94_account_rules.py) (6) |
 | S94-06-GROUPS | 6.2 Groups Created | 2 | [GROUPS_CREATED](GROUPS_CREATED.md) | [remaining_data](../../app/platforms/sas94/remaining_data.py) | [test_sas94_groups](../../tests/test_sas94_groups.py), [test_sas94_os_groups](../../tests/test_sas94_os_groups.py) (9) |
 | S94-07 | 7.1 SAS Visual Analytics | 9 | [SOLUTION_CONFIGURATION](SOLUTION_CONFIGURATION.md) | [remaining_data](../../app/platforms/sas94/remaining_data.py) | [test_sas94_lasr_capture_scope](../../tests/test_sas94_lasr_capture_scope.py), [test_sas94_remaining_sections](../../tests/test_sas94_remaining_sections.py), [test_sas94_solution_configuration](../../tests/test_sas94_solution_configuration.py) (22) |
 | S94-08 | 8 Load Balancing | 5 | [LOAD_BALANCING](LOAD_BALANCING.md) | [remaining_data](../../app/platforms/sas94/remaining_data.py) | [test_sas94_load_balancing](../../tests/test_sas94_load_balancing.py) (6) |
-| S94-09 | 9 SAS Product URLs | 2 | [PRODUCT_URLS](PRODUCT_URLS.md) | [product_urls](../../app/platforms/sas94/product_urls.py) | [test_sas94_product_urls](../../tests/test_sas94_product_urls.py), [test_sas94_url_audience](../../tests/test_sas94_url_audience.py), [test_sas94_url_owner_labels](../../tests/test_sas94_url_owner_labels.py) (22) |
-| S94-10 | 10 Backing up SAS 9.4 content | 3 | [BACKUP](BACKUP.md) | [remaining_data](../../app/platforms/sas94/remaining_data.py) | [test_sas94_remaining_sections](../../tests/test_sas94_remaining_sections.py), [test_sas94_scoped_xml](../../tests/test_sas94_scoped_xml.py) (25) |
+| S94-09 | 9 SAS Product URLs | 2 | [PRODUCT_URLS](PRODUCT_URLS.md) | [product_urls](../../app/platforms/sas94/product_urls.py) | [test_sas94_product_urls](../../tests/test_sas94_product_urls.py), [test_sas94_url_audience](../../tests/test_sas94_url_audience.py), [test_sas94_url_owner_labels](../../tests/test_sas94_url_owner_labels.py), [test_sas94_url_quality](../../tests/test_sas94_url_quality.py) (30) |
+| S94-10 | 10 Backing up SAS 9.4 content | 3 | [BACKUP](BACKUP.md) | [remaining_data](../../app/platforms/sas94/remaining_data.py) | [test_sas94_deployment_backup](../../tests/test_sas94_deployment_backup.py), [test_sas94_remaining_sections](../../tests/test_sas94_remaining_sections.py), [test_sas94_scoped_xml](../../tests/test_sas94_scoped_xml.py) (38) |
 | S94-11 | 11 Additional Support and SAS Training | 3 | [ADDITIONAL_SUPPORT](ADDITIONAL_SUPPORT.md) | [remaining_data](../../app/platforms/sas94/remaining_data.py) | [test_sas94_highlight_range_review](../../tests/test_sas94_highlight_range_review.py), [test_sas94_remaining_sections](../../tests/test_sas94_remaining_sections.py) (12) |
 | S94-SCENARIO-FOLDERS-01 | 4.n.2 | 0 | [PRODUCT_FOLDERS](PRODUCT_FOLDERS.md) | [product_folders](../../app/platforms/sas94/product_folders.py) | [test_sas94_product_folder_contract](../../tests/test_sas94_product_folder_contract.py) (1) |
 | S94-SCENARIO-FOLDERS-02 | 4.n.2 | 0 | [PRODUCT_FOLDERS](PRODUCT_FOLDERS.md) | [product_folders](../../app/platforms/sas94/product_folders.py) | [test_sas94_product_folder_contract](../../tests/test_sas94_product_folder_contract.py) (1) |
@@ -82,15 +83,18 @@ The structural matrix tests detect missing/duplicate field assignments, nonexist
 | S94-SCENARIO-LOG-06 | 4.n.6 | 0 | [LOG_LOCATIONS](LOG_LOCATIONS.md) | [log_locations](../../app/platforms/sas94/log_locations.py) | [test_sas94_log_destination_contract](../../tests/test_sas94_log_destination_contract.py) (1) |
 | S94-SCENARIO-LOG-07 | 4.n.6 | 0 | [LOG_LOCATIONS](LOG_LOCATIONS.md) | [log_locations](../../app/platforms/sas94/log_locations.py) | [test_sas94_log_destination_contract](../../tests/test_sas94_log_destination_contract.py) (1) |
 | S94-SCENARIO-LOG-08 | 4.n.6 | 0 | [LOG_LOCATIONS](LOG_LOCATIONS.md) | [log_locations](../../app/platforms/sas94/log_locations.py) | [test_sas94_log_destination_contract](../../tests/test_sas94_log_destination_contract.py) (1) |
-| S94-SECURITY | Whole DOCX and processing | 0 | [DOCUMENT_VALIDATION](DOCUMENT_VALIDATION.md) | [jobs](../../app/jobs.py) | [test_confidentiality_policy](../../tests/test_confidentiality_policy.py), [test_independent_permanent_review](../../tests/test_independent_permanent_review.py), [test_job_failure_codes](../../tests/test_job_failure_codes.py), [test_private_execution_contract](../../tests/test_private_execution_contract.py), [test_sas94_document_validation](../../tests/test_sas94_document_validation.py) (26) |
-| S94-DOCX-GATE | Whole DOCX / all 11 chapters | 0 | [DOCUMENT_VALIDATION](DOCUMENT_VALIDATION.md) | [jobs](../../app/jobs.py) | [test_job_failure_codes](../../tests/test_job_failure_codes.py), [test_sas94_cover_catalogue](../../tests/test_sas94_cover_catalogue.py), [test_sas94_cover_independent_review](../../tests/test_sas94_cover_independent_review.py), [test_sas94_document_validation](../../tests/test_sas94_document_validation.py), [test_sas94_highlight_range_review](../../tests/test_sas94_highlight_range_review.py), [test_sas94_word_integrity](../../tests/test_sas94_word_integrity.py) (41) |
+| S94-SCENARIO-LOG-09 | 4.n.6 | 0 | [LOG_LOCATIONS](LOG_LOCATIONS.md) | [log_locations](../../app/platforms/sas94/log_locations.py) | [test_sas94_log_filename_classification](../../tests/test_sas94_log_filename_classification.py) (6) |
+| S94-SECURITY | Whole DOCX and processing | 0 | [DOCUMENT_VALIDATION](DOCUMENT_VALIDATION.md), [SHELL_FILE_INVENTORY](SHELL_FILE_INVENTORY.md) | [jobs](../../app/jobs.py) | [test_confidentiality_policy](../../tests/test_confidentiality_policy.py), [test_independent_permanent_review](../../tests/test_independent_permanent_review.py), [test_job_failure_codes](../../tests/test_job_failure_codes.py), [test_private_execution_contract](../../tests/test_private_execution_contract.py), [test_sas94_catalog_coverage](../../tests/test_sas94_catalog_coverage.py), [test_sas94_deployment_backup](../../tests/test_sas94_deployment_backup.py), [test_sas94_document_validation](../../tests/test_sas94_document_validation.py), [test_sas94_original_byte_guard](../../tests/test_sas94_original_byte_guard.py), [test_sas94_service_source_effects](../../tests/test_sas94_service_source_effects.py) (40) |
+| S94-DOCX-GATE | Whole DOCX / all 11 chapters | 0 | [DOCUMENT_VALIDATION](DOCUMENT_VALIDATION.md) | [jobs](../../app/jobs.py) | [test_job_failure_codes](../../tests/test_job_failure_codes.py), [test_sas94_cover_catalogue](../../tests/test_sas94_cover_catalogue.py), [test_sas94_cover_independent_review](../../tests/test_sas94_cover_independent_review.py), [test_sas94_document_validation](../../tests/test_sas94_document_validation.py), [test_sas94_highlight_range_review](../../tests/test_sas94_highlight_range_review.py), [test_sas94_word_integrity](../../tests/test_sas94_word_integrity.py) (42) |
 | S94-IDENTITY | All machine labels / architecture | 0 | [HOST_IDENTITY](HOST_IDENTITY.md) | [host_identity](../../app/platforms/sas94/host_identity.py) | [test_sas94_host_identity](../../tests/test_sas94_host_identity.py) (10) |
 | S94-NO-AI | CLI, web, diagrams, report runtime | 0 | [COLLECTION_WORKFLOW](COLLECTION_WORKFLOW.md), [AI_INDEPENDENT_RUNTIME](../../docs/AI_INDEPENDENT_RUNTIME.md) | [processing](../../app/platforms/sas94/processing.py) | [test_ai_runtime_independence](../../tests/test_ai_runtime_independence.py) (5) |
 | S94-SHARED | Collector upload / CLI and web | 0 | [COLLECTION_WORKFLOW](COLLECTION_WORKFLOW.md), [deployment-runbook](../../docs/implementation/deployment-runbook.md) | [jobs](../../app/jobs.py) | [test_f3_independent](../../tests/test_f3_independent.py), [test_independent_permanent_review](../../tests/test_independent_permanent_review.py), [test_job_failure_codes](../../tests/test_job_failure_codes.py), [test_json_storage](../../tests/test_json_storage.py), [test_sas94_capture_scope](../../tests/test_sas94_capture_scope.py), [test_sas94_generation_indexes](../../tests/test_sas94_generation_indexes.py), [test_sas94_normalized_storage](../../tests/test_sas94_normalized_storage.py), [test_sas94_product_folder_review](../../tests/test_sas94_product_folder_review.py), [test_shared_processing_contract](../../tests/test_shared_processing_contract.py) (67) |
 | S94-ARCHIVES | Normal archive workflow | 0 | [COLLECTION_WORKFLOW](COLLECTION_WORKFLOW.md) | [shell_collection](../../app/platforms/sas94/shell_collection.py) | [test_sas94_upload_archives](../../tests/test_sas94_upload_archives.py), [test_web_platforms](../../tests/test_web_platforms.py) (7) |
 | S94-TOPOLOGIES | Single / Multi-Tier / Grid | 0 | [COLLECTION_WORKFLOW](COLLECTION_WORKFLOW.md) | [architecture](../../app/platforms/sas94/architecture.py) | [test_sas94_multihost_word](../../tests/test_sas94_multihost_word.py), [test_web_platforms](../../tests/test_web_platforms.py) (9) |
 | S94-COLLECTOR | Collection completeness/minimization | 0 | [COLLECTION_CONTENT_VALIDATION](COLLECTION_CONTENT_VALIDATION.md) | [shell_collection](../../app/platforms/sas94/shell_collection.py) | [test_sas94_collection_diagnostics](../../tests/test_sas94_collection_diagnostics.py), [test_sas94_data_servers](../../tests/test_sas94_data_servers.py), [test_sas94_default_safe_collection](../../tests/test_sas94_default_safe_collection.py), [test_sas94_discovery_cost](../../tests/test_sas94_discovery_cost.py), [test_sas94_distribution_boundaries](../../tests/test_sas94_distribution_boundaries.py), [test_sas94_native_discovery](../../tests/test_sas94_native_discovery.py), [test_sas94_nonxml_reference_collection](../../tests/test_sas94_nonxml_reference_collection.py), [test_sas94_observed_log_directories](../../tests/test_sas94_observed_log_directories.py), [test_sas94_private_execution_audit](../../tests/test_sas94_private_execution_audit.py), [test_sas94_report_scope](../../tests/test_sas94_report_scope.py), [test_sas94_shell_entry](../../tests/test_sas94_shell_entry.py), [test_sas94_xml_reference_collection](../../tests/test_sas94_xml_reference_collection.py) (33) |
-| S94-RELEASE-GATE | Release regression gate | 0 | [DOCUMENT_VALIDATION](DOCUMENT_VALIDATION.md) | [specification_regression](../../scripts/specification_regression.py) | [test_specification_traceability](../../tests/test_specification_traceability.py) (14) |
+| S94-RELEASE-GATE | Release regression gate | 0 | [DOCUMENT_VALIDATION](DOCUMENT_VALIDATION.md) | [specification_regression](../../scripts/specification_regression.py) | [test_specification_traceability](../../tests/test_specification_traceability.py) (16) |
+| S94-DOCX-INTEGRITY-P0 | Whole DOCX / SAS 9.4 and Viya / publication | 0 | [DOCX_INTEGRITY](DOCX_INTEGRITY.md), [SESSION_RECOVERY_2026-11-13](SESSION_RECOVERY_2026-11-13.md) | [integrity](../../app/documents/integrity.py) | [test_docx_integrity_gate](../../tests/test_docx_integrity_gate.py), [test_docx_publication_integrity](../../tests/test_docx_publication_integrity.py) (13) |
+| S94-PRODUCT-NAMES | Shared product labels / installation, configuration, repositories, logs, Metadata and URLs | 0 | [PRODUCT_NAMES](PRODUCT_NAMES.md), [LOG_LOCATIONS](LOG_LOCATIONS.md) | [product_names](../../app/platforms/sas94/product_names.py) | [test_sas94_product_names](../../tests/test_sas94_product_names.py) (13) |
 
 ## Mandatory scenario index
 
@@ -98,11 +102,80 @@ The structural matrix tests detect missing/duplicate field assignments, nonexist
 |---|---|
 | cover.automatic_pagination | S94-COVER |
 | cover.complete_catalogue | S94-COVER |
+| cover.installed_sid_discovery | S94-COVER |
 | cover.original_boundary | S94-COVER |
 | cover.source_separation | S94-COVER |
 | cover.supplied_licence_precedence | S94-COVER |
 | cover.targeted_revision | S94-COVER |
 | docx.review_highlight_preservation | S94-04-CUSTOM |
+| services.account_conflict | S94-SERVICE-QUALITY |
+| services.actual_controller_precedence | S94-SERVICE-QUALITY |
+| services.clean_fields | S94-SERVICE-QUALITY |
+| services.controller_variable_mutation | S94-SERVICE-QUALITY |
+| services.current_controller_scope | S94-SERVICE-QUALITY |
+| services.direct_projection_effects | S94-SERVICE-QUALITY |
+| services.disabled_branch | S94-SERVICE-QUALITY |
+| services.docx_formatting | S94-SERVICE-QUALITY |
+| services.effective_account | S94-SERVICE-QUALITY |
+| services.else_branch | S94-SERVICE-QUALITY |
+| services.executable_evidence | S94-SERVICE-QUALITY |
+| services.field_evidence | S94-SERVICE-QUALITY |
+| services.instance_enumeration | S94-SERVICE-QUALITY |
+| services.instance_family_preservation | S94-SERVICE-QUALITY |
+| services.instance_source_scope | S94-SERVICE-QUALITY |
+| services.negated_guard | S94-SERVICE-QUALITY |
+| services.no_execution | S94-SERVICE-QUALITY |
+| services.optional_source_presence | S94-SERVICE-QUALITY |
+| services.pid_probe_scope | S94-SERVICE-QUALITY |
+| services.pid_race | S94-SERVICE-QUALITY |
+| services.public_operands | S94-SERVICE-QUALITY |
+| services.readiness_docx | S94-SERVICE-QUALITY |
+| services.readiness_inherited_mutation | S94-SERVICE-QUALITY |
+| services.readiness_rejection | S94-SERVICE-QUALITY |
+| services.readiness_success_path | S94-SERVICE-QUALITY |
+| services.readiness_temporal_scope | S94-SERVICE-QUALITY |
+| services.runtime_capture_isolation | S94-SERVICE-QUALITY |
+| services.runtime_docx | S94-SERVICE-QUALITY |
+| services.runtime_projection_sources | S94-SERVICE-QUALITY |
+| services.source_assessment_provenance | S94-SERVICE-QUALITY |
+| services.source_capture_isolation | S94-SERVICE-QUALITY |
+| services.source_complete_chain | S94-SERVICE-QUALITY |
+| services.source_minimization | S94-SERVICE-QUALITY |
+| services.source_mutation_rejection | S94-SERVICE-QUALITY |
+| services.successful_start_path | S94-SERVICE-QUALITY |
+| services.terminated_flow | S94-SERVICE-QUALITY |
+| services.unknown_controller_effect | S94-SERVICE-QUALITY |
+| services.unresolved_assignment_projection | S94-SERVICE-QUALITY |
+| services.unsupported_usage | S94-SERVICE-QUALITY |
+| libraries.conflicting_member_evidence | S94-05 |
+| libraries.partial_member_evidence | S94-05 |
+| library.capture_isolation | S94-05 |
+| library.collector_sources | S94-05 |
+| library.configured_relative | S94-05 |
+| library.connection | S94-05 |
+| library.context_base | S94-05 |
+| library.docx_formatting | S94-05 |
+| library.multiple_locations | S94-05 |
+| library.partial_base | S94-05 |
+| library.shell_semantics | S94-05 |
+| urls.component_aliases | S94-09 |
+| urls.configured_validity | S94-09 |
+| urls.docx_formatting | S94-09 |
+| urls.explicit_root_endpoint | S94-09 |
+| urls.independent_evidence | S94-09 |
+| urls.origin_exclusion | S94-09 |
+| urls.scoped_ownership | S94-09 |
+| backup.common_local_separation | S94-10 |
+| backup.confirmed_common_absence | S94-10 |
+| backup.conflict | S94-10 |
+| backup.docx_formatting | S94-10 |
+| backup.explicit_retention | S94-10 |
+| backup.failed_query_gap | S94-10 |
+| backup.local_capture_isolation | S94-10 |
+| backup.minimal_collection | S94-10 |
+| backup.no_defaults | S94-10 |
+| backup.original_mode_minimization | S94-10 |
+| backup.owner_scope | S94-10 |
 | inventory.verified | S94-SCENARIO-FOLDERS-01 |
 | inventory.no_independent_directory | S94-SCENARIO-FOLDERS-02 |
 | inventory.optional_missing | S94-SCENARIO-FOLDERS-02 |
@@ -138,16 +211,28 @@ The structural matrix tests detect missing/duplicate field assignments, nonexist
 | logging.alternative_configuration | S94-SCENARIO-LOG-06 |
 | logging.non_file_appender | S94-SCENARIO-LOG-07 |
 | logging.component_attribution | S94-SCENARIO-LOG-08 |
+| logging.filename_projection_docx | S94-SCENARIO-LOG-09 |
+| logging.genuine_bin_destination | S94-SCENARIO-LOG-09 |
+| logging.utility_filename_exclusion | S94-SCENARIO-LOG-09 |
 | confidentiality.configuration | S94-SECURITY |
 | confidentiality.diagnostics | S94-SECURITY |
 | confidentiality.embedded_artifact | S94-SECURITY |
 | confidentiality.password | S94-SECURITY |
 | confidentiality.private_key | S94-SECURITY |
 | confidentiality.token | S94-SECURITY |
+| source_bytes.busybox_execution | S94-SECURITY |
+| source_bytes.configuration_preservation | S94-SECURITY |
+| source_bytes.configuration_rejection | S94-SECURITY |
+| source_bytes.guard_failure_closed | S94-SECURITY |
+| source_bytes.literal_filename | S94-SECURITY |
+| source_bytes.results_preservation | S94-SECURITY |
+| source_bytes.results_rejection | S94-SECURITY |
+| source_bytes.xml_reference_rejection | S94-SECURITY |
 | docx.automatic_gate | S94-DOCX-GATE |
 | docx.exact_field_occurrence | S94-DOCX-GATE |
 | docx.order | S94-DOCX-GATE |
 | docx.provenance | S94-DOCX-GATE |
+| docx.remaining_table_contracts | S94-DOCX-GATE |
 | docx.review_highlight_preservation | S94-DOCX-GATE |
 | docx.structure | S94-DOCX-GATE |
 | identity.original_sources | S94-IDENTITY |
@@ -166,6 +251,18 @@ The structural matrix tests detect missing/duplicate field assignments, nonexist
 | topology.grid | S94-TOPOLOGIES |
 | topology.multitier | S94-TOPOLOGIES |
 | topology.single | S94-TOPOLOGIES |
+| docx.atomic_publication | S94-DOCX-INTEGRITY-P0 |
+| docx.concurrent_generation | S94-DOCX-INTEGRITY-P0 |
+| docx.interrupted_generation | S94-DOCX-INTEGRITY-P0 |
+| docx.package_integrity | S94-DOCX-INTEGRITY-P0 |
+| docx.settings_sequence | S94-DOCX-INTEGRITY-P0 |
+| docx.shared_platform_gate | S94-DOCX-INTEGRITY-P0 |
+| docx.targeted_revision_gate | S94-DOCX-INTEGRITY-P0 |
+| product_names.canonical_aliases | S94-PRODUCT-NAMES |
+| product_names.docx_labels | S94-PRODUCT-NAMES |
+| product_names.licence_preserved | S94-PRODUCT-NAMES |
+| product_names.unknown_preserved | S94-PRODUCT-NAMES |
+| product_names.url_alias_dedup | S94-PRODUCT-NAMES |
 
 ## Complete template field assignment
 

@@ -50,6 +50,7 @@ def model(scripts=None, files=None, *, package_id='capture-one', extra_facts=())
     for line, (path, digest) in enumerate(observed.items(), 1):
         facts.append({'key': 'inventory.collection_files',
                       'value': {'path': path, 'bytes': 500, 'sha256': digest,
+                                'executable_by_collector': True,
                                 'status': 'partial', 'rule': 'service_startup',
                                 'host': 'node-a', 'collected_utc': WHEN},
                       'host': 'node-a', 'status': 'inferred', 'evidence_class': 'collection_inventory',
@@ -76,38 +77,31 @@ def test_reached_helper_uses_ancestor_literals_and_inventoried_file_only():
     assert row['operands']['value'] == 'start'
     assert row['run_as']['value'] is None and row['depends_on']['value'] is None
     for field in ('type', 'script', 'operands'):
-        assert row[field]['status'] == 'inferred' and row[field]['highlight']
+        assert row[field]['status'] == 'confirmed' and not row[field]['highlight']
         assert row[field]['mapping_basis'] == 'static_declared_reference'
-        assert row[field]['condition_evaluated'] is False
-        assert row[field]['membership_established'] is False
+        assert row[field]['condition_evaluated'] is True
+        assert row[field]['membership_established'] is True
+        assert row[field]['flow_resolved'] is True
         assert row[field]['effective_value_verified'] is False
     assert row['script']['declared_conditions'][0]['kind'] == 'file_guard'
     assert row['script']['observed_script_sha256'] == 'b' * 64
     assert row['script']['declaration_capture'] == ['capture-one', 'synthetic-package.json', 'e' * 64, WHEN, 'node-a']
     assert {4, 5, 14, 15, 16}.issubset({source['line'] for source in row['script']['sources']})
-    assert 'conditions not evaluated' in row['type']['display_value']
+    assert row['type']['display_value'] == row['type']['value']
     assert data.r.bundle == before
 
 
-def test_external_source_remains_visible_in_word_without_claiming_membership():
+def test_external_source_stays_in_evidence_without_contaminating_word_fields():
     data = model({MAIN: RAW + '. $LEVELDIR/level_env.sh\n' + DISPATCH})
-    row, = declared_startup_rows(data, 'node-a')
-    label = row['type']
-    assert 'declared conditional reference; flow unresolved' in label['display_value']
-    assert '$LEVELDIR/level_env.sh' in label['display_value']
-    assert label['external_source_evidence']
-    cell = etree.fromstring(('<w:tc xmlns:w="' + NS['w'] + '"><w:p><w:r><w:t>old</w:t></w:r></w:p></w:tc>').encode())
-    fill_cell(cell, label)
-    visible = ''.join(cell.itertext())
-    assert 'flow unresolved' in visible and 'level_env.sh' in visible
-    assert cell.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)
+    assert declared_startup_rows(data, 'node-a') == []
+    assert any(issue['kind'] == 'unproven_startup_source_effects' for issue in data.issues)
+    assert not any(row['script'].get('value') == WEB for row in data.services('node-a'))
 
 
 def test_eval_is_only_an_unresolved_external_declaration():
-    row, = declared_startup_rows(model({MAIN: RAW + 'eval "$UNKNOWN"\n' + DISPATCH}), 'node-a')
-    assert 'flow unresolved' in row['type']['display_value']
-    assert 'external source or eval' in row['type']['display_value']
-    assert not row['script']['flow_resolved']
+    data = model({MAIN: RAW + 'eval "$UNKNOWN"\n' + DISPATCH})
+    assert declared_startup_rows(data, 'node-a') == []
+    assert any(issue['kind'] == 'unproven_startup_source_effects' for issue in data.issues)
 
 
 @pytest.mark.parametrize('change', ['missing_controller', 'missing_child', 'wrong_controller_hash',
@@ -230,18 +224,20 @@ def test_duplicate_declared_child_in_one_capture_unions_external_caveats():
     raw = RAW.replace('start_web;\nreturn 0;', 'start_web;\nstart_sourced;\nreturn 0;')
     raw += 'start_sourced()\n{\n. $LEVELDIR/level_env.sh\n"$WEB_DIR/bin/httpdctl" $STARTCMD\n}\n'
     row, = declared_startup_rows(model({MAIN: raw + DISPATCH}), 'node-a')
-    assert 'flow unresolved' in row['type']['display_value']
-    assert 'level_env.sh' in row['type']['display_value']
-    assert row['script']['external_source_evidence']
-    assert {5, 23}.issubset({source['line'] for source in row['script']['sources']})
+    assert row['type']['display_value'] == row['type']['value']
+    # An unsupported duplicate path cannot contaminate the separately proven
+    # service row with its diagnostics or strengthen its evidence.
+    assert not row['script']['external_source_evidence']
+    assert 5 in {source['line'] for source in row['script']['sources']}
 
 
-def test_services_integration_retains_placeholder_and_visible_conditions():
-    data = model({MAIN: RAW + '. $LEVELDIR/level_env.sh\n' + DISPATCH})
+def test_services_integration_retains_coverage_gap_and_internal_conditions():
+    data = model({MAIN: RAW + DISPATCH})
     rows = data.services('node-a')
     declared = next(row for row in rows if row['script']['value'] == WEB)
-    assert 'declared conditional reference; flow unresolved' in declared['type']['display_value']
-    assert declared['type']['status'] == 'inferred' and declared['type']['highlight']
+    assert declared['type']['display_value'] == declared['type']['value']
+    assert declared['type']['flow_resolved'] and declared['type']['membership_established']
+    assert declared['type']['status'] == 'confirmed' and not declared['type']['highlight']
     assert declared['script']['mapping_basis'] == 'static_declared_reference'
     assert any(all(cell.get('value') is None for cell in row.values()) for row in rows)
     assert declared['run_as']['value'] is None and declared['depends_on']['value'] is None
@@ -253,10 +249,11 @@ def test_service_details_accepts_only_exact_child_capture_for_supported_actions(
                'value':{'actions':['start','stop','status'],'scope':'declared_argument_case_labels'},
                'host':'node-a','status':'confirmed','evidence_class':'literal_source_not_executed',
                'source':{'file':WEB,'sha256':digest,'collected_utc':WHEN,'line':3}}
-    data = model({MAIN: RAW + '. $LEVELDIR/level_env.sh\n' + DISPATCH}, extra_facts=[actions])
+    data = model({MAIN: RAW + DISPATCH}, extra_facts=[actions])
     row = next(row for row in data.services('node-a') if row['script']['value'] == WEB)
     assert row['operands']['value'] == expected
-    assert row['type']['status'] == 'inferred' and 'flow unresolved' in row['type']['display_value']
+    assert row['type']['status'] == 'confirmed' and row['type']['display_value'] == row['type']['value']
+    assert row['type']['flow_resolved']
     assert row['script']['effective_value_verified'] is False
 
 
@@ -268,11 +265,12 @@ def test_unit_enrichment_requires_matching_capture_and_exact_child(when, expecte
             'host':'node-a','status':'confirmed','evidence_class':'live_system',
             'source':{'command':['systemctl','show','synthetic-child.service'],
                       'sha256':'f' * 64,'collected_utc':when,'line':1}}
-    data = model({MAIN: RAW + '. $LEVELDIR/level_env.sh\n' + DISPATCH}, extra_facts=[unit])
+    data = model({MAIN: RAW + DISPATCH}, extra_facts=[unit])
     row = next(row for row in data.services('node-a') if row['script']['value'] == WEB)
     assert row['run_as']['value'] == expected
     assert row['depends_on']['value'] == ('Requires: synthetic-prerequisite.service' if expected else None)
-    assert row['type']['status'] == 'inferred' and 'flow unresolved' in row['type']['display_value']
+    assert row['type']['status'] == 'confirmed' and row['type']['display_value'] == row['type']['value']
+    assert row['type']['flow_resolved']
 
 
 def test_arbitrary_source_programs_are_never_executed(tmp_path):

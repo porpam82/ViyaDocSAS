@@ -1,5 +1,28 @@
 # 4.1.10 — Service Created
 
+## Product correction — December 2026
+
+The current owner instruction supersedes historical case-specific presentation
+choices below. Service Type contains only the sourced service display name.
+Conditional-flow diagnostics, external-source references and line numbers remain
+in evidence, never in the Word cell. Verified script/name fields do not inherit
+uncertainty from an unknown effective account or dependency.
+
+The Collector now projects bounded literal public Usage declarations as
+`sas.service.actions` with `scope=documented_public_usage`. It retains argument
+dispatch labels separately. The shared consumer reconciles both using the exact
+script, host, hash and capture; internal tags are never public operands.
+Documented multiword arguments require explicit Usage evidence. Without Usage,
+only recognized management arguments from the actual dispatch are presented;
+completeness remains unproven. No script is sourced or executed for extraction.
+
+Account declarations such as SERVERUSER remain configuration evidence unless
+effective identity is independently established. Startup order does not establish
+a dependency. Missing fields preserve their independent review status. These
+rules are enforced by `test_sas94_service_quality.py` and
+`test_sas94_service_usage_projection.py`, including generated DOCX cells and
+highlighting. Historical owner-supplied values remain scoped to their own case.
+
 ## Current v57 — owner-confirmed dependencies
 
 The owner confirmed the six currently displayed Depends On lists and requested
@@ -327,3 +350,63 @@ files and the latest Lloyds report remain unchanged.
 Tests distinguish real reference-template parsing and actual no-Python Shell
 execution on local fixtures from live SAS validation. No SAS service was started,
 stopped or queried by executing these source scripts.
+
+## Captured instances and effective accounts (December 2026)
+
+Automatic rows now require a proved configured controller path. Direct legacy
+startup claims pass through the same qualifier and cannot bypass known disabled
+branches, mutations, returns or unknown source effects. Missing legacy proof
+remains a coverage gap. The existing explicit owner-scoped rules and separate
+Deployment Agent exception remain unchanged.
+
+The bounded generated-controller grammar covers literal enable flags, exact
+file guards, instance directory enumeration and guarded list construction. The
+Collector records whether a captured file is executable by its collection
+account; this is not a claim about another account's permissions. Source effects
+are qualified from complete captured projections before their caller can qualify.
+Uncalled functions, known false/else paths, commands after return, missing files,
+unknown effects and conflicting capture/host/hash evidence cannot become rows.
+Present script paths alone are insufficient.
+
+Configured membership follows the supported successful-start path, independently
+of observed runtime health. Typed same-service PID short circuits and the bounded
+vendor readiness/return pattern preserve the configured services without running
+startup commands or reading operational logs. An unrelated or overwritten command
+status, unconditional failed return, unrelated PID/readiness path or unsupported
+helper cannot establish later success-gated membership. Evidence records
+`membership_basis=configured_successful_start_path` and `runtime_executed=false`.
+Possible successful return and caller-variable safety are separate proofs.
+Readiness parameters, PID/log-match variables and loop iterators remain shell
+globals; a recognized readiness pattern cannot restore an inherited value it
+changes. Each frame uses only statements before its call, so a later write
+cannot supply or retroactively invalidate an already qualified invocation.
+Startup order and successful-path qualification do not establish dependencies.
+Overall list coverage remains distinct from each proved member and field.
+
+Run As may use a stable live Java process tied to an exact captured Web Application
+Server `catalina.base`, or the Environment Manager server's explicit engine base.
+The Collector checks process start ticks and effective UID before and after
+reading selected arguments and the effective username. PID reuse, identity
+changes, timed-out queries, truncated names, multiple component bindings and
+conflicting accounts cannot produce a confirmed Run As. The small sanitized
+observation has a source hash and exact line/content validation on archive import.
+The corresponding files and identity observations must belong to the same host,
+archive and capture.
+
+A generic SAS process `-config` filename in a service directory does not establish
+launcher ownership; it cannot supply an account without an exact launch/config
+relationship. Existing configuration-path discovery is preserved, but the added
+identity projection collects only the supported Java bindings. Installer and
+`SERVERUSER` declarations are not effective-account substitutes. A service-manager
+account identifies the script caller and stays separate from an observed child
+account. Stopped or inaccessible services can retain a genuine account gap without
+highlighting their verified names, paths or operands.
+
+The added identity collection contains seven scalar fields per selected binding:
+PID, start ticks, effective UID/name, binding kind/path and process name.
+`service_runtime.py` consumes these for section 4.1.10. It adds no full argument
+vectors, operational logs, application data or backup contents. Identity lookup
+uses the existing command timeout. Regression tests inspect actual DOCX fields,
+configuration/control negatives, archive source integrity and normal Collector
+archive import in both original and extracts modes. Source-effect and readiness
+projections have separate negative tests and requirement traceability.

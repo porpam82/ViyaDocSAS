@@ -58,11 +58,11 @@ def test_conflicting_or_unobserved_installer_is_not_collector_user(tmp_path):
     assert InstallationData(Resolver(bundle,{})).installer()['value'] is None
 
 
-def test_only_two_paragraphs_change_and_original_run_format_is_restored(tmp_path):
+def test_only_two_paragraphs_change_and_original_run_format_is_restored(tmp_path, constructed_sas94_template):
     bundle=inputs(tmp_path/'inputs');out=tmp_path/'revised.docx'
-    result=revise_installation_introductions(bundle,DEFAULT_TEMPLATE,out)
+    result=revise_installation_introductions(bundle,constructed_sas94_template,out)
     assert result['validation']['formatting']['status']=='passed'
-    with ZipFile(DEFAULT_TEMPLATE) as z:old={n:z.read(n) for n in z.namelist()}
+    with ZipFile(constructed_sas94_template) as z:old={n:z.read(n) for n in z.namelist()}
     with ZipFile(out) as z:new={n:z.read(n) for n in z.namelist()}
     assert {n for n in old if old[n]!=new[n]}=={'word/document.xml'}
     a,b=old['word/document.xml'],new['word/document.xml']
@@ -74,9 +74,9 @@ def test_only_two_paragraphs_change_and_original_run_format_is_restored(tmp_path
     assert len(body[max(positions)].findall('w:r',NS))==3
 
 
-def test_full_generation_uses_identical_standard_paragraphs(tmp_path):
+def test_full_generation_uses_identical_standard_paragraphs(tmp_path, constructed_sas94_template):
     bundle=inputs(tmp_path/'inputs');a=tmp_path/'full.docx';b=tmp_path/'targeted.docx'
-    result=generate_report(bundle,a);revise_installation_introductions(bundle,DEFAULT_TEMPLATE,b)
+    result=generate_report(bundle,a);revise_installation_introductions(bundle,constructed_sas94_template,b)
     paragraphs=[]
     for path in [a,b]:
         with ZipFile(path) as z:tree=etree.fromstring(z.read('word/document.xml'))

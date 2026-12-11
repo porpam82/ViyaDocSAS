@@ -11,6 +11,7 @@ from app.platforms.viya4.collector import extract
 from app.platforms.viya4.deployment import compile_deployment
 from app.documents.ole import (O, R, W, ole_package, read_package, validate_html_object,
                                native_filename)
+from app.documents.integrity import validate_docx_integrity
 from app.platforms.viya4.report import generate, text_of
 from app.platforms.viya4.validation import validate_report
 
@@ -97,6 +98,12 @@ def test_validator_rejects_original_payload_or_unsafe_relationship(package, tmp_
         members = {n: archive.read(n) for n in archive.namelist()}
     if corruption == 'payload':
         members['word/embeddings/undeclared.bin'] = ole_package(payload, 'raw.html')
+        content_types = etree.fromstring(members['[Content_Types].xml'])
+        etree.SubElement(content_types,
+                         '{http://schemas.openxmlformats.org/package/2006/content-types}Override',
+                         PartName='/word/embeddings/undeclared.bin',
+                         ContentType='application/vnd.openxmlformats-officedocument.oleObject')
+        members['[Content_Types].xml'] = etree.tostring(content_types)
     elif corruption == 'comment':
         members['word/comments.xml'] = b'<comments>private review notes</comments>'
     else:
@@ -109,6 +116,7 @@ def test_validator_rejects_original_payload_or_unsafe_relationship(package, tmp_
     with ZipFile(changed, 'w') as archive:
         for name, value in members.items():
             archive.writestr(name, value)
+    assert validate_docx_integrity(changed)['passed']
     with pytest.raises(ValueError, match='confidentiality policy'):
         validate_report(changed, data)
 

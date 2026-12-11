@@ -40,6 +40,11 @@ def _failure_details(error):
                 'A lista de produtos excede o espaço disponível na capa do modelo. '
                 'Reveja o catálogo de capa ou o modelo aprovado antes de repetir.' + preserved)
     from .platforms.sas94.document_validation import DocumentValidationError
+    from .documents.integrity import DocxIntegrityError
+    if isinstance(error, DocxIntegrityError):
+        return ('document_integrity',
+                'O documento foi bloqueado pela validação de integridade DOCX: '
+                + ', '.join(error.codes) + '. A versão anterior permanece disponível.' + preserved)
     if isinstance(error, DocumentValidationError):
         return ('document_validation',
                 'O documento foi bloqueado pela validação automática: ' + ', '.join(error.codes)
@@ -137,16 +142,19 @@ def process(ident, token=None):
         rendered = _publication_paths(rendered, staging, final)
         from .documents.confidentiality import validate_docx_confidentiality, POLICY_VERSION
         confidentiality = validate_docx_confidentiality(staging / 'report.docx')
+        from .documents.integrity import validate_docx_integrity
+        integrity = validate_docx_integrity(staging / 'report.docx')
         provenance = {'schema': 'viyadocsas-version-v1', 'platform': job['platform'],
             'source_revision': job['revision'], 'extracted': rendered['extracted'], 'answers': job['answers'],
             'collections': job['collections'], 'attachments': job['attachments'], 'validation': rendered['validation'],
-            'confidentiality': confidentiality}
+            'confidentiality': confidentiality, 'document_integrity': integrity}
         _write_json(staging / 'provenance.json', provenance)
         for name, value in rendered['artifacts'].items():
             _write_json(staging / ('engine-' + name + '.json'), value)
         manifest = {'schema': 'viyadocsas-publication-v1', 'installation_id': ident, 'number': number,
             'job_token': token, 'source_revision': job['revision'], 'created_at': db.now(),
             'platform': job['platform'], 'unresolved': rendered['unresolved'], 'confidentiality_policy': POLICY_VERSION,
+            'document_integrity': integrity,
             'identity_ready': rendered.get('validation', {}).get('machine_identity', {}).get('delivery_ready')
                 if job['platform'] == 'sas94' else None,
             'files': [{'path': p.relative_to(staging).as_posix(), 'size': p.stat().st_size, 'sha256': digest(p)} for p in sorted(staging.rglob('*')) if p.is_file()]}
@@ -174,7 +182,7 @@ def process(ident, token=None):
         log.error('Installation %s failed (%s)', ident, type(exc).__name__)
         # Parser exceptions may contain raw confidential input. Persist no raw exception.
         reason_code, message = _failure_details(exc)
-        if reason_code == 'document_validation':
+        if reason_code in {'document_validation', 'document_integrity'}:
             if staging.is_dir():
                 try:
                     _write_json(staging / 'document-validation-failed.json', exc.report)
@@ -207,9 +215,15 @@ def recover_publications():
                 if manifest['installation_id'] != job['id'] or manifest['job_token'] != job['job_token']:
                     continue
                 root = path.parent
-                if any(not (root / row['path']).resolve().is_relative_to(root.resolve()) or digest(root / row['path']) != row['sha256'] for row in manifest['files']):
+                if len([row for row in manifest['files'] if row.get('path') == 'report.docx']) != 1:
+                    continue
+                if any(not (root / row['path']).resolve().is_relative_to(root.resolve())
+                       or (root / row['path']).stat().st_size != row['size']
+                       or digest(root / row['path']) != row['sha256'] for row in manifest['files']):
                     continue
                 from .documents.confidentiality import validate_docx_confidentiality
+                from .documents.integrity import validate_docx_integrity
+                validate_docx_integrity(root / 'report.docx')
                 validate_docx_confidentiality(root / 'report.docx')
                 _publish(job['id'], job['job_token'], root, manifest)
             except (OSError, ValueError, KeyError, TypeError):

@@ -6,6 +6,7 @@ from lxml import etree
 import pytest
 
 from app.platforms.sas94.toc import NS, W, revise_toc
+from tests.test_docx_integrity_gate import package as minimal_package
 
 
 def fixture(tmp_path, anchor='current'):
@@ -22,9 +23,14 @@ def fixture(tmp_path, anchor='current'):
       <w:p><w:bookmarkStart w:name="current" w:id="1"/><w:r><w:t>Single Machine Deployment (host-a)</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p>
       <w:tbl><w:tr><w:tc><w:p><w:r><w:rPr><w:highlight w:val="yellow"/></w:rPr><w:t>November 2026</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
       <w:sectPr/></w:body></w:document>'''
+    # A targeted Word revision now validates the complete OPC package. Keep the
+    # same TOC/document case in a valid synthetic envelope with valid styles XML.
+    parts = minimal_package()
+    parts['word/document.xml'] = xml.encode()
+    parts['word/styles.xml'] = f'<w:styles xmlns:w="{NS["w"]}"/>'.encode()
     with ZipFile(source, 'x') as z:
-        z.writestr('word/document.xml', xml)
-        z.writestr('word/styles.xml', b'UNCHANGED_RESOURCE')
+        for name, content in parts.items():
+            z.writestr(name, content)
     return source
 
 
@@ -83,12 +89,16 @@ def test_lost_bookmark_requires_a_unique_exact_heading_match(tmp_path):
     source = fixture(tmp_path)
     with ZipFile(source) as z:
         content = z.read('word/document.xml').decode()
+        parts = {name: z.read(name) for name in z.namelist()}
     content = content.replace('Obsolete heading: ', 'Single Machine Deployment (host-a)')
     content = content.replace('Por confirmar', '')
     content = content.replace('<w:bookmarkStart w:name="current" w:id="1"/>', '<w:pPr><w:pStyle w:val="Heading2"/></w:pPr>')
     content = content.replace('<w:bookmarkEnd w:id="1"/>', '')
     lost = tmp_path/'lost.docx'
-    with ZipFile(lost, 'x') as z:z.writestr('word/document.xml', content)
+    parts['word/document.xml'] = content.encode()
+    with ZipFile(lost, 'x') as z:
+        for name, data in parts.items():
+            z.writestr(name, data)
     result = revise_toc(lost, tmp_path/'fixed.docx')
     assert result['bookmark_repairs'][0]['method'] == 'unique_exact_heading_text'
     assert result['validation']['non_toc_content_and_formatting_unchanged']

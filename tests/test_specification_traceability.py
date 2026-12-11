@@ -5,7 +5,7 @@ import json
 import pytest
 
 from scripts.specification_regression import (
-    MATRIX, OFFLINE_TEST, evaluate_results, junit_results, render_markdown, validate_traceability,
+    MATRIX, OFFLINE_TEST, REQUIRED_SCENARIOS, evaluate_results, junit_results, render_markdown, validate_traceability,
 )
 
 
@@ -145,6 +145,31 @@ def test_confirmed_highlight_defect_scenarios_cannot_be_removed_or_made_optional
         row['scenarios'] = [value for value in row['scenarios'] if value != scenario]
     assert any('Missing mandatory scenarios' in error and scenario in error
                for error in validate_traceability(matrix))
+
+
+@pytest.mark.parametrize('scenario', sorted(REQUIRED_SCENARIOS))
+def test_required_scenario_removal_blocks_release(matrix, scenario):
+    matching = [row for row in matrix['requirements'] if scenario in row['scenarios']]
+    assert matching, scenario
+    for row in matching:
+        assert set(row['must_execute_without_skip']) == set(row['tests'])
+        row['scenarios'].remove(scenario)
+    assert any('Missing mandatory scenarios' in error and scenario in error
+               for error in validate_traceability(matrix))
+
+
+@pytest.mark.parametrize('states', [[], ['skipped'], ['passed', 'skipped'], ['failed']])
+def test_report_quality_corrections_require_every_linked_case(matrix, states):
+    results = {node: ['passed'] for row in matrix['requirements'] for node in row['tests']}
+    selected = {'S94-DOCX-INTEGRITY-P0', 'S94-PRODUCT-NAMES', 'S94-SCENARIO-LOG-09',
+                'S94-SERVICE-QUALITY', 'S94-05', 'S94-09', 'S94-10'}
+    requirements = [row for row in matrix['requirements'] if row['id'] in selected]
+    assert {row['id'] for row in requirements} == selected
+    for requirement in requirements:
+        assert set(requirement['must_execute_without_skip']) == set(requirement['tests'])
+        for selector in requirement['tests']:
+            records = evaluate_results(matrix, {**results, selector: states})
+            assert next(row for row in records if row['id'] == requirement['id'])['status'] == 'failed', selector
 
 
 def test_recovered_drafts_are_not_relabelled_as_owner_approval(matrix):

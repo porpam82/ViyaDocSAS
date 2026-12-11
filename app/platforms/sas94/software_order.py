@@ -342,9 +342,8 @@ def revise_software_order(bundle, base_docx, output_docx, *, manual_answers=None
     parts['word/document.xml'] = original[:start] + serialized[new_start:new_end] + original[end:]
     etree.fromstring(parts['word/document.xml'])  # Validate the byte-preserving splice.
     output.parent.mkdir(parents=True, exist_ok=True)
-    with ZipFile(output, 'x', ZIP_DEFLATED) as z:
-        for name, content in parts.items():
-            z.writestr(name, content)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     return {'document': str(output.resolve()), 'page_mapping': mapping, 'validation': {
         'status': 'passed', 'outside_order_table_xml_byte_identical': True,
         'other_zip_members_byte_identical': True, 'formatting': formatting,

@@ -1,5 +1,6 @@
 """Service source mapping and portable collection; no live SAS test."""
 import json
+from copy import deepcopy
 import shutil
 import pytest
 
@@ -19,8 +20,16 @@ def file_evidence(path, *, host='node-a', exists=True, status='confirmed'):
 
 
 def model(facts, base=None):
+    # These synthetic fixtures model a complete, hash-backed collection capture;
+    # automatic service membership no longer trusts an isolated legacy claim.
+    facts=deepcopy(facts)
+    for fact in facts:
+        fact.setdefault('source',{}).setdefault('collected_utc','2026-11-02T00:00:00Z')
+        fact['source'].setdefault('sha256','a'*64)
+        fact['source'].setdefault('line',1)
     imported=_adapt_collection({'schema':'sas94-collection-v1','hostname':'node-a',
-        'client':'Example','environment':'TEST','facts':facts},
+        'client':'Example','environment':'TEST','facts':facts,
+        'collected_utc':'2026-11-02T00:00:00Z','collection_id':'synthetic-service-capture'},
         {'path':'collection.json','sha256':'a'*64})
     imported['facts']=[f for f in imported['facts'] if f['key']!='inventory.configuration_file_references']
     # Offline path inventory uses the normalized row API, not a Shell fact key.
@@ -35,7 +44,15 @@ def model(facts, base=None):
 
 def startup_facts(script,source='/customer/Lev9/sas.servers',host='node-a'):
     from tests.test_sas94_shell_files import parse
-    return parse(script,'startup',source=source,host=host)[0]
+    rows=parse(script,'startup',source=source,host=host)[0]
+    observed={source,*[row['value']['script'] for row in rows if row['key']=='sas.startup.services']}
+    for line,path in enumerate(sorted(observed),1):
+        rows.append({'key':'inventory.collection_files','value':{'path':path,'bytes':500,'sha256':'a'*64,
+                     'executable_by_collector':True,'status':'completed','rule':'service_startup',
+                     'host':host,'collected_utc':'2026-11-02T00:00:00Z'},
+                     'host':host,'status':'confirmed','evidence_class':'collection_inventory',
+                     'source':{'file':'evidence/files.jsonl','sha256':'b'*64,'line':line,'collected_utc':'2026-11-02T00:00:00Z'}})
+    return rows
 
 
 def controller(path='/customer/Lev9/SASMeta/MetadataServer/MetadataServer.sh'):
@@ -80,7 +97,7 @@ def test_direct_main_invocation_uses_source_lines_and_preserves_unknown_columns(
     assert r['type']['value']=='SAS Web Application Server: Blue'
     assert r['operands']['value']=='start'
     assert r['run_as']['value'] is None and r['depends_on']['value'] is None
-    assert r['script']['sources'][0]['line']==5
+    assert any(source['path']=='/customer/Lev9/sas.servers' and source['line']==5 for source in r['script']['sources'])
     assert any(r['script']['value'] is None for r in rows)  # incomplete overall list
     assert not any(r['script']['value'] for r in model(startup_facts(controller(path),host='remote')).services('node-a'))
 

@@ -22,7 +22,10 @@ def select_web_interfaces(rows):
         label=rules['interactive'].get(context)
         reason='Custom or insufficiently classified endpoint; retain for review.'
         category='unclassified'
-        if tail and tail in rules['interactive_paths'].get(context,[]):
+        if row['url'].get('root_endpoint_confirmed') is False:
+            category='origin_without_product_endpoint'
+            reason='Configured server origin without evidence that its root is this product\'s entry endpoint.'
+        elif tail and tail in rules['interactive_paths'].get(context,[]):
             category='web_interface';reason='Known recorded interactive entry path.'
             label=label or product
         elif label and not tail:
@@ -34,7 +37,7 @@ def select_web_interfaces(rows):
         elif value and context and not tail and product in rules['interactive'].values():
             category='web_interface';reason='Custom context with an explicitly mapped interactive product.'
         entry={'url':row['url'],'product':row['product'],'category':category,
-               'included':category!='technical_endpoint','classification_status':'functional_catalogue_assessment',
+               'included':category not in {'technical_endpoint','origin_without_product_endpoint'},'classification_status':'functional_catalogue_assessment',
                'reason':reason,'rule_source':{**rule_source,'context':context,'entry_path':tail},
                'user_authorization_checked':False,'http_test_performed':False}
         if category=='web_interface' and not product and label:
@@ -44,7 +47,8 @@ def select_web_interfaces(rows):
                 'interpretation_source':entry['rule_source']}
             entry['display_product']=row['product']
         elif category=='unclassified':
-            row['url']['highlight']=True
+            # Audience/availability uncertainty does not invalidate a sourced
+            # configuration value. Preserve this field's own evidence state.
             row['url']['audience_review_reason']=reason
         if entry['included']:selected.append(row)
         audit.append(entry)

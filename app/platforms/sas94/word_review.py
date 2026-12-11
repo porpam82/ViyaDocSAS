@@ -155,12 +155,8 @@ def structural_repair(root, settings):
     for id in ends.keys()-starts.keys():
         mark=ends[id];mark.getparent().remove(mark)
         changes.append({'repair':'remove_orphan_bookmark_end','id':id})
-    update=settings.find(W+'updateFields')
-    if update is not None: settings.remove(update)
-    update=etree.Element(W+'updateFields',{W+'val':'false'})
-    boundary=next((n for n in settings if etree.QName(n).localname in
-                   {'hdrShapeDefaults','footnotePr','endnotePr','compat','docVars','rsids'}),None)
-    settings.insert(settings.index(boundary) if boundary is not None else len(settings),update)
+    from ...documents.integrity import set_update_fields
+    set_update_fields(settings, False)
     changes.append({'repair':'disable_open_time_field_update','value':False,'fields_retained':True})
     return changes
 
@@ -483,8 +479,8 @@ def review(source, output, *, reuse_lasr_host=False, library_review=False, archi
     from ...documents.confidentiality import validate_docx_confidentiality
     confidentiality = validate_docx_confidentiality(parts)
     output.parent.mkdir(parents=True,exist_ok=True)
-    with ZipFile(output,'x') as z:
-        for info in infos:z.writestr(info.filename,parts[info.filename],compress_type=info.compress_type)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     return {'source':str(source),'source_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
         'output':str(output),'output_sha256':hashlib.sha256(output.read_bytes()).hexdigest(),
         'structural_repairs':repairs,'property_containers_reordered':corrected,'value_changes':values,
@@ -536,8 +532,8 @@ def paginate(source, output, pagination):
     assert update is None or update.get(W+'val') in {'false','0','off'}
     from ...documents.confidentiality import validate_docx_confidentiality
     confidentiality = validate_docx_confidentiality(parts)
-    with ZipFile(output,'x') as z:
-        for info in infos:z.writestr(info.filename,parts[info.filename],compress_type=info.compress_type)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     return {'toc':changes,'pages':pagination['pages'],'source_sha256':pagination['source_sha256'],
             'output_sha256':hashlib.sha256(output.read_bytes()).hexdigest(),'open_time_update':False,
             'confidentiality':confidentiality}

@@ -147,6 +147,8 @@ class RepositoryData:
         self.records.extend(self.query_records())
         self.backup_policies = self.backup_policy_records()
         self.records.extend(row for row in self.backup_policies if row.get('property') == 'BackupLocation')
+        from .deployment_backup import local_vaults
+        self.local_deployment_vaults = local_vaults(self)
 
     def backup_policy_records(self):
         """Bind current policy to an evidenced Metadata instance, not snapshots."""
@@ -358,6 +360,12 @@ class RepositoryData:
                 for row in related:
                     row['path'].update(status='conflict', highlight=True, candidates=sorted(paths),
                                        reason='Current backup policy and Metadata properties disagree; neither value is selected as effective.')
+        for vault in self.local_deployment_vaults:
+            if self.scope.belongs(vault['host'],host):
+                result.append({'product':'SAS Deployment Backup and Recovery Tool — Local Vault',
+                    'product_id':'svrbakupevm_local','property':'backupserver.vault.dir',
+                    'component_id':vault['configuration_file'],'path':dict(vault),
+                    'evidence':[vault],'required':False})
         # Evidence of an installed product is not evidence of a repository path.
         expected = {p.get('product_id') for p in self.r.rows('products', host)
                     if p.get('status') in self.scope.accepted and p.get('product_id') in PRODUCTS}
@@ -402,10 +410,11 @@ class RepositoryData:
 
     def report_rows(self, host):
         """Project the location inventory while retaining all findings in rows()."""
+        from .product_names import normalize_product_row
         output = []
         unique = {}
         for original in self.rows(host):
-            row = deepcopy(original)
+            row = normalize_product_row(original)
             record = row['path']
             usable = (record.get('status') in self.scope.accepted
                       and repository_path(record.get('value')))
@@ -426,6 +435,9 @@ class RepositoryData:
                 target['required'] = target.get('required', False) or row.get('required', False)
                 for field in ('evidence',):
                     target[field].extend(item for item in row.get(field, []) if item not in target[field])
+                for audit in row.get('naming_audit', []):
+                    if audit not in target.setdefault('naming_audit', []):
+                        target['naming_audit'].append(audit)
                 for field in ('sources', 'fact_ids'):
                     target['path'].setdefault(field, [])
                     target['path'][field].extend(item for item in record.get(field, [])
@@ -453,6 +465,7 @@ class RepositoryData:
                 'source_template_sha256': catalog()['source_template_sha256'],
                 'unassigned_properties': [r for r in self.records if not any(self.assigned(r, h['host']) for h in hosts)],
                 'metadata_backup_policy': self.backup_policies,
+                'local_deployment_vaults': self.local_deployment_vaults,
                 'metadata_manifest_records': self.metadata_manifest_records,
                 'deployment': self.scope.topology,
                 'limitations': ['Recorded directory properties do not prove filesystem existence, permissions, service health or exhaustive repository discovery.',
@@ -556,9 +569,8 @@ def revise_repositories(bundle, base_docx, output_docx):
     if expected != actual:
         raise ValueError('Content outside SAS Product Repositories changed.')
     parts['word/document.xml'] = final; output.parent.mkdir(parents=True, exist_ok=True)
-    with ZipFile(output, 'x', ZIP_DEFLATED) as z:
-        for name, data in parts.items():
-            z.writestr(name, data)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     return {'document': str(output.resolve()), 'page_mapping': model.mapping(),
             'validation': {'status': 'passed', 'replaced_body_ranges': [[a, b] for a, b, _ in patches],
                            'other_body_xml_byte_identical': True, 'other_zip_members_byte_identical': True,

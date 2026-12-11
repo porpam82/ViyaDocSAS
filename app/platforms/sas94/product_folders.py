@@ -183,6 +183,9 @@ class ProductFolderData:
             for fact in original.get('fact_ids', []):
                 if fact not in record['fact_ids']:
                     record['fact_ids'].append(fact)
+            for audit in original.get('naming_audit', []):
+                if audit not in record.setdefault('naming_audit', []):
+                    record['naming_audit'].append(deepcopy(audit))
         aliases = list(dict.fromkeys(alias for original in records
                                     for alias in original.get('answer_key_aliases', [])))
         if aliases:
@@ -194,6 +197,7 @@ class ProductFolderData:
 
     def rows(self, host):
         from .report import _missing
+        from .product_names import normalize_product_record
         observed = self.entries(host)
         if not observed:
             # No inventory is a collection gap, not proof that this server has
@@ -205,6 +209,9 @@ class ProductFolderData:
         for index, entry in enumerate(observed):
             if not entry['visible']:
                 continue
+            # Resolve persisted edits using the original identity before applying
+            # presentation aliases. The installed/licensed inventories stay raw.
+            entry = dict(entry, product=normalize_product_record(entry['product']))
             source = entry['source_record']
             product = entry['product'].get('value')
             location = entry['location'].get('value')
@@ -338,9 +345,8 @@ def revise_product_folders(bundle, base_docx, output_docx):
         if i not in changed and before[a:b] != final[c:d]:
             raise ValueError('Content outside Product Bundle folders changed.')
     parts['word/document.xml'] = final; output.parent.mkdir(parents=True, exist_ok=True)
-    with ZipFile(output, 'x', ZIP_DEFLATED) as z:
-        for name, data in parts.items():
-            z.writestr(name, data)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     return {'document': str(output.resolve()), 'page_mapping': mapping(resolver),
             'validation': {'status': 'passed', 'hosts': checks, 'changed_original_body_indices': changed,
                            'removed_original_body_indices': removed, 'other_body_xml_byte_identical': True,

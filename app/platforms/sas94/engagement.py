@@ -333,9 +333,8 @@ def revise_engagement(bundle, base_docx, output_docx, *, manual_answers=None):
     parts['word/document.xml'] = original[:lo] + serialized[new_spans[start][0]:new_spans[end-1][1]] + original[hi:]
     etree.fromstring(parts['word/document.xml'])
     output.parent.mkdir(parents=True, exist_ok=True)
-    with ZipFile(output, 'x', ZIP_DEFLATED) as z:
-        for name, content in parts.items():
-            z.writestr(name, content)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     mapping = model.mapping()
     mapping['language_only_changes'] = language_changes
     return {'document': str(output.resolve()), 'page_mapping': mapping, 'validation': {

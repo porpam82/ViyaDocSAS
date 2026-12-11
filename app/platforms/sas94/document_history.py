@@ -254,9 +254,8 @@ def revise_document_history(bundle, base_docx, output_docx, *, manual_answers=No
     etree.fromstring(xml)
     parts['word/document.xml'] = xml
     output.parent.mkdir(parents=True, exist_ok=True)
-    with ZipFile(output, 'x', ZIP_DEFLATED) as z:
-        for name, data in parts.items():
-            z.writestr(name, data)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     return {'document': str(output.resolve()), 'page_mapping': mapping, 'validation': {
         'status': 'passed', 'changed_tables': ['T02', 'T03', 'T04'],
         'outside_history_tables_byte_identical': True, 'other_zip_members_byte_identical': True,

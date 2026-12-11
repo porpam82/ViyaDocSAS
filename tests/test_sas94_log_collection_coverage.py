@@ -89,7 +89,9 @@ def test_war_mapping_uses_full_instance_name_and_does_not_mix_hosts(tmp_path):
     assert row['application']=='custom.war' and not row['path']['individual_log_file_verified']
     nodes, _, _ = render(m, 'node-a')
     application_rows = [tr for n in nodes for tr in n.findall('w:tr', NS)
-                        if text_of(tr.findall('w:tc', NS)[0]) == 'Custom']
+                        # Unknown applications keep the literal sourced name;
+                        # generic title-casing is no longer a naming rule.
+                        if text_of(tr.findall('w:tc', NS)[0]) == 'custom.war']
     assert len(application_rows) == 1
     assert application_rows[0].find('w:trPr/w:cantSplit', NS) is not None
 

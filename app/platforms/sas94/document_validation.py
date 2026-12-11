@@ -244,6 +244,7 @@ def validate_document(document, *, fields=None, expected_hosts=None, identity=No
                 _check_package(parts, roots, finding)
                 _check_structure(document_root, body, expected_hosts, finding, checks)
                 _check_technical_tables(document_root, fields, expected_hosts, finding, checks)
+                _check_remaining_technical_tables(document_root, expected_hosts, finding, checks)
                 _check_fields(roots, fields, finding, checks)
                 cover = validate_cover_products(document_root, source_bundle, raise_on_error=False)
                 checks['cover_licence_products'] = cover['expected_products']
@@ -304,6 +305,9 @@ def validate_document(document, *, fields=None, expected_hosts=None, identity=No
 
 
 def _check_package(parts, roots, finding):
+    from ...documents.integrity import validate_docx_integrity
+    for item in validate_docx_integrity(parts, raise_on_error=False)['findings']:
+        finding(item['code'])
     for name, root in roots.items():
         if name.endswith('.rels'):
             owner = '' if name == '_rels/.rels' else name.replace('/_rels/', '/').removesuffix('.rels')
@@ -442,6 +446,62 @@ def _check_technical_tables(root, fields, expected_hosts, finding, checks):
             if not meaningful:
                 row = duplicates[-1][0]
                 finding('DUPLICATE_TECHNICAL_ROW', table=row['table'], row=row['row'])
+
+
+def _check_remaining_technical_tables(root, expected_hosts, finding, checks):
+    """Validate column contracts independently of the renderer's own mapping."""
+    from .product_names import canonical_name
+    from .product_urls import valid_url
+    headers = {
+        ('Service Type', 'Script Location', 'Operands', 'Run As', 'Depends On'): 'services',
+        ('SASLIBRARY', 'SAS Engine', 'Location/Connection'): 'libraries',
+        ('SAS Library', 'SAS Engine', 'Location/Connection'): 'libraries',
+        ('SAS Product', 'URL'): 'urls',
+    }
+    service_diagnostics = re.compile(
+        r'(?i)(?:flow unresolved|declared conditional reference|external source or eval|'
+        r'sas\.servers(?:\.(?:pre|mid))?:[0-9]+|\$\{?[A-Za-z_]|start[0-9]+_tag)')
+    counts = Counter()
+    for number, table in enumerate(root.findall('.//w:tbl', NS), 1):
+        rows = table.findall('w:tr', NS)
+        if not rows:
+            continue
+        header = tuple(text_of(cell).strip() for cell in rows[0].findall('w:tc', NS))
+        family = headers.get(header)
+        if not family:
+            continue
+        counts[family] += 1
+        checks['technical_tables'] += 1
+        seen = set()
+        for index, row in enumerate(rows[1:], 1):
+            cells = row.findall('w:tc', NS)
+            if len(cells) != len(header):
+                finding('TECHNICAL_TABLE_COLUMN_COUNT', table=number, row=index)
+                continue
+            values = tuple(text_of(cell).strip() for cell in cells)
+            checks['technical_rows'] += 1
+            if any(_DIAGNOSTIC.search(value) for value in values):
+                finding('DIAGNOSTIC_IN_TECHNICAL_COLUMN', table=number, row=index)
+            if family == 'services':
+                if any(service_diagnostics.search(value) for value in values[:3]):
+                    finding('SERVICE_INTERNAL_EXPRESSION', table=number, row=index)
+                if values[1] not in {'', MISSING} and not _location_valid('configuration_files', values[1]):
+                    finding('SERVICE_SCRIPT_LOCATION_INVALID', table=number, row=index, column=2)
+            elif family == 'urls':
+                if values[1] != MISSING and not valid_url(values[1]):
+                    finding('PRODUCT_URL_INVALID', table=number, row=index, column=2)
+            if family in {'services', 'urls'} and canonical_name(values[0]) != values[0]:
+                finding('PRODUCT_NAME_NOT_CANONICAL', table=number, row=index, column=1)
+            # Relative filesystem values and credential-free remote connection
+            # descriptions are valid library configuration. Their source/field
+            # evidence and yellow status are checked by _check_fields.
+            if values in seen and any(value not in {'', MISSING} for value in values):
+                finding('DUPLICATE_TECHNICAL_ROW', table=number, row=index)
+            seen.add(values)
+    if expected_hosts is not None:
+        for family, expected in (('services', expected_hosts), ('libraries', 1), ('urls', 1)):
+            if counts[family] != expected:
+                finding('MANDATORY_TECHNICAL_TABLE_MISSING', family=family)
 
 
 def _check_highlight(node, record, finding, **coordinates):

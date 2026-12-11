@@ -89,11 +89,11 @@ def test_no_hosts_and_capacity_are_explicit_without_silent_truncation():
     assert Image.open(BytesIO(diagram_png(mapping))).height > 1432
 
 
-def test_targeted_change_preserves_controlled_styles_and_other_document_sections(tmp_path):
+def test_targeted_change_preserves_controlled_styles_and_other_document_sections(tmp_path, constructed_sas94_template):
     bundle=example();out=tmp_path/'architecture.docx'
-    result=revise_architecture(bundle,DEFAULT_TEMPLATE,out)
+    result=revise_architecture(bundle,constructed_sas94_template,out)
     assert result['validation']['evidence_coverage']=='partial'
-    with ZipFile(DEFAULT_TEMPLATE) as z: old={n:z.read(n) for n in z.namelist()}
+    with ZipFile(constructed_sas94_template) as z: old={n:z.read(n) for n in z.namelist()}
     with ZipFile(out) as z: new={n:z.read(n) for n in z.namelist()}
     for name in ['word/styles.xml', 'word/numbering.xml', 'word/theme/theme1.xml']:
         assert old[name] == new[name]
@@ -111,10 +111,10 @@ def test_targeted_change_preserves_controlled_styles_and_other_document_sections
     with pytest.raises(ValueError,match='formatting'): _format_audit([a],[b])
 
 
-def test_full_generation_and_targeted_revision_share_diagram(tmp_path):
+def test_full_generation_and_targeted_revision_share_diagram(tmp_path, constructed_sas94_template):
     bundle=example();full=tmp_path/'full.docx';target=tmp_path/'target.docx'
     result=generate_report(bundle,full)
-    revise_architecture(bundle,DEFAULT_TEMPLATE,target)
+    revise_architecture(bundle,constructed_sas94_template,target)
     assert result['architecture_mapping']['hosts'][0]['hostname']['value']=='node-a.example.org'
     with ZipFile(full) as a,ZipFile(target) as b:
         assert a.read('word/media/architecture-panel-1.png')==b.read('word/media/architecture-panel-1.png')

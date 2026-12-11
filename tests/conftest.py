@@ -6,6 +6,29 @@ from .support import package_bytes
 
 
 @pytest.fixture
+def constructed_sas94_template(tmp_path):
+    """Valid construction-stage template for isolated targeted-revision tests.
+
+    The controlled binary intentionally remains unchanged. Raw-template settings
+    are known to be invalid; the normal generator constructs this property before
+    serialization. Targeted revisions must receive a valid baseline and preserve
+    its unrelated bytes, never silently repair a pre-existing corrupt report.
+    """
+    from zipfile import ZipFile
+    from lxml import etree
+    from app.documents.integrity import set_update_fields, write_docx
+    from app.platforms.sas94.template import DEFAULT_TEMPLATE
+    with ZipFile(DEFAULT_TEMPLATE) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    settings = etree.fromstring(parts['word/settings.xml'])
+    set_update_fields(settings, True)
+    parts['word/settings.xml'] = etree.tostring(settings, xml_declaration=True, encoding='UTF-8', standalone=True)
+    output = tmp_path / 'constructed-template.docx'
+    write_docx(parts, output)
+    return output
+
+
+@pytest.fixture
 def questionnaire():
     """Simulate a technician filling the currently offered blank questionnaire."""
     from openpyxl import load_workbook

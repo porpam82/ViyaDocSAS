@@ -198,9 +198,9 @@ def revise_toc(source, output, pagination=None):
             assert etree.tostring(masked, method='c14n') == protected
     data = etree.tostring(root, xml_declaration=True, encoding='UTF-8', standalone=True)
     output.parent.mkdir(parents=True, exist_ok=True)
-    with ZipFile(output, 'x') as archive:
-        for info, content in parts:
-            archive.writestr(info, data if info.filename == 'word/document.xml' else content)
+    from ...documents.integrity import write_docx
+    write_docx({info.filename: data if info.filename == 'word/document.xml' else content
+                for info, content in parts}, output)
     mapping.update(source_sha256=digest, document_sha256=hashlib.sha256(output.read_bytes()).hexdigest(),
         validation={'non_toc_xml_unchanged': not mapping['bookmark_repairs'],
                     'non_toc_content_and_formatting_unchanged': True, 'other_zip_members_unchanged': True,

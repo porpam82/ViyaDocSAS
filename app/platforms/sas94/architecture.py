@@ -496,8 +496,8 @@ def revise_architecture(bundle,base_docx,output_docx):
     confidentiality = sanitize_docx(parts, source_records=bundle.get('sources', []))
     architecture_check = validate_architecture(parts, mapping)
     output.parent.mkdir(parents=True,exist_ok=True)
-    with ZipFile(output,'x',ZIP_DEFLATED) as z:
-        for name,content in parts.items(): z.writestr(name,content)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     confidentiality['validation'] = validate_docx_confidentiality(output)
     artifacts = write_diagram_artifacts(mapping, output)
     return {'document':str(output.resolve()),'page_mapping':mapping,'architecture_artifacts':artifacts,'validation':{

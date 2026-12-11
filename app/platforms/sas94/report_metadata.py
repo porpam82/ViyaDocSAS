@@ -115,7 +115,9 @@ def project(objects, out):
                 out.event('report_metadata_note_parse_limits',object_id=o.get('Id'),count=len(warnings))
             for row in rows:
                 k=row['key'];v=row.get('value')
-                if note_allowed(k,cls) and v not in (None,'') and safe_value(v)==v:
+                explicit_empty_vault = (o.tag == 'SoftwareComponent' and cls == 'svrbakupevm'
+                                        and k == 'svrbakupevm.shared.vault.dir' and v == '')
+                if note_allowed(k,cls) and (v not in (None,'') or explicit_empty_vault) and safe_value(v)==v:
                     out.record('report_metadata_properties', {'object_id':o.get('Id'),'object_type':o.tag,
                         'class_identifier':cls,'key':k,'value':v,'property_line':row['line'],'textstore_id':note.get('Id')},
                         host=None,evidence_class='configured_metadata',**xml_ref(note,'StoredText'))

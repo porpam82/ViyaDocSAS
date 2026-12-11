@@ -44,6 +44,33 @@ function jquote(s,    out,i,ch) {
     return out "\""
 }
 
+# BusyBox awk can split a physical record at NUL before exposing $0. Map NUL to
+# the already forbidden SOH byte in a fixed read-only utility, then reject it.
+# No source value becomes code. A single command makes close() observe tr's
+# failure, unlike a POSIX tr|wc pipeline whose final status can hide that failure.
+function s94_shell_quote(value,    result,i,ch,quote) {
+    quote=sprintf("%c",39);result=quote
+    for(i=1;i<=length(value);i++) {
+        ch=substr(value,i,1)
+        result=result (ch==quote ? quote "\\" quote quote : ch)
+    }
+    return result quote
+}
+function s94_original_byte_command(path,    command) {
+    command="LC_ALL=C tr '\\000' '\\001' 2>/dev/null"
+    if(path!="" && path!="-")command=command " < " s94_shell_quote(path)
+    return command
+}
+function s94_original_bytes_safe(path,    command,record,read_status,close_status,valid) {
+    if(length(s94_nul)>0)return 1
+    if(path=="" || path=="-")return 0
+    command=s94_original_byte_command(path);valid=1
+    while((read_status=(command | getline record))>0)
+        if(index(record,sprintf("%c",1)))valid=0
+    close_status=close(command)
+    return valid && read_status==0 && close_status==0
+}
+
 function safe(s,    lower) {
     s = s ""
     if (length(s) > 8192 || s ~ /[\001-\010\013\014\016-\037\177]/ ||

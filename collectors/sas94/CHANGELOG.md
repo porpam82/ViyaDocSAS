@@ -1,4 +1,27 @@
-# CHANGELOG — SAS94 Collector v5.2.58
+# CHANGELOG — SAS94 Collector v5.2.59
+
+## v5.2.59 — Report-quality corrections
+
+- Narrow observed-log filename classification; executable names containing
+  `_log` do not establish logging destinations. Explicit logging configuration
+  and genuine log files remain supported.
+- Capture documented public service operands and bounded service/source evidence
+  without executing management scripts or evaluating shell expressions.
+- Capture sanitized startup-directory evidence for context-specific library
+  resolution; preserve unresolved relative paths when a base is unproved.
+- Preserve successful explicit-empty Common Vault settings distinctly from failed
+  queries. Project only required local backup configuration fields in both
+  collection modes; never copy backup contents or raw BackupServer.ini.
+- Preserve complete licence discovery and existing archive/CLI interfaces.
+- Correct BusyBox AWK portability and reject NUL from original file/stdin bytes
+  before projection, preserving source lines and DTD/entity rejection.
+
+These sources are consumed by the shared CLI/web processing engine. The release
+regression gate and report DOCX integrity gate are mandatory. Validation evidence
+for this candidate is recorded separately; historical results below apply only
+to the named previous version.
+
+## v5.2.58
 
 Data: 7 de dezembro de 2026. Base: v5.2.56 mais as correções já realizadas na
 v5.2.57. Os arquivos anteriores permanecem intactos.

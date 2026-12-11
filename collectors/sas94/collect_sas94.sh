@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN S94_CAPTURE_CWD S94_CAPTURE_PROBE S94_CAPTURE_STATUS S94_CAPTURE_EXIT_CODE S94_CAPTURE_OUTPUT_FILE ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.58
+VERSION=5.2.59
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -847,14 +847,19 @@ hash_file() {
   case $HASH in *[!0-9a-fA-F]*) HASH=; return 1;; esac
 }
 inventory() {
+  inventory_executable=null
+  if [ -f "$1" ] && [ ! -L "$1" ]; then
+    inventory_executable=false
+    [ ! -x "$1" ] || inventory_executable=true
+  fi
   if [ -n "${S94_DISCOVERY_OUTCOMES:-}" ]; then
     case $1 in /*) printf 'outcome\t%s\t%s\t%s\t%s\t%s\n' "$1" "$6" "$7" "$3" "$2" >> "$S94_DISCOVERY_OUTCOMES";; esac
   fi
-  S94_FILE=$1 S94_BYTES=$2 S94_HASH=$3 S94_RULE=$4 S94_ROLES=$5 S94_FILE_STATUS=$6 S94_REASON=$7 S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+  S94_FILE=$1 S94_BYTES=$2 S94_HASH=$3 S94_RULE=$4 S94_ROLES=$5 S94_FILE_STATUS=$6 S94_REASON=$7 S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED S94_FILE_EXECUTABLE=$inventory_executable \
   S94_CONTENT_PATH=${8:-} S94_CONTENT_KIND=${9:-} S94_CONTENT_PARSER=${10:-} S94_FILE_MTIME=${11:-} S94_FILES_REPORT=$OUT/reports/collected-files.txt \
   awk -f "$JSON_AWK" -f - >> "$OUT/evidence/files.jsonl" <<'AWK'
 BEGIN {
- n=ENVIRON["S94_BYTES"]; h=ENVIRON["S94_HASH"]; r=ENVIRON["S94_RULE"]; lifecycle=""; mtime=ENVIRON["S94_FILE_MTIME"]
+ n=ENVIRON["S94_BYTES"]; h=ENVIRON["S94_HASH"]; r=ENVIRON["S94_RULE"]; lifecycle=",\"executable_by_collector\":" ENVIRON["S94_FILE_EXECUTABLE"]; mtime=ENVIRON["S94_FILE_MTIME"]
  if(r=="operational_log_inventory")lifecycle=",\"modified_epoch\":" (mtime~/^[0-9]+$/?mtime:"null") ",\"content_read\":false"
  if(r~/^lifecycle_(reference|historical_candidate|payload)$/) {sub(/^lifecycle_/,"",r);lifecycle=",\"lifecycle\":" jquote(r)}
  p=ENVIRON["S94_CONTENT_PATH"]; cs=p!=""?"sanitized_fields":"not_exported"
@@ -1599,7 +1604,54 @@ AWK
       event source_classification partial classification_failed_source_retained "$pf_path"
     fi
   fi
-  if [ "$FILE_CONTENT" = original ]; then
+  pf_context_level_present= pf_level_hadoop_present=
+  case $pf_path in */WorkspaceServer/WorkspaceServer.sh)
+    pf_library_context=${pf_path%/WorkspaceServer/WorkspaceServer.sh}
+    pf_context_level_present= pf_level_hadoop_present=
+    if [ -f "$pf_library_context/level_env.sh" ]; then
+      pf_context_level_present=true
+    elif [ -r "$pf_library_context" ] && [ -x "$pf_library_context" ] && \
+         [ ! -e "$pf_library_context/level_env.sh" ] && [ ! -L "$pf_library_context/level_env.sh" ]; then
+      pf_context_level_present=false
+    fi
+    pf_library_level=${pf_library_context%/*}
+    if [ -f "$pf_library_level/hadoop_env.sh" ]; then
+      pf_level_hadoop_present=true
+    elif [ -r "$pf_library_level" ] && [ -x "$pf_library_level" ] && \
+         [ ! -e "$pf_library_level/hadoop_env.sh" ] && [ ! -L "$pf_library_level/hadoop_env.sh" ]; then
+      pf_level_hadoop_present=false
+    fi
+    # Original-content archives still need this captured filesystem observation;
+    # the offline parser must not guess file absence from an incomplete inventory.
+    if [ "$FILE_CONTENT" = original ]; then
+      if (ulimit -f 1024 2>/dev/null || :; S94_SOURCE=$pf_path S94_SOURCE_SHA=$pf_hash S94_SOURCE_BYTES=$pf_read S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+        S94_LIBRARY_CONTEXT_LEVEL_PRESENT=$pf_context_level_present S94_LIBRARY_HADOOP_PRESENT=$pf_level_hadoop_present \
+        awk -v mode=library_presence -f "$JSON_AWK" -f "$FILES_AWK" "$S94_PRIVATE/input") > "$S94_PRIVATE/library-presence.jsonl" 2> "$S94_PRIVATE/library-presence.err"; then
+        append_facts "$OUT/collection/sas_configuration/facts.jsonl" "$S94_PRIVATE/library-presence.jsonl" || event library_presence partial observation_output_unavailable "$pf_path"
+      else event library_presence partial observation_unavailable "$pf_path"
+      fi
+    fi
+  ;; esac
+  case $pf_path in */level_env.sh)
+    pf_service_directory=${pf_path%/*}
+    pf_service_hadoop_present=
+    if [ -f "$pf_service_directory/hadoop_env.sh" ]; then
+      pf_service_hadoop_present=true
+    elif [ -d "$pf_service_directory" ] && [ -r "$pf_service_directory" ] && [ -x "$pf_service_directory" ] && \
+         [ ! -e "$pf_service_directory/hadoop_env.sh" ] && [ ! -L "$pf_service_directory/hadoop_env.sh" ]; then
+      pf_service_hadoop_present=false
+    fi
+    if (ulimit -f 1024 2>/dev/null || :; S94_SOURCE=$pf_path S94_SOURCE_SHA=$pf_hash S94_SOURCE_BYTES=$pf_read S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+      S94_SERVICE_HADOOP_PRESENT=$pf_service_hadoop_present \
+      awk -v mode=service_source_presence -f "$JSON_AWK" -f "$FILES_AWK" "$S94_PRIVATE/input") > "$S94_PRIVATE/service-source-presence.jsonl" 2> "$S94_PRIVATE/service-source-presence.err"; then
+      append_facts "$OUT/collection/services/facts.jsonl" "$S94_PRIVATE/service-source-presence.jsonl" || event service_source_presence partial observation_output_unavailable "$pf_path"
+    else event service_source_presence partial observation_unavailable "$pf_path"
+    fi
+  ;; esac
+  # BackupServer.ini can contain unrelated database credentials. Its newly
+  # introduced source is always a selected sanitized projection, including
+  # original-content mode; a local vault never requires copying those secrets.
+  if [ "$FILE_CONTENT" = original ] && [ "$pf_mode" != deployment_backup ]; then
     pf_parser=$pf_mode
     if export_original_file "$S94_PRIVATE/input" "ficheiros$pf_path" "$pf_parser" "$pf_path" file; then
       inventory "$pf_path" "$FSIZE" "$pf_hash" "$pf_rule" "$pf_roles" completed original_copy_complete_parse_in_application "$EXPORTED_ORIGINAL" original "$pf_parser"
@@ -1610,6 +1662,7 @@ AWK
   fi
   case $pf_mode in sid|registry_text|registry_history|registry_xml_history) pf_domain=sas_installation;; grid) pf_domain=grid;; startup|service_control) pf_domain=services;; *) pf_domain=sas_configuration;; esac
   if (ulimit -f 16384 2>/dev/null || :; S94_SOURCE=$pf_path S94_SOURCE_SHA=$pf_hash S94_SOURCE_BYTES=$pf_read S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+    S94_LIBRARY_CONTEXT_LEVEL_PRESENT=$pf_context_level_present S94_LIBRARY_HADOOP_PRESENT=$pf_level_hadoop_present \
     awk -v mode="$pf_mode" -f "$JSON_AWK" -f "$FILES_AWK" "$S94_PRIVATE/input") > "$S94_PRIVATE/file-facts.jsonl" 2> "$S94_PRIVATE/parse.err"; then
     pf_state=completed pf_reason=interpreted_allowlist_review_parse_status
     if ! awk 'index($0,"\"key\":\"collection.file_parse\"") {seen=1; if(index($0,"\"status\":\"completed\"")) ok=1} END {exit !(seen && ok)}' "$S94_PRIVATE/file-facts.jsonl"; then

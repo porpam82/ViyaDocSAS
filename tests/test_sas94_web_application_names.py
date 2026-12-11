@@ -33,11 +33,11 @@ def test_recorded_legal_name_overrides_catalogue_only_for_owning_host(tmp_path):
     assert other['recorded_legal_name'] is None
 
 
-def test_unknown_name_is_readable_without_inventing_a_known_sas_product():
+def test_unknown_name_preserves_the_only_reliable_identifier():
     b = inventory('/site/Web/WebAppServer/Custom/sas_webapps/customer.invoicePortal.war\n')
     row, = LogData(Resolver(b, {})).web_application_rows('node-a')
-    assert row['product'] == 'Customer Invoice Portal'
-    assert row['application_name']['basis'] == 'readable_identifier_inference'
+    assert row['product'] == 'customer.invoicePortal.war'
+    assert row['application_name']['basis'] == 'unmapped_identifier_preserved'
     assert row['application_name']['recorded_legal_name'] is None
 
 

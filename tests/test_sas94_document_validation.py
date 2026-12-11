@@ -125,6 +125,33 @@ def test_valid_draft_is_available_with_genuine_missing_optional_and_review_value
     assert rendered['validation']['document_validation'] == audit
 
 
+@pytest.mark.parametrize('change,code', [
+    ('service_diagnostic', 'SERVICE_INTERNAL_EXPRESSION'),
+    ('service_internal_operand', 'SERVICE_INTERNAL_EXPRESSION'),
+    ('invalid_url', 'PRODUCT_URL_INVALID'),
+    ('noncanonical_product', 'PRODUCT_NAME_NOT_CANONICAL'),
+    ('duplicate_library', 'DUPLICATE_TECHNICAL_ROW'),
+])
+def test_remaining_table_contracts_are_checked_in_actual_docx(generated, tmp_path, change, code):
+    document, rendered, _ = generated
+    def alter(root, _parts):
+        if change.startswith('service_'):
+            target = table(root, 'Depends On').findall('w:tr', NS)[1].findall('w:tc', NS)
+            column = 0 if change == 'service_diagnostic' else 2
+            replace_text(target[column], 'SAS Service declared conditional reference; flow unresolved'
+                         if column == 0 else 'start2_tag')
+        elif change in {'invalid_url', 'noncanonical_product'}:
+            target = table(root, 'URL').findall('w:tr', NS)[1].findall('w:tc', NS)
+            replace_text(target[1 if change == 'invalid_url' else 0],
+                         'not an endpoint' if change == 'invalid_url' else 'SAS Dm Lineage')
+        else:
+            target = table(root, 'Location/Connection')
+            original = target.findall('w:tr', NS)[1]
+            replace_text(original.find('w:tc', NS), 'Synthetic Library')
+            target.append(deepcopy(original))
+    rejected(mutate(tmp_path, document, alter), rendered, code)
+
+
 def test_normal_generation_contains_no_postprocessing_dependency_for_property_order_or_page_refresh(generated):
     document, rendered, _ = generated
     assert rendered['validation']['property_order_repairs']['word/document.xml'] > 0

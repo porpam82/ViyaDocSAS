@@ -406,7 +406,9 @@ class ConfigurationData:
                 product,path = row['cells']['product'],row['cells']['path']
                 groups.setdefault(group,[]).append({'product':product.get('value') or MISSING,'product_record':product,
                     'path':path,'answer_key':path['answer_key'],'component':None,'required_file':None,'origin_table':455})
-        return [(name, groups[name]) for name in data['group_order'] if name in groups]
+        from .product_names import normalize_product_row
+        return [(name, [normalize_product_row(row) for row in groups[name]])
+                for name in data['group_order'] if name in groups]
 
     def mapping(self):
         supported = {s['kind'] for s in catalog()['specifications']} | {'metadata_server', POSTGRESQL_DATA_SERVER}
@@ -548,8 +550,8 @@ def revise_configuration(bundle, base_docx, output_docx):
     if expected != actual:
         raise ValueError('Content outside Key Configuration Files changed.')
     parts['word/document.xml']=final; output.parent.mkdir(parents=True,exist_ok=True)
-    with ZipFile(output,'x',ZIP_DEFLATED) as z:
-        for name,data in parts.items():z.writestr(name,data)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     return {'document':str(output.resolve()),'page_mapping':model.mapping(),
             'validation':{'status':'passed','replaced_body_ranges':[[a,b] for a,b,_ in patches],
                           'other_body_xml_byte_identical':True,'other_zip_members_byte_identical':True,'formatting':audits,

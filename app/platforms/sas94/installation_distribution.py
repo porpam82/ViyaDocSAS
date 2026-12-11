@@ -314,8 +314,8 @@ def revise_distribution(bundle,base_docx,output_docx,*,manual_answers=None):
     serialized=etree.tostring(tree,encoding='UTF-8');new=body_child_spans(serialized)
     parts['word/document.xml']=before[:lo]+serialized[new[start][0]:new[start+len(replacements)-1][1]]+before[hi:]
     etree.fromstring(parts['word/document.xml']);output.parent.mkdir(parents=True,exist_ok=True)
-    with ZipFile(output,'x',ZIP_DEFLATED) as z:
-        for n,data in parts.items():z.writestr(n,data)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     return {'document':str(output.resolve()),'page_mapping':model.mapping(),'validation':{
         'status':'passed','outside_installation_blocks_xml_byte_identical':True,'other_zip_members_byte_identical':True,
         'formatting':formatting,'base_document_sha256':hashlib.sha256(Path(base_docx).read_bytes()).hexdigest(),

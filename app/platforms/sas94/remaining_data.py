@@ -41,6 +41,10 @@ def unique(rows):
                 for alias in v.get('account_aliases',[]):
                     if alias not in found[key][k].setdefault('account_aliases',[]):
                         found[key][k]['account_aliases'].append(alias)
+                for field in ('naming_audit', 'fact_ids', 'evidence_classes'):
+                    for item in v.get(field, []):
+                        if item not in found[key][k].setdefault(field, []):
+                            found[key][k][field].append(item)
         else:found[key]=row
     return list(found.values())
 
@@ -68,6 +72,10 @@ class RemainingData:
         return rows
 
     def product(self,oid,host=None,_seen=None):
+        from .product_names import normalize_product_record
+        return normalize_product_record(self._product(oid,host,_seen))
+
+    def _product(self,oid,host=None,_seen=None):
         seen=set(_seen or ())
         if oid in seen:return missing('Cyclic Metadata product relationship; product ownership is unresolved.')
         seen.add(oid)
@@ -76,7 +84,7 @@ class RemainingData:
             return rec(SERVER_LABELS[cls],self.m.sources(oid),'Standard product label for the recorded SAS Metadata class.')
         refs=[t for t in self.m.targets(oid,'DescriptiveComponent') if t != oid and t in self.m.ids('SoftwareComponent')]
         if len(refs)==1:
-            label=self.product(refs[0],host,seen)
+            label=self._product(refs[0],host,seen)
             if label.get('value'):return rec(label['value'],[label,*self.m.refs(oid,'DescriptiveComponent')],'Recorded deployed-to-descriptive component association.')
         products=[p for p in self.r.rows('products',host) if p.get('product_id')==cls and p.get('evidence_class')=='installation_registry'
                   and p.get('status') in self.scope.accepted]
@@ -185,40 +193,8 @@ class RemainingData:
         return sorted(unique(rows),key=lambda r:(r['server'].get('value') or '',r['product'].get('value') or ''))
 
     def libraries(self):
-        rows=[]
-        for oid in self.m.ids('SASLibrary'):
-            name=self.m.attr(oid,'Name');engine=self.m.attr(oid,'Engine');locations=[]
-            for target in self.m.targets(oid,'UsingPackages'):
-                path=self.m.attr(target,'DirectoryName')
-                if path.get('value'):
-                    value=rec(path['value'],[path,*self.m.refs(oid,'UsingPackages',target)],'Exact library directory; unresolved bases are not prefixed.')
-                    if not path['value'].startswith('/'):
-                        value.update(highlight=True,reason='The recorded directory is not absolute; its base has not been established.')
-                    locations.append(value)
-            connections=self.m.targets(oid,'LibraryConnection')
-            for c in connections:
-                h=self.m.attr(c,'HostName');p=self.m.attr(c,'Port');n=self.m.attr(c,'Name')
-                if c in self.m.ids('SASClientConnection'):
-                    remote=self.m.attr(c,'RemoteAddress')
-                    addresses=[v for v in (h,remote) if v.get('value')]
-                    if any(v.get('status')=='conflict' for v in (h,remote)):
-                        h=missing('Conflicting Metadata connection address attributes.')
-                    elif addresses:
-                        h=self.m.record(addresses,[v['value'] for v in addresses],
-                            'HostName / RemoteAddress of this library SASClientConnection; no name or cross-library host inference.')
-                if h.get('value') and re.fullmatch(r'[0-9]+',str(p.get('value') or '')) and 0<int(p['value'])<65536:
-                    label=n.get('value') or h['value']
-                    if not label.lower().startswith('connection:'):label='Connection: '+label
-                    locations.append(rec(label+'\nHost: '+h['value']+'\nPort: '+str(p['value']),
-                        [h,p,*([n] if n.get('value') else []),*self.m.refs(oid,'LibraryConnection',c)],'Recorded library connection attributes; no database connectivity test.'))
-                else:
-                    self.issues.append({'section':'libraries','object_id':oid,'connection_id':c,
-                        'reason':'Library connection has no unambiguous address and valid port.',
-                        'sources':[h,p,*self.m.refs(oid,'LibraryConnection',c)]})
-            location=rec('\n'.join(v['value'] for v in locations),locations,'All collected directory/connection references for this library.') if locations else missing('Library location or connection details were not collected.')
-            if any(v.get('highlight') for v in locations):location.update(highlight=True,reason='At least one library path is relative.')
-            rows.append({'name':name,'engine':engine,'location':location})
-        return sorted(unique(rows),key=lambda r:r['name'].get('value') or '')
+        from .library_locations import libraries
+        return libraries(self)
 
     def identities(self):
         from .identity_data import identities
@@ -384,7 +360,9 @@ class RemainingData:
         return unique(rows)
 
     def urls(self):
-        from .product_urls import valid_url, context_rows, relative_url, management_rows, reconcile_management_labels
+        from .product_urls import (valid_url, context_rows, relative_url, management_rows,
+                                  reconcile_management_labels, root_endpoint, application_url)
+        from .product_names import normalize_product_record
         rows=[]
         for row in self.r.inventory.get('endpoints',[]):
             value=row.get('url')
@@ -406,7 +384,8 @@ class RemainingData:
                         if label.get('value'):matches.append(rec(label['value'],[label,context,row],
                             'Exact URL path boundary matched to this host\'s recorded application context root; no name inferred from the URL.'))
                     if matches:product=self.m.record(matches,[m['value'] for m in matches],'Unambiguous recorded application context association.')
-                rows.append({'product':product,'url':rec(value,row,'Exact collected application endpoint; no live URL test.')})
+                rows.append({'product':product,'url':root_endpoint(rec(value,row,
+                    'Exact collected application endpoint; no live URL test.'), source='untyped_root_uri')})
         for cid in self.m.ids('TCPIPConnection'):
             proto=self.m.attr(cid,'CommunicationProtocol');host=self.m.attr(cid,'HostName');port=self.m.attr(cid,'Port');service=self.m.attr(cid,'Service')
             protocol=str(proto.get('value') or '').lower()
@@ -419,8 +398,9 @@ class RemainingData:
             if not valid:continue
             owners=self.m.owners(cid,'SourceConnections')
             for owner in owners:
-                rows.append({'product':self.product(owner),'url':rec(url,[proto,host,port,service,*self.m.refs(owner,'SourceConnections',cid)],
-                        'Assembled from explicit registered protocol, host, port and service. No live URL test.')})
+                rows.append({'product':self.product(owner),'url':root_endpoint(rec(url,[proto,host,port,service,*self.m.refs(owner,'SourceConnections',cid)],
+                        'Assembled from explicit registered protocol, host, port and service. No live URL test.'),
+                        confirmed=True, source='owning_registered_connection_service')})
         rows.extend(context_rows(self))
         rows.extend(management_rows(self))
         for (oid,key),observations in self.m.properties.items():
@@ -429,8 +409,10 @@ class RemainingData:
             valid=valid_url(value.get('value'))
             label=self.m.prop(oid,key.removesuffix('url')+'legal.name')
             rows.append({'product':label if label.get('value') else self.product(oid),
-                         'url':value if valid else relative_url(self,oid,key,value,rows)})
+                         'url':application_url(self,oid,key,value) if valid else relative_url(self,oid,key,value,rows)})
         rows = reconcile_management_labels(self, rows)
+        for row in rows:
+            row['product'] = normalize_product_record(row['product'])
         # Enrich URL-only legacy logs from an exact independently owned URL,
         # retaining both sources. Never associate applications by port alone.
         for row in rows:
@@ -447,6 +429,10 @@ class RemainingData:
                     'Report owner supplied the product display name for this exact collected URL; not a Metadata ownership query.')
                 approved['previous_product']=row['product']
                 row['product']=approved
+            row['product']=normalize_product_record(row['product'])
+        # An independently configured endpoint retains its classification when
+        # an identical legacy URI/origin row is merged into its source evidence.
+        rows.sort(key=lambda row: row['url'].get('root_endpoint_confirmed') is False)
         return sorted(unique(rows),key=lambda r:(r['product'].get('value') or '',r['url'].get('value') or ''))
 
     def support_sites(self):
@@ -490,6 +476,5 @@ class RemainingData:
             self.product_version('SAS Visual Analytics Services'),self.product_version('SAS Visual Data Builder')]
 
     def backup(self):
-        return [self.property('svrbakupevm','svrbakupevm.shared.vault.dir'),
-                self.property('svrbakupevm','svrbakupevm.retention.period.days'),
-                self.product_version('SAS Deployment Backup and Recovery Tool')]
+        from .deployment_backup import backup
+        return backup(self)

@@ -7,6 +7,7 @@ import pytest
 from app import config, db, jobs
 from app.platforms.sas94.cover import CoverCapacityError
 from app.platforms.sas94.document_validation import DocumentValidationError
+from app.documents.integrity import DocxIntegrityError
 from tests.support import package_bytes
 
 SENTINEL = 'CONFIDENTIAL_SYNTHETIC_EXCEPTION_DETAIL'
@@ -23,6 +24,7 @@ SENTINEL = 'CONFIDENTIAL_SYNTHETIC_EXCEPTION_DETAIL'
     (CoverCapacityError(SENTINEL), 'cover_capacity'),
     (DocumentValidationError({'findings': [{'code': 'duplicate_technical_row', 'severity': 'critical'}]}),
      'document_validation'),
+    (DocxIntegrityError([{'code': 'DOCX_SETTINGS_ORDER_INVALID'}]), 'document_integrity'),
 ])
 @pytest.mark.parametrize('stage', ['extract', 'render'])
 def test_failure_audit_distinguishes_known_types_without_exception_text(tmp_path, monkeypatch, error, expected, stage):
@@ -59,6 +61,8 @@ def test_failure_audit_distinguishes_known_types_without_exception_text(tmp_path
         assert 'quota de disco' in row['error']
     elif expected == 'document_validation':
         assert 'duplicate_technical_row' in row['error']
+    elif expected == 'document_integrity':
+        assert 'DOCX_SETTINGS_ORDER_INVALID' in row['error']
 
 
 def test_exception_message_cannot_impersonate_a_document_validation_code(tmp_path, monkeypatch):

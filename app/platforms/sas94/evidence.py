@@ -559,10 +559,13 @@ def _derive_query_configuration(bundle, context, objects, attributes, types, con
 
 
 _FILE_RECORD_CONTEXT_FIELDS = {
+    'sas.service.source_effects': ('kind', 'name', 'statement_line'),
+    'sas.library_startup': ('kind', 'name', 'statement_line'),
     'sas.log_locations': ('appender', 'property', 'record_type'),
     'system.resource_limits': ('domain', 'limit_type', 'item'),
     'collection.file_parse': ('mode',),
     'sas.metadata_backup': ('record_type', 'configuration_element', 'property'),
+    'sas.deployment_backup': ('record_type', 'property'),
     'sas.logging.appenders': ('record_type', 'appender'),
     'sas.logging.references': ('record_type', 'owner_type', 'owner', 'target_appender'),
     'sas.environment_references': ('record_type', 'environment_element', 'interface_type'),
@@ -821,7 +824,9 @@ KEY_ALIASES = {
 COLLECTION_CATEGORIES = {'sas.products': 'products', 'sas.hotfixes': 'hotfixes',
                          'sas.startup.services': 'startup_services',
                          'sas.startup.statements': 'startup_statements',
+                         'sas.service.source_effects': 'service_source_effects',
                          'sas.service.actions': 'service_actions',
+                         'sas.service.runtime_identity': 'service_runtime_identities',
                          'sas.startup.assessment': 'startup_assessments',
                          'sas.components': 'discovered_components',
                          'sas.web_application_inventory': 'web_application_inventory',

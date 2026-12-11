@@ -1,4 +1,16 @@
-# Validação — SAS94 Collector v5.2.58
+# Validação — SAS94 Collector v5.2.59
+
+Esta versão é uma candidata local. A validação de qualidade usa a matriz em
+`docs/sas94/SPECIFICATION_TRACEABILITY.json`, o comando
+`scripts/specification_regression.py` e a validação Microsoft Open XML SDK em
+desenvolvimento/CI. Os resultados da execução atual e da aceitação SAS real ficam
+em armazenamento privado; não são os totais históricos abaixo.
+
+Uma abertura nativa no Microsoft Word sem recuperação continua sendo um requisito
+de aceitação separado. Nem a geração do DOCX, nem a conversão para PDF substituem
+essa verificação. Não há publicação ou implantação de produção autorizada.
+
+## Registo histórico — v5.2.58
 
 A validação executa o Collector real em POSIX sh, através de terminais PTY e de
 execuções não interativas. Os programas SAS e os comandos LSF/PM são simulados

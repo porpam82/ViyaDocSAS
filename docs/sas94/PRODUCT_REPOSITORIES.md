@@ -223,7 +223,22 @@ and sources remain available in `metadata_backup_policy` and
 Direct manifest repository paths remain attributed diagnostic observations.
 They are not silently substituted for the previously approved Metadata backup
 row, relabelled as live-verified repositories, or used as a shared deployment
-vault. An empty configured shared vault remains a genuine separate gap.
+vault. An explicitly empty shared-vault property is handled separately by
+section 10 under [BACKUP.md](BACKUP.md); an absent or inaccessible property
+remains a genuine gap.
+
+### Local deployment backup vault
+
+The report owner's 11 December backup requirement permits a separate optional
+`SAS Deployment Backup and Recovery Tool — Local Vault` row in this existing
+location inventory. Its only source is the source-backed, host-scoped
+`backupserver.vault.dir` projection from current `Backup/BackupServer.ini`.
+It establishes a configured local location, not existence or backup success.
+Different configuration instances remain distinct; same-instance conflicts are
+retained in the mapping and excluded from the optional Word projection.
+No default is invented from a missing INI or an assumed configuration level.
+This row never substitutes for the Common Vault or Metadata backup location.
+The field allowlist and regression contract are documented in [BACKUP.md](BACKUP.md).
 
 ### Executable section contract
 

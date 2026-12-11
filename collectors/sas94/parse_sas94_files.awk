@@ -1,5 +1,5 @@
 # POSIX awk projections of bounded, read-only SAS configuration evidence.
-# Load sas94_json.awk first. Input is exactly one already-bounded file on stdin.
+# Load sas94_json.awk first. Input is one already-bounded named file or stdin.
 # Modes: cfg, properties, response, xml, registry_text, sid, sas, log, pam, grid,
 # httpd, postgresql, pg_hba, pg_ident, limits, nsswitch, shell_env, java_wrapper.
 # suggestions emits only validated Metadata TSV suggestions for the wizard.
@@ -10,6 +10,21 @@ BEGIN {
     f_limit = 20000
     f_occurrence_limit = 1000
     for (f_i = 0; f_i < 256; f_i++) f_ord[sprintf("%c", f_i)] = f_i
+    if (!length(s94_nul) && (ARGC==1 || (ARGC==2 && ARGV[1]=="-"))) {
+        # Protect stdin before BusyBox's ordinary reader can split NUL records.
+        # NUL-free lines retain exactly the same final-newline convention as the
+        # ordinary input rule. A transformed forbidden byte is never evidence.
+        f_byte_command=s94_original_byte_command("")
+        while((f_byte_read=(f_byte_command | getline f_byte_line))>0)
+            f_text=f_text f_byte_line "\n"
+        f_byte_close=close(f_byte_command)
+        if(f_byte_read!=0 || f_byte_close!=0)f_error="original_input_byte_guard_failed"
+        exit
+    }
+}
+
+FNR==1 {
+    if(!s94_original_bytes_safe(FILENAME))f_error="unsafe_original_input_bytes_or_read_failure"
 }
 
 {
@@ -48,10 +63,13 @@ END {
         else if (mode == "limits") f_limits()
         else if (mode == "nsswitch") f_nsswitch()
         else if (mode == "grid") f_grid()
-        else if (mode == "shell_env") f_shell_environment()
+        else if (mode == "shell_env") { f_shell_environment(); f_library_startup(); f_service_source_effects() }
+        else if (mode == "library_presence") f_library_presence()
+        else if (mode == "service_source_presence") f_service_source_presence()
         else if (mode == "service_control") { f_shell_environment(); f_service_control() }
-        else if (mode == "startup") f_startup()
+        else if (mode == "startup") { f_startup(); f_service_readiness() }
         else if (mode == "java_wrapper") f_java_wrapper()
+        else if (mode == "deployment_backup") f_configuration()
         else if (mode == "cfg" || mode == "properties" || mode == "response" || mode == "suggestions") f_configuration()
         else f_error = "unsupported_parser_mode"
     }
@@ -191,6 +209,16 @@ function f_allowed(k,    l) {
 }
 
 function f_setting(k, v, locator, line,    obj,l) {
+    if (mode == "deployment_backup") {
+        if (tolower(source) !~ /\/backup\/backupserver[.]ini$/ ||
+            k !~ /^backupserver[.](vault[.]dir|workspace[.]dir|tier[.]name|host[.]alias)$/) return
+        if (!safe(v) || !safe(k) || v == "" || v ~ /[[:cntrl:]$`@]|(^|\/)\.\.($|\/)/ ||
+            (k ~ /[.]dir$/ && v !~ /^\//) ||
+            (k ~ /[.](name|alias)$/ && v !~ /^[A-Za-z0-9_.-]+$/)) { f_partial=1; f_omitted++; return }
+        obj="{\"record_type\":\"local_configuration\",\"property\":" jquote(k) ",\"value\":" jquote(v) ",\"runtime_tested\":false}"
+        f_emit("sas.deployment_backup", obj, "file_configuration", locator, line)
+        return
+    }
     if (mode == "suggestions" && tolower(k) ~ /^(metaserver|metaport|metarepository)$/ && !safe(v))
         f_suggestion_conflicts[tolower(k)] = 1
     if (!f_allowed(k) || !safe(v) || !safe(k) || (f_install_properties && !f_literal(v))) {
@@ -590,6 +618,9 @@ function f_shell_environment(    n,i,s,k,rhs,kind,start,continued,suffix,value,o
         sub(suffix, "", rhs)
         if (!f_shell_rhs(rhs)) { f_shell_omit(k, "unsupported_expression_or_statement_not_executed", start); continue }
         value = f_shell_value
+        if (kind == "path" && !f_service_source_safe(value)) {
+            f_shell_omit(k, "sensitive_path_expression_not_exported", start);continue
+        }
         if (kind == "jvm") { f_shell_jvm(k, value, start); continue }
         if (kind == "spawner_options") { f_shell_spawner(k, value, start); continue }
         if (kind == "path" && f_shell_dynamic && f_path_expression(value)) {
@@ -611,6 +642,200 @@ function f_shell_environment(    n,i,s,k,rhs,kind,start,continued,suffix,value,o
     }
 }
 
+# A bounded source projection for library startup directories. This accepts
+# selected assignments, source edges and cd statements; no command is run.
+# Completeness is independent of the broader environment parser. An unfamiliar
+# statement prevents the application from resolving a library through this file.
+function f_library_expression(s,    q) {
+    s=f_trim(s)
+    if (!f_service_source_safe(s)) return ""
+    # LAUNCHER_DIR is a projection token for the exact dirname idiom below,
+    # never an assumed value for a similarly named user environment variable.
+    if (s ~ /\$\{?LAUNCHER_DIR/) return ""
+    f_lib_quoted=0;q=substr(s,1,1)
+    if (q=="\"" || q=="'") {
+        if (substr(s,length(s),1)!=q) return ""
+        s=substr(s,2,length(s)-2);f_lib_quoted=1
+        if (index(s,q) || s ~ /\\/) return ""
+        # Single-quoted variables/backticks are literal, not expandable paths.
+        if (q=="'" && s ~ /[$`]/) return ""
+    } else if (s ~ /[[:space:]'"\\]/ && s !~ /^`dirname \$0`\/[A-Za-z0-9_.\/-]+$/) return ""
+    if (q!="'" && s ~ /^`dirname \$0`\//) s="$LAUNCHER_DIR/" substr(s,14)
+    if (f_startup_expression(s)) return s
+    if (!f_lib_quoted || !safe(s) || s !~ /^\/[A-Za-z0-9_.\/ +:-]+$/) return ""
+    return s
+}
+function f_library_statement(kind,key,value,line,extra) {
+    f_emit("sas.library_startup", "{\"kind\":" jquote(kind) ",\"name\":" jquote(key) ",\"statement_line\":" (line+0) ",\"expression\":" jquote(value) extra "}",
+           "literal_source_not_executed", "Library startup projection:" kind, line)
+}
+function f_library_presence(    extra,present) {
+    if (source !~ /\/WorkspaceServer\/WorkspaceServer[.]sh$/) return
+    extra=""
+    present=ENVIRON["S94_LIBRARY_CONTEXT_LEVEL_PRESENT"]
+    if (present ~ /^(true|false)$/) extra=extra ",\"context_level_file_present\":" present
+    present=ENVIRON["S94_LIBRARY_HADOOP_PRESENT"]
+    if (present ~ /^(true|false)$/) extra=extra ",\"level_hadoop_file_present\":" present
+    if (extra!="") f_library_statement("presence","","",1,extra)
+}
+function f_library_startup(    base,n,i,s,k,rhs,v,a,b,test,ok,kind,j,tail,line,extra,present,aq,bq,tq,size) {
+    base=source; sub(/^.*\//,"",base)
+    if (base !~ /^(WorkspaceServer|appservercontext_env|level_env|hadoop_env)([_]usermods)?[.]sh$/) return
+    n=split(f_text,f_lib_lines,"\n"); j=0
+    for (i=1;i<=n;i++) {
+        s=f_trim(f_lib_lines[i]); if (s=="" || s ~ /^#/) continue
+        f_lib_code[++j]=s; f_lib_line[j]=i
+    }
+    n=j;ok=1
+    size=ENVIRON["S94_SOURCE_BYTES"]
+    if (size !~ /^[0-9]+$/ || (size+0!=length(f_original_text) && size+0!=length(f_original_text)-1)) ok=0
+    for (i=1;i<=n;i++) {
+        s=f_lib_code[i];line=f_lib_line[i]
+        if (!f_service_source_safe(s) || s ~ /<<|\r/) {ok=0;continue}
+        # SAS's literal argument-quoting tail has no directory or environment
+        # side effect before exec. Match the entire ordered tail, not keywords.
+        if (base=="WorkspaceServer.sh" && s=="Quoteme() {") {
+            tail=""
+            for (j=i;j<=n;j++) {v=f_lib_code[j];gsub(/[[:space:]]+/," ",v);tail=tail (j==i?"":"\n") v}
+            if (tail != "Quoteme() {\nif [ $# -gt 1 ]; then\nquoteme=\"\\\"$*\\\"\"\nelse\nquoteme=$1\nfi\n}\ncmd=\"$SAS_COMMAND $USERMODS_OPTIONS \"\nfor arg in \"$@\" ; do\nQuoteme $arg\ntmp=\"$quoteme\"\ncmd=\"$cmd $tmp\"\ndone\neval exec $cmd") ok=0
+            break
+        }
+        if (s ~ /^if \[ -f .* \]; then$/) {
+            test=s;sub(/^if \[ -f /,"",test);sub(/ \]; then$/,"",test)
+            test=f_library_expression(test);tq=f_lib_quoted
+            a=f_lib_code[i+1];sub(/^[.] /,"",a);a=f_library_expression(a);aq=f_lib_quoted
+            if (test=="" || a=="" || test!=a || tq!=aq || f_lib_code[i+1] !~ /^[.] /) {ok=0;continue}
+            b="";bq=0
+            if (f_lib_code[i+2]=="else" && f_lib_code[i+4]=="fi") {
+                b=f_lib_code[i+3];sub(/^[.] /,"",b);b=f_library_expression(b);bq=f_lib_quoted
+                if (b=="" || f_lib_code[i+3] !~ /^[.] /) {ok=0;continue};i+=4
+            } else if (f_lib_code[i+2]=="fi") i+=2
+            else {ok=0;continue}
+            f_library_statement("source_if_file","",a,line,",\"expression_quoted\":" (aq?"true":"false") ",\"else_expression\":" jquote(b) ",\"else_expression_quoted\":" (bq?"true":"false"));continue
+        }
+        if (s ~ /^[.] /) {
+            rhs=s;sub(/^[.] /,"",rhs);v=f_library_expression(rhs)
+            if (v=="") ok=0;else f_library_statement("source","",v,line,",\"expression_quoted\":" (f_lib_quoted?"true":"false"))
+            continue
+        }
+        if (s ~ /^cd[[:space:]]+/) {
+            rhs=s;sub(/^cd[[:space:]]+/,"",rhs);v=f_library_expression(rhs)
+            if (v=="") ok=0;else f_library_statement("cd","",v,line,",\"expression_quoted\":" (f_lib_quoted?"true":"false"))
+            continue
+        }
+        if (s ~ /^export [A-Za-z_][A-Za-z0-9_]*( [A-Za-z_][A-Za-z0-9_]*)*$/) continue
+        if (s=="SHOSTNAME=`hostname | awk -F. '{ printf $1 }'`") continue
+        if (s ~ /^(export )?[A-Za-z_][A-Za-z0-9_]*=/) {
+            sub(/^export /,"",s);k=s;sub(/=.*/,"",k);rhs=substr(s,length(k)+2)
+            if (k ~ /^(IFS|CDPATH|ENV|BASH_ENV|SHELLOPTS)$/) {ok=0;continue}
+            if (k ~ /^(LEVEL_ROOT|APPSERVER_ROOT|CONFIGDIR)$/) {
+                v=f_library_expression(rhs)
+                if (v=="") {ok=0;continue}
+                f_library_statement("assignment",k,v,line,"")
+                continue
+            }
+            if (!f_shell_rhs(rhs)) {ok=0;continue}
+            v=f_shell_value
+            a=v;gsub(/\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/,"",a)
+            if (f_shell_dynamic && a ~ /[$}{]/) {ok=0;continue}
+            continue
+        }
+        if (base=="WorkspaceServer.sh" && s ~ /^exec \$SAS_COMMAND( "\$@")?$/ && i==n) continue
+        ok=0
+    }
+    extra=",\"complete\":" (ok?"true":"false") ",\"runtime_verified\":false"
+    if (base=="WorkspaceServer.sh") {
+        present=ENVIRON["S94_LIBRARY_CONTEXT_LEVEL_PRESENT"]
+        if (present ~ /^(true|false)$/) extra=extra ",\"context_level_file_present\":" present
+        present=ENVIRON["S94_LIBRARY_HADOOP_PRESENT"]
+        if (present ~ /^(true|false)$/) extra=extra ",\"level_hadoop_file_present\":" present
+    }
+    f_library_statement("assessment","","",1,extra)
+}
+
+# A complete mutation/source projection used only to qualify controller source
+# effects. Assignment values are omitted unless needed as technical paths. This
+# does not execute source files or claim the resulting environment is observed.
+function f_service_source_safe(s,    lower) {
+    lower=tolower(s)
+    # Match explicit private identifiers/markers, not a directory word or a
+    # supported product name such as SASPrivateJavaRuntimeEnvironment.
+    return safe(s) && lower !~ /password|passwd|metapass|secret|token|credential|private.?key|access.?key/ &&
+        lower !~ /(^|[^[:alnum:]])private_/ &&
+        lower !~ /\$\{?private(\}|[^[:alnum:]_]|$)/ &&
+        lower !~ /(^|[[:space:]])private[[:space:]]*=/
+}
+function f_service_effect(kind,name,expression,line,extra) {
+    # Identifiers and source/path expressions can themselves contain private
+    # information. An omitted operation makes the entire effect proof incomplete;
+    # dropping its name must never look like an unchanged controller state.
+    if (tolower(name)=="private" || !f_service_source_safe(name) || !f_service_source_safe(expression) || !f_service_source_safe(extra)) {
+        f_service_effect_omitted=1;return
+    }
+    f_emit("sas.service.source_effects", "{\"kind\":" jquote(kind) ",\"name\":" jquote(name) ",\"statement_line\":" (line+0) ",\"expression\":" jquote(expression) ",\"effective_state_verified\":false,\"scope\":\"literal_source_not_executed\"" extra "}",
+           "literal_source_not_executed", "Service source effects:" kind, line)
+}
+function f_service_source_presence(    present) {
+    if (source !~ /\/level_env[.]sh$/) return
+    present=ENVIRON["S94_SERVICE_HADOOP_PRESENT"]
+    if (present ~ /^(true|false)$/)
+        f_service_effect("presence","","hadoop_env.sh",1,",\"present\":" present)
+}
+function f_service_source_effects(    n,i,j,s,k,rhs,v,rest,ok,size,line,a,b,test,aq,bq,tq,expr,extra) {
+    n=split(f_text,f_se_lines,"\n");j=0
+    for(i=1;i<=n;i++) {
+        s=f_trim(f_se_lines[i]);if(s=="" || s ~ /^#/)continue
+        f_se_code[++j]=s;f_se_line[j]=i
+    }
+    n=j;ok=1;f_service_effect_omitted=0;size=ENVIRON["S94_SOURCE_BYTES"]
+    if(size !~ /^[0-9]+$/ || (size+0!=length(f_original_text) && size+0!=length(f_original_text)-1))ok=0
+    for(i=1;i<=n;i++) {
+        s=f_se_code[i];line=f_se_line[i]
+        if(s ~ /<<|\r/ || !f_service_source_safe(s)) {ok=0;continue}
+        if(s ~ /^if \[ -f .* \]; then$/) {
+            test=s;sub(/^if \[ -f /,"",test);sub(/ \]; then$/,"",test)
+            test=f_library_expression(test);tq=f_lib_quoted
+            a=f_se_code[i+1];sub(/^[.] /,"",a);a=f_library_expression(a);aq=f_lib_quoted
+            if(test=="" || a=="" || test!=a || tq!=aq || f_se_code[i+1] !~ /^[.] /) {ok=0;continue}
+            b="";bq=0
+            if(f_se_code[i+2]=="else" && f_se_code[i+4]=="fi") {
+                b=f_se_code[i+3];sub(/^[.] /,"",b);b=f_library_expression(b);bq=f_lib_quoted
+                if(b=="" || f_se_code[i+3] !~ /^[.] /) {ok=0;continue};i+=4
+            } else if(f_se_code[i+2]=="fi")i+=2
+            else {ok=0;continue}
+            f_service_effect("source_if_file","",a,line,",\"expression_quoted\":" (aq?"true":"false") ",\"else_expression\":" jquote(b) ",\"else_expression_quoted\":" (bq?"true":"false"));continue
+        }
+        if(s ~ /^[.] /) {
+            rhs=s;sub(/^[.] /,"",rhs);v=f_library_expression(rhs)
+            if(v=="")ok=0
+            else f_service_effect("source","",v,line,",\"expression_quoted\":" (f_lib_quoted?"true":"false"))
+            continue
+        }
+        if(s ~ /^export [A-Za-z_][A-Za-z0-9_]*( [A-Za-z_][A-Za-z0-9_]*)*$/)continue
+        # This generated hostname substitution executes in a subshell and only
+        # assigns SHOSTNAME in its parent; its value is deliberately not copied.
+        if(s=="SHOSTNAME=`hostname | awk -F. '{ printf $1 }'`") {
+            f_service_effect("assignment","SHOSTNAME","",line,"");continue
+        }
+        if(s ~ /^(export )?[A-Za-z_][A-Za-z0-9_]*=/) {
+            sub(/^export /,"",s);k=s;sub(/=.*/,"",k);rhs=substr(s,length(k)+2)
+            if(k ~ /^(IFS|CDPATH|PATH|ENV|BASH_ENV|SHELLOPTS|BASHOPTS|GLOBIGNORE|FIGNORE|FUNCNEST|POSIXLY_CORRECT|BASH_COMPAT)$/) {ok=0;continue}
+            if(!f_shell_rhs(rhs)) {ok=0;continue}
+            rest=f_shell_value
+            gsub(/\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/,"",rest)
+            if(f_shell_dynamic && rest ~ /[$}{]/) {ok=0;continue}
+            expr="";extra=""
+            if(k=="SERVER_PID_FILE_NAME" && !f_shell_dynamic && f_shell_value ~ /^[A-Za-z0-9_.-]+$/ && f_shell_value!="." && f_shell_value!="..")
+                extra=",\"literal_filename\":" jquote(f_shell_value)
+            if(k ~ /^(LEVEL_ROOT|APPSERVER_ROOT|CONFIGDIR)$/ || f_shell_kind(k)=="path")expr=f_library_expression(rhs)
+            # Secret values and source text are never part of this projection.
+            f_service_effect("assignment",k,expr,line,extra);continue
+        }
+        ok=0
+    }
+    f_service_effect("assessment","","",(n>0?f_se_line[1]:1),",\"complete\":" (ok && !f_service_effect_omitted?"true":"false") ",\"runtime_verified\":false")
+}
+
 # Startup orchestration is distinct from environment assignments. Keep selected
 # source statements for review, never execute/source the file. Only a simple,
 # unconditional start_servers body can establish automatic membership here.
@@ -625,8 +850,55 @@ function f_startup_expression(v,    rest,name) {
     return rest !~ /[$}{]/
 }
 
-# Export declared labels of literal argument-dispatch cases, not arbitrary code
-# or a claim that every branch will succeed. Nested cases remain separate.
+# A literal public Usage declaration is distinct from dispatch labels (which
+# can include private recursive entry points). This grammar accepts one quoted
+# echo/printf argument or one comment, a script token and a bounded alternative
+# list. It never expands the script token or interprets any command body.
+function f_service_usage(s,line,    v,script,head,tail,format,n,a,i,j,m,words,action,actions,seen) {
+    if (!safe(s) || tolower(s) ~ /password|passwd|metapass|secret|token|credential|private.?key/) return
+    if (s ~ /^#[[:space:]]*/) {
+        sub(/^#[[:space:]]*/, "", s); v=s
+    } else {
+        sub(/[[:space:]]*;[[:space:]]*$/, "", s)
+        if (s ~ /^echo[[:space:]]+/) sub(/^echo[[:space:]]+/, "", s)
+        else if (s ~ /^printf[[:space:]]+/) {
+            sub(/^printf[[:space:]]+/, "", s)
+            format=substr(s,1,6)
+            if (format != "'%s\\n'" && format != "\"%s\\n\"") return
+            if (substr(s,7,1) !~ /[[:space:]]/) return
+            s=f_trim(substr(s,7))
+        } else return
+        if (!f_shell_rhs(s)) return
+        v=f_shell_value
+    }
+    if (tolower(v) !~ /^usage:[[:space:]]+/) return
+    sub(/^[^:]+:[[:space:]]+/, "", v)
+    script=v; sub(/[[:space:]].*$/, "", script)
+    if (!(script ~ /^[A-Za-z0-9_.\/+\-]+$/ || script ~ /^\$(0|[A-Za-z_][A-Za-z0-9_]*)$/ ||
+          script ~ /^\$\{(0|[A-Za-z_][A-Za-z0-9_]*)\}$/)) return
+    v=f_trim(substr(v,length(script)+1))
+    if (substr(v,1,3)=="{-}") v=f_trim(substr(v,4))
+    head=substr(v,1,1);tail=substr(v,length(v),1)
+    if (!((head=="{" && tail=="}") || (head=="[" && tail=="]") || (head=="<" && tail==">"))) return
+    v=substr(v,2,length(v)-2)
+    if (length(v)>2048 || v ~ /[^A-Za-z0-9_|[:space:]-]/) return
+    n=split(v,a,"|"); if (n<1 || n>32) return
+    actions=""
+    for(i=1;i<=n;i++) {
+        action=f_trim(a[i]);gsub(/[[:space:]]+/, " ", action)
+        if (tolower(action) ~ /^(command|commands|option|options|argument|arguments|operand|operands)$/) return
+        m=split(action,words," ");if(m<1 || m>4) return
+        for(j=1;j<=m;j++) if(length(words[j])>64 || words[j] !~ /^[A-Za-z0-9][A-Za-z0-9_-]*$/) return
+        if(action=="") return
+        if(!seen[action]++)actions=actions (actions!=""?",":"") jquote(action)
+    }
+    if(actions!="")f_emit("sas.service.actions","{\"actions\":[" actions "],\"scope\":\"documented_public_usage\",\"complete\":false,\"runtime_tested\":false}",
+        "literal_source_not_executed","Literal public Usage alternatives; script not executed",line)
+}
+
+# Export declared labels of literal argument-dispatch cases separately, not
+# arbitrary code or a claim that every branch will succeed. Nested cases remain
+# separate. A literal Usage projection does not assert runtime availability.
 function f_service_control(    n,i,s,k,rhs,v,level,expression,labels,m,j,a,actions,refs,alias,sensitive) {
     f_partial=1
     if(index(f_text,"<<")) {
@@ -642,7 +914,9 @@ function f_service_control(    n,i,s,k,rhs,v,level,expression,labels,m,j,a,actio
         }
     }
     for(i=1;i<=n;i++) {
-        s=f_trim(f_service_lines[i]);if(s=="" || s ~ /^#/)continue
+        s=f_trim(f_service_lines[i]);if(s=="")continue
+        f_service_usage(s,i)
+        if(s ~ /^#/)continue
         sensitive=(!safe(s) || tolower(s) ~ /password|passwd|metapass|secret|token|credential|private.?key/)
         if(s ~ /^[A-Za-z_][A-Za-z0-9_]*=/) {
             k=s;sub(/=.*/,"",k);rhs=substr(s,length(k)+2)
@@ -678,6 +952,65 @@ function f_service_control(    n,i,s,k,rhs,v,level,expression,labels,m,j,a,actio
     f_emit("sas.service.control_assessment","{\"complete\":false,\"reason\":\"selected_dispatch_labels_only_no_runtime_validation\"}","collection_execution","Dynamic dispatch, aliases and delegated options may require review",1,"inferred")
 }
 
+
+# Recognize the generated PID/log success route without running a probe or
+# collecting logs. Exact parameter-only source grammar is intentional: custom
+# readiness functions remain unsupported rather than being trusted by name.
+function f_service_readiness_line(s,    i,c,q,esc) {
+    s=f_trim(s);q="";esc=0
+    for(i=1;i<=length(s);i++) {
+        c=substr(s,i,1)
+        if(esc) {esc=0;continue}
+        if(c=="\\" && q!="'") {esc=1;continue}
+        if(q!="") {if(c==q)q="";continue}
+        if(c=="\"" || c=="'") {q=c;continue}
+        if(c=="#" && (i==1 || substr(s,i-1,1) ~ /[[:space:]]/))return f_trim(substr(s,1,i-1))
+    }
+    return s
+}
+function f_service_readiness(    n,i,s,k,rhs,value,name,current,depth,size,ok,extra,expected_is_server_up,expected_check_match) {
+    expected_is_server_up="is_server_up()\n{\nMATCH=\nfor st in $RETRY_SERIES\ndo\nsleep $st\nif [ -f \"$SERVER_PID_FILE\" ];\nthen\n{\nMATCH=yes\nbreak;\n}\nfi\ndone\nif [ -z \"$MATCH\" ];\nthen\n{\nreturn 0;\n}\nfi\nSERVER_PID=`cat \"$SERVER_PID_FILE\"`\nCHKLOG=\"`echo $SLOGNAME $SCRIPT_TIME $SHOSTNAME $SERVER_PID | awk '{ printf \"%s_%s-%s-%s_%s_%s.log\", $1, substr($2,1,4),substr($2,5,2),substr($2,7,2), $3, $4 }'`\"\nif [ \"$SCONTEXT\" != \"NULL\" ];\nthen\nCHKLOG=\"${SCONTEXT}_${CHKLOG}\"\nfi\nMATCH=\nfor st in $RETRY_SERIES\ndo\nsleep $st\n$GREP \"$SERVER_UP\" \"$LOGDIR/$CHKLOG\" > /dev/null 2>&1\nif [ \"$?\" -eq 0 ];\nthen\n{\nMATCH=`$GREP \"$SERVER_UP\" \"$LOGDIR/$CHKLOG\" | awk '{ printf \"%s\\n\", $0 }' | ${TAIL}1`;\ncheck_match;\nif [ \"$?\" -eq 1 ];\nthen return 1;\nfi\n}\nfi\ndone\nnew_day_match;\nif [ \"$?\" -eq 1 ];\nthen return 1;\nelse return 0;\nfi\n}\n"
+    expected_check_match="check_match()\n{\nMATCH_TIME=\"`echo $MATCH | awk '{ printf \"%s%s%s%s%s%s\",substr($1,1,4),substr($1,6,2),substr($1,9,2),substr($1,12,2),substr($1,15,2),substr($1,18,2) }'`\"\nif [ $SCRIPT_TIME -le $MATCH_TIME ];\nthen\nreturn 1;\nelse\nreturn 0;\nfi\n}\n"
+    size=ENVIRON["S94_SOURCE_BYTES"]
+    if(size !~ /^[0-9]+$/ || (size+0!=length(f_original_text) && size+0!=length(f_original_text)-1))return
+    n=split(f_text,f_sr_lines,"\n")
+    for(i=1;i<=n;i++) {
+        s=f_service_readiness_line(f_sr_lines[i]);if(s=="")continue
+        if(s ~ /^(is_server_up|check_match)[[:space:]]*\(\)$/) {
+            name=s;sub(/[[:space:]]*\(\)$/,"",name)
+            f_sr_count[name]++;f_sr_start[name]=i
+            current=name;depth=0;f_sr_code[current]=name "()\n";continue
+        }
+        if(current!="") {
+            f_sr_code[current]=f_sr_code[current] s "\n"
+            if(s=="{")depth++
+            if(s=="}" && --depth==0) {f_sr_end[current]=i;current=""}
+        }
+        if(s ~ /^(GREP|TAIL|RETRY_SERIES|SCRIPT_TIME)=/) {
+            k=s;sub(/=.*/,"",k);rhs=substr(s,length(k)+2)
+            f_sr_macro_count[k]++;f_sr_macro_line[k]=i
+            if(k=="SCRIPT_TIME")f_sr_macro_valid[k]=rhs=="`date +%Y%m%d%H%M%S`"
+            else if(f_shell_rhs(rhs) && !f_shell_dynamic) {
+                value=f_shell_value
+                if(k=="GREP")f_sr_macro_valid[k]=(value ~ /^(\/(usr\/)?bin\/)?grep( -a)?$/)
+                if(k=="TAIL")f_sr_macro_valid[k]=(value ~ /^(\/(usr\/)?bin\/)?tail -n $/)
+                if(k=="RETRY_SERIES")f_sr_macro_valid[k]=(value ~ /^[0-9]+( [0-9]+)*$/ && length(value)<512)
+            }
+        }
+    }
+    if(f_sr_count["is_server_up"]!=1 || f_sr_count["check_match"]!=1 ||
+       f_sr_code["is_server_up"]!=expected_is_server_up || f_sr_code["check_match"]!=expected_check_match)return
+    for(k in f_sr_macro_count)if(f_sr_macro_count[k]!=1 || !f_sr_macro_valid[k])return
+    if(f_sr_macro_count["GREP"]!=1 || f_sr_macro_count["TAIL"]!=1 ||
+       f_sr_macro_count["RETRY_SERIES"]!=1 || f_sr_macro_count["SCRIPT_TIME"]!=1)return
+    extra=",\"contract\":\"sas_pid_log_success_path_v1\",\"success_exit_status\":1,\"runtime_executed\":false,\"logs_read\":false" \
+          ",\"complete_probe_source\":true,\"successful_path_only\":true,\"probe_end_line\":" f_sr_end["is_server_up"] \
+          ",\"check_function_line\":" f_sr_start["check_match"] ",\"check_function_end_line\":" f_sr_end["check_match"] \
+          ",\"macro_lines\":{\"GREP\":" f_sr_macro_line["GREP"] ",\"TAIL\":" f_sr_macro_line["TAIL"] \
+          ",\"RETRY_SERIES\":" f_sr_macro_line["RETRY_SERIES"] ",\"SCRIPT_TIME\":" f_sr_macro_line["SCRIPT_TIME"] "}"
+    f_startup_statement("readiness_success_contract","",f_sr_start["is_server_up"],"is_server_up",extra)
+}
+
 function f_startup_statement(kind,text,line,context,details) {
     f_emit("sas.startup.statements", "{\"kind\":" jquote(kind) ",\"text\":" jquote(text) ",\"function\":" jquote(context) details "}",
            "literal_source_not_executed", "Selected startup source statement; not executed", line)
@@ -686,7 +1019,106 @@ function f_startup_statement(kind,text,line,context,details) {
 # Only these technical declarations can participate in a static startup path.
 # Invalid definitions export the variable name, never their omitted contents.
 function f_startup_variable(k) {
-    return k ~ /^(LEVELDIR|SCRIPTDIR|MYPATH|SCRIPT_PRE|SCRIPT_MID|SERVERUSER|STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD|OSTYPE|[A-Z][A-Z0-9_]*_(DIR|CMD|LOGS|CONTEXT))$/
+    return k ~ /^(LEVELDIR|SCRIPTDIR|MYPATH|SCRIPT_PRE|SCRIPT_MID|SERVERUSER|STARTCMD|STOPCMD|RESTARTCMD|STATUSCMD|OSTYPE|ENABLED|PID_FILE|IS_UP|Logmsg|SLOGNAME|LOGDIR|SERVER_UP|SERVER_PID_FILE|SCONTEXT|GREP|TAIL|RETRY_SERIES|SCRIPT_TIME|[A-Z][A-Z0-9_]*_(DIR|CMD|LOGS|CONTEXT|ENABLED))$/
+}
+
+function f_startup_pid_block(first,total,context,    j,s,n,a,line,path,readpath,variant,logcall) {
+    # Exact generated same-service already-running probe. Its inactive/success
+    # paths are modeled later; neither cat nor kill is executed by the parser.
+    if(f_trim(f_lines[first]) !~ /^if[[:space:]]+\[[[:space:]]+-r[[:space:]]/)return 0
+    n=0
+    for(j=first;j<=total && j<first+32;j++) {
+        s=f_trim(f_lines[j]);if(s=="" || s ~ /^#/ || s=="{" || s=="}" || s=="then")continue
+        if(!safe(s) || s ~ /password|secret|credential|token/)return 0
+        sub(/;?[[:space:]]+#.*/,"",s);sub(/;?[[:space:]]*then$/, "",s);sub(/;$/, "",s);s=f_trim(s)
+        a[++n]=s;line[n]=j
+        if(n==1) {
+            if(s !~ /^if \[ -r .* \]$/)return 0
+            path=s;sub(/^if \[ -r /,"",path);sub(/ \]$/,"",path)
+            if(!f_shell_rhs(path) || !f_startup_expression(f_shell_value))return 0
+            path=f_shell_value
+        }
+        if(n==2) {
+            if(s !~ /^pid=`cat .*`$/)return 0
+            readpath=s;sub(/^pid=`cat /,"",readpath);sub(/`$/,"",readpath)
+            if(!f_shell_rhs(readpath) || f_shell_value!=path)return 0
+        }
+        if(n==3 && s !~ /^kill -0 \$pid[[:space:]]*>[[:space:]]*\/dev\/null[[:space:]]+2>&1$/)return 0
+        if(n==4 && s!="if [ $? -eq 0 ]" && s!="if [ \"$?\" -eq 0 ]")return 0
+        if(n==5) {
+            if(s=="return 0")variant="short_circuit"
+            else if(s=="IS_UP=\"true\"")variant="state"
+            else if(s ~ /^\$Logmsg "\$[A-Za-z_][A-Za-z0-9_]*"$/) {logcall=1;continue}
+            else return 0
+        }
+        if(n==6 && logcall) {if(s!="IS_UP=\"true\"")return 0;variant="state"}
+        if(n==6+logcall && s!="fi")return 0
+        if(n==7+logcall) {
+            if(s!="fi")return 0
+            f_startup_statement("runtime_pid_guard","",first,context,",\"path_expression\":" jquote(path) ",\"variant\":" jquote(variant) ",\"log_helper\":" (logcall?"\"$Logmsg\"":"null") ",\"runtime_executed\":false,\"end_line\":" j)
+            return j
+        }
+    }
+    return 0
+}
+
+function f_startup_safe_assignment(rhs,    rest) {
+    if(!f_shell_rhs(rhs))return 0
+    rest=f_shell_value
+    gsub(/\$\{[A-Za-z_][A-Za-z0-9_]*\}|\$[A-Za-z_][A-Za-z0-9_]*/,"",rest)
+    return !f_shell_dynamic || rest !~ /[$}{]/
+}
+
+function f_startup_identity_block(first,total,    j,s,n,a) {
+    if(f_trim(f_lines[first])!="if [ `$WHOAMI` != \"$SERVERUSER\" ];")return 0
+    n=0
+    for(j=first+1;j<=total && j<first+10;j++) {
+        s=f_trim(f_lines[j]);if(s=="" || s ~ /^#/ || s=="then" || s=="{" || s=="}")continue
+        a[++n]=s
+        if(n==1 && s!="su \"$SERVERUSER\" -c \"$0 $1\"")return 0
+        if(n==2 && s!="exit $?")return 0
+        if(n==3) {
+            if(s!="fi")return 0
+            f_startup_statement("controller_identity_guard","",first,"",",\"runtime_executed\":false,\"same_controller_arguments\":true")
+            return j
+        }
+    }
+    return 0
+}
+
+function f_startup_platform_block(first,total,    j,s,k,rhs,a,n,q,patterns,arm,normal) {
+    if(f_trim(f_lines[first])!="case \"$OSTYPE\" in")return 0
+    for(j=first+1;j<=total && j<first+80;j++) {
+        s=f_trim(f_lines[j]);if(s=="" || s ~ /^#/)continue
+        if(s=="esac") {
+            if(patterns=="")return 0
+            f_startup_statement("platform_guard","",first,"",",\"allowed_types\":[" patterns "],\"runtime_executed\":false")
+            return j
+        }
+        if(s==";;") {arm="";continue}
+        if(s ~ /^[A-Za-z0-9_|*[:space:]-]+[)]$/) {
+            arm=s;sub(/[)]$/,"",arm);gsub(/[[:space:]]/,"",arm)
+            if(arm!="*") {
+                n=split(arm,a,"|")
+                for(q=1;q<=n;q++) {
+                    if(a[q]!~/^[A-Za-z0-9_-]+$/)return 0
+                    patterns=patterns (patterns!=""?",":"") jquote(a[q])
+                }
+            }
+            continue
+        }
+        if(arm=="*") {
+            if(s=="exit 1" || s=="echo" || (s ~ /^echo[[:space:]]/ && s !~ /[`;&|<>]/ && safe(s)))continue
+            return 0
+        }
+        if(arm=="" || s!~/^(WHOAMI|TAIL|GREP)=/)return 0
+        k=s;sub(/=.*/,"",k);rhs=substr(s,length(k)+2)
+        if(!f_shell_rhs(rhs) || f_shell_dynamic)return 0
+        if(k=="WHOAMI" && f_shell_value !~ /^(\/usr\/bin\/|\/bin\/)?whoami$/)return 0
+        if(k=="TAIL" && f_shell_value !~ /^(\/usr\/bin\/|\/usr\/xpg4\/bin\/|\/bin\/)?tail -n[ ]+$/)return 0
+        if(k=="GREP" && f_shell_value !~ /^(\/usr\/bin\/|\/bin\/)?grep( -a)?$/)return 0
+    }
+    return 0
 }
 
 function f_startup_invalid_assignment(s,line,context,    name) {
@@ -706,6 +1138,11 @@ function f_startup_guard(s,line,context,    test,op,path,a,n,left,right,neg) {
     test=s;sub(/^if[[:space:]]+\[[[:space:]]+/,"",test)
     sub(/[[:space:]]+\][[:space:]]*;?([[:space:]]*then)?$/,"",test)
     neg=test ~ /^![[:space:]]/;if(neg)sub(/^![[:space:]]+/,"",test)
+    if(test ~ /^-z[[:space:]]+"?\$[A-Za-z_][A-Za-z0-9_]*"?$/) {
+        left=test;sub(/^-z[[:space:]]+/,"",left);left=f_unquote(left)
+        f_startup_statement("list_condition",s,line,context,",\"list_variable\":" jquote(substr(left,2)) ",\"nonempty\":" (neg?"true":"false") ",\"condition_evaluated\":false")
+        return 1
+    }
     if(test ~ /^-[xrdf][[:space:]]/) {
         op=substr(test,1,2);path=test;sub(/^-[xrdf][[:space:]]+/,"",path)
         if(!f_shell_rhs(path) || !f_startup_expression(f_shell_value))return 0
@@ -716,7 +1153,7 @@ function f_startup_guard(s,line,context,    test,op,path,a,n,left,right,neg) {
     if(neg)return 0
     n=split(test,a,/[[:space:]]+/);if(n!=3)return 0
     left=f_unquote(a[1]);op=a[2];right=f_unquote(a[3])
-    if(!((left ~ /^\$\{?(SCRIPT_PRE|SCRIPT_MID)\}?$/ && op=="=" && right ~ /^(YES|NO)$/) ||
+    if(!((left ~ /^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$/ && op ~ /^(=|!=)$/ && right ~ /^[A-Za-z0-9_.-]+$/) ||
          (left=="$OSTYPE" && op=="=" && right ~ /^(rhel|aix|zos|linux)$/) ||
          (left=="$IS_UP" && op=="=" && right ~ /^(true|false)$/) ||
          (left=="$?" && op ~ /^-(eq|ne)$/ && right ~ /^[0-9]+$/)))return 0
@@ -735,6 +1172,32 @@ function f_startup_enumeration(s,line,context,    k,body,a,n,path,pattern) {
     sub(/^(\/bin\/)?echo[[:space:]]+/,"",pattern)
     if(pattern !~ /^[A-Za-z0-9_.?*-]+$/)return 0
     f_startup_statement("instance_enumeration",s,line,context,",\"result_variable\":" jquote(k) ",\"directory_expression\":" jquote(path) ",\"pattern\":" jquote(pattern) ",\"enumeration_executed\":false")
+    return 1
+}
+
+function f_startup_instance_loop(s,line,context,    a,n,iterator,list) {
+    # Retain only a literal iterator over one variable, never shell expansion.
+    if(s !~ /^for[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]+in[[:space:]]+\$[A-Za-z_][A-Za-z0-9_]*;?([[:space:]]+do)?$/)return 0
+    n=split(s,a,/[[:space:]]+/);iterator=a[2];list=a[4]
+    sub(/^\$/, "",list);sub(/;$/, "",list)
+    f_startup_statement("instance_loop","for",line,context,",\"iterator\":" jquote(iterator) ",\"list_variable\":" jquote(list) ",\"loop_executed\":false")
+    return 1
+}
+
+function f_startup_list_assignment(s,line,context,    k,rhs,a,n,left,right,member) {
+    if(s !~ /^[A-Za-z_][A-Za-z0-9_]*=".*"$/)return 0
+    k=s;sub(/=.*/,"",k);rhs=substr(s,length(k)+3,length(s)-length(k)-3)
+    if(rhs=="") {
+        f_startup_statement("list_initialization","",line,context,",\"result_variable\":" jquote(k))
+        return 1
+    }
+    n=split(rhs,a," ");if(n!=2)return 0
+    left=a[1];right=a[2]
+    if(left=="$" k)member=right
+    else if(right=="$" k)member=left
+    else return 0
+    if(member !~ /^\$?[A-Za-z_][A-Za-z0-9_]*$/)return 0
+    f_startup_statement("list_member_declaration","",line,context,",\"result_variable\":" jquote(k) ",\"member_expression\":" jquote(member) ",\"assignment_executed\":false")
     return 1
 }
 
@@ -777,7 +1240,7 @@ function f_startup_command(s,    space,path,action,tail,redirect,pos) {
     return 1
 }
 
-function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_control,seen_start,closed,bad,start_count,j,path,action,refs,obj,dispatch,arm,invoked,external,flow_depth,projection_bad,projection_external,entry,global_braces) {
+function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_control,seen_start,closed,bad,start_count,j,path,action,refs,obj,dispatch,arm,invoked,external,flow_depth,projection_bad,projection_external,entry,global_braces,start_returned) {
     if (index(f_text,"<<")) {
         f_partial=1
         f_emit("sas.startup.assessment", "{\"complete\":false,\"reason\":\"here_document_not_interpreted\"}", "collection_execution", "Startup source requires review",1,"inferred")
@@ -808,6 +1271,7 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
         }
         if(!safe(s) || tolower(s) ~ /password|passwd|metapass|secret|token|credential|private.?key/) {
             f_startup_invalid_assignment(s,i,context)
+            f_startup_statement("unresolved_effect","",i,context)
             f_omitted++;if(context=="start_servers")bad=1;continue
         }
         if(context=="" && s=="case \"$1\" in" && global_control==0)dispatch=1
@@ -818,6 +1282,9 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
             f_startup_statement("entry_dispatch",s,i,context,",\"target\":\"start_servers\",\"action\":\"start\",\"condition_evaluated\":false")
         }
         if(context=="" && dispatch && global_control==1 && s=="esac")dispatch=0
+        if(context=="" && dispatch && global_control==1 && s ~ /^[A-Za-z0-9_*|]+[)]$/) {
+            f_startup_statement("dispatch_arm","",i,context);continue
+        }
         if(s ~ /^[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)[[:space:]]*\{?$/) {
             name=s;sub(/[[:space:]]*\(\).*/,"",name)
             if(context!="") {bad=1;projection_bad=1;f_startup_statement("projection_gap","",i,context,",\"reason\":\"nested_function\"");f_omitted++;continue}
@@ -835,7 +1302,31 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
             if(depth==0) {if(flow_depth) {projection_bad=1;f_startup_statement("projection_gap","",i,context,",\"reason\":\"unbalanced_function_control\",\"control_depth\":" flow_depth)};if(context=="start_servers")closed=1;context=""}
             continue
         }
+        if(context=="start_servers" && start_returned)bad=1
+        if(s ~ /^if \[ "\$[A-Za-z_][A-Za-z0-9_]*" = "\*" \]; then [A-Za-z_][A-Za-z0-9_]*=""; fi$/) {
+            name=s;sub(/^if \[ "\$/,"",name);sub(/".*/,"",name)
+            value=s;sub(/^.*; then /,"",value);sub(/=.*/,"",value)
+            if(name==value) {
+                f_startup_statement("list_no_match_guard","",i,context,",\"result_variable\":" jquote(name))
+                if(context=="start_servers")bad=1
+                continue
+            }
+        }
+        if(context=="") {
+            j=f_startup_identity_block(i,n)
+            if(j) {i=j;continue}
+            j=f_startup_platform_block(i,n)
+            if(j) {i=j;continue}
+        }
+        j=f_startup_pid_block(i,n,context)
+        if(j) {i=j;if(context=="start_servers")bad=1;continue}
+        # Preserve supported inline branch bodies; an else changes reachability.
+        if(s ~ /^(then|else)[[:space:]]+(return[[:space:]]+[0-9]+|\$Logmsg[[:space:]]+"\$[A-Za-z_][A-Za-z0-9_]*")/) {
+            if(s ~ /^else[[:space:]]/)f_startup_statement("call_or_control","else",i,context)
+            sub(/^(then|else)[[:space:]]+/,"",s)
+        }
         if(f_startup_enumeration(s,i,context)) {if(context=="start_servers")bad=1;continue}
+        if(f_startup_list_assignment(s,i,context)) {if(context=="start_servers")bad=1;continue}
         if(s ~ /^(\.|source)[[:space:]]/) {
             rhs=s;sub(/^(\.|source)[[:space:]]+/,"",rhs)
             if(f_shell_rhs(rhs) && f_startup_expression(f_shell_value) && f_shell_value ~ /^(\/|\$)/) {
@@ -851,13 +1342,44 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
             if(context=="start_servers")bad=1
             continue
         }
-        if(s ~ /^return[[:space:]]+[1-9][0-9]*;?$/) {
-            f_startup_statement("return_status",s,i,context)
-            if(context=="start_servers")bad=1
+        if(s ~ /^(return|exit|exec|break|continue)([[:space:];]|$)/) {
+            name=s;sub(/[[:space:];].*/,"",name)
+            value=s;sub(/^[A-Za-z]+[[:space:]]*/,"",value);sub(/;?[[:space:]]*#.*/,"",value);sub(/;$/,"",value);value=f_trim(value)
+            f_startup_statement("flow_termination",name,i,context,",\"exit_status\":" (value ~ /^[0-9]+$/?value:"null"))
+            if(context=="start_servers") {start_returned=1;if(name!="return" || s !~ /^return 0;?$/)bad=1}
             continue
+        }
+        if(s=="echo \"$*\"") {f_startup_statement("output_only","",i,context);continue}
+        if(s==":" || s==":;") {f_startup_statement("no_op","",i,context);continue}
+        if(s ~ /^(unset|read)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*;?$/) {
+            name=s;sub(/^[A-Za-z]+[[:space:]]+/,"",name);sub(/;$/, "",name)
+            f_startup_statement("selection_mutation","",i,context,",\"variable\":" jquote(name))
+            if(context=="start_servers" || context=="")bad=1
+            continue
+        }
+        if(s ~ /^(unset|read|alias|trap|set)([[:space:]]|$)/) {
+            f_startup_statement("projection_gap","",i,context,",\"reason\":\"unsupported_shell_selection_effect\"")
+            bad=1;continue
+        }
+        if(s ~ /^\$Logmsg[[:space:]]+"\$[A-Za-z_][A-Za-z0-9_]*";?$/) {
+            f_startup_statement("output_helper_call","",i,context,",\"target_expression\":\"$Logmsg\"");continue
         }
         if(s ~ /^(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=/) {
             rhs=s;sub(/^export[[:space:]]+/,"",rhs);k=rhs;sub(/=.*/,"",k);rhs=substr(rhs,length(k)+2)
+            if(k=="SCRIPT_TIME" && rhs=="`date +%Y%m%d%H%M%S`") {
+                f_startup_statement("runtime_timestamp_assignment","",i,context,",\"variable\":\"SCRIPT_TIME\",\"runtime_executed\":false")
+                if(context=="start_servers")bad=1
+                continue
+            }
+            if(k=="SHOSTNAME" && rhs ~ /^`hostname \| awk -F[.] '\{ printf \$1 \}'[[:space:]]*`$/) {
+                f_startup_statement("nonselection_assignment","",i,context,",\"variable\":\"SHOSTNAME\"")
+                if(context=="start_servers")bad=1
+                continue
+            }
+            if((k=="SHOSTNAMEUNX" && rhs=="`hostname`") || (k=="SHOSTNAMEZOS" && rhs=="`uname -n`")) {
+                f_startup_statement("nonselection_assignment","",i,context,",\"variable\":" jquote(k))
+                continue
+            }
             if(f_startup_variable(k) &&
                 !((index(rhs,"'") && index(rhs,"$")) || rhs ~ /\\\$/) &&
                 f_shell_rhs(rhs) && f_shell_value!="" && f_startup_expression(f_shell_value)) {
@@ -872,7 +1394,15 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
                     f_startup_vars[k]=value;f_startup_var_lines[k]=i
                 } else f_startup_conflict[k]=1
                 f_startup_statement("assignment",k "=" f_shell_literal_source,i,context,",\"variable\":" jquote(k) ",\"expression\":" jquote(value) ",\"unconditional\":" ((context==""?global_control:flow_depth)==0?"true":"false"))
-            } else {f_startup_invalid_assignment(s,i,context);f_omitted++}
+            } else {
+                if(f_startup_variable(k)) {
+                    f_startup_invalid_assignment(s,i,context)
+                    if(!f_startup_safe_assignment(rhs))f_startup_statement("unresolved_effect","",i,context)
+                } else if(f_startup_safe_assignment(rhs))
+                    f_startup_statement("nonselection_assignment","",i,context,",\"variable\":" jquote(k))
+                else {f_startup_invalid_assignment(s,i,context);f_startup_statement("unresolved_effect","",i,context)}
+                f_omitted++
+            }
             if(context=="start_servers")bad=1
             continue
         }
@@ -891,7 +1421,7 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
                 else flow_depth++
             }
             if(context=="start_servers")bad=1
-            if(!f_startup_guard(s,i,context)) {
+            if(!f_startup_instance_loop(s,i,context) && !f_startup_guard(s,i,context)) {
                 # Unsupported conditions retain only their keyword, not args.
                 name=s;sub(/[[:space:]].*/,"",name);f_startup_statement("control",name,i,context);f_omitted++
             }
@@ -910,6 +1440,7 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
         }
         f_startup_invalid_assignment(s,i,context)
         if(s ~ /^function[[:space:]]/ || s ~ /^[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)/ || s=="}") {projection_bad=1;f_startup_statement("projection_gap","",i,context,",\"reason\":\"unsupported_function_or_block\"")}
+        f_startup_statement("unresolved_effect","",i,context)
         f_omitted++;if(context=="start_servers")bad=1
     }
     # Companions need a proven call from the main controller. Never promote
@@ -1431,7 +1962,8 @@ function f_xml(validate,    i,n,start,end,c,q,tag,trimmed,closing,selfclose,name
                 doctype = 1; doctype_root = "log4j:configuration"; f_xline += f_count_newlines(tag); i += end; continue
             }
             if (mode == "xml_classification" && f_reference_location != "" && !roots && !doctype &&
-                tag ~ /^<!DOCTYPE[[:space:]]+(Component|Themes|Validation|cache|client-cache)[[:space:]]+(SYSTEM[[:space:]]+("[^"<>\[\]]*"|'[^'<>\[\]]*')|PUBLIC[[:space:]]+("[^"<>\[\]]*"|'[^'<>\[\]]*')[[:space:]]+("[^"<>\[\]]*"|'[^'<>\[\]]*'))[[:space:]]*>$/) {
+                !index(tag, "[") && !index(tag, "]") &&
+                tag ~ /^<!DOCTYPE[[:space:]]+(Component|Themes|Validation|cache|client-cache)[[:space:]]+(SYSTEM[[:space:]]+("[^"<>]*"|'[^'<>]*')|PUBLIC[[:space:]]+("[^"<>]*"|'[^'<>]*')[[:space:]]+("[^"<>]*"|'[^'<>]*'))[[:space:]]*>$/) {
                 doctype = 1; doctype_root = tag
                 sub(/^<!DOCTYPE[[:space:]]+/, "", doctype_root); sub(/[[:space:]].*$/, "", doctype_root)
                 f_xline += f_count_newlines(tag); i += end; continue
@@ -1557,7 +2089,7 @@ function f_xml_namespace(name,    k,p,prefix,local,uri,attr,expanded,declared) {
 # the caller must preserve those overrides before using expected_reference.
 function f_xml_reference_location(    low) {
     if (source !~ /^\// || source ~ /[[:cntrl:]]|(^|\/)\.\.?($|\/)/) return ""
-    if (source ~ /\/Web\/WebAppServer\/[^/]+\/sas_webapps\/[^/]+[.]war\//) return "deployed_application"
+    if (source ~ /\/Web\/WebAppServer\/[^\/]+\/sas_webapps\/[^\/]+[.]war\//) return "deployed_application"
     low = tolower(source)
     if (low ~ /\/web\/(geode|backup\/geode[.][0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-[0-9][0-9][.][0-9][0-9][.][0-9][0-9])\/javadoc\/javadoc-images\/example[23]?-cache[.]xml$/) return "geode_documentation"
     return ""
@@ -1607,23 +2139,23 @@ function f_xml_reference_result(    family,decision,reason,obj) {
 function f_nonxml_reference_location(    n,a,name,stem,folder,tail) {
     if (source !~ /^\// || source ~ /[[:cntrl:]]|(^|\/)\.\.?($|\/)/) return ""
     n=split(source,a,"/");name=a[n];folder=a[n-1]
-    if (source ~ /\/Web\/WebAppServer\/[^/]+\/sas_webapps\/sas[.]storedprocess[.]war\/input\/Samples\/[^/]+\/[^/]+[.]properties$/) {
+    if (source ~ /\/Web\/WebAppServer\/[^\/]+\/sas_webapps\/sas[.]storedprocess[.]war\/input\/Samples\/[^\/]+\/[^\/]+[.]properties$/) {
         stem=name;sub(/[.]properties$/,"",stem);sub(/_[a-z][a-z](_[A-Z][A-Z])?$/,"",stem)
         if (stem==folder && folder ~ /^(Welcome|stpfreq|stphello|stpmap|stpods[1-4]|stpstst1|stpvars)$/) return "storedprocess_sample"
     }
-    if (source ~ /\/Web\/WebAppServer\/[^/]+\/sas_webapps\/sas[.]svcs[.]logon[.]war\/WEB-INF\/classes\/[^/]+[.]properties$/) {
+    if (source ~ /\/Web\/WebAppServer\/[^\/]+\/sas_webapps\/sas[.]svcs[.]logon[.]war\/WEB-INF\/classes\/[^\/]+[.]properties$/) {
         if (name ~ /^messages(_[a-z][a-z](_[A-Z][A-Z])?)?[.]properties$/) return "logon_messages"
         if (name=="cas-theme-default.properties") return "logon_theme"
     }
-    if (source ~ /\/Web\/WebAppServer\/[^/]+\/sas_webapps\/sas[.](bidashboard|eventsgenerationframework)[.]war\/WEB-INF\/localServices_pl_XX[.]properties$/ ||
-        source ~ /\/Web\/WebAppServer\/[^/]+\/sas_webapps\/sas[.]workflow[.]war\/WEB-INF\/local-jps_pl_XX[.]properties$/) return "translation_placeholder"
-    if (!match(source,/\/Web\/SASEnvironmentManager\/server-[0-9][^/]*-EE\/hq-engine\/hq-server\/webapps\/ROOT\//)) return ""
+    if (source ~ /\/Web\/WebAppServer\/[^\/]+\/sas_webapps\/sas[.](bidashboard|eventsgenerationframework)[.]war\/WEB-INF\/localServices_pl_XX[.]properties$/ ||
+        source ~ /\/Web\/WebAppServer\/[^\/]+\/sas_webapps\/sas[.]workflow[.]war\/WEB-INF\/local-jps_pl_XX[.]properties$/) return "translation_placeholder"
+    if (!match(source,/\/Web\/SASEnvironmentManager\/server-[0-9][^\/]*-EE\/hq-engine\/hq-server\/webapps\/ROOT\//)) return ""
     tail=substr(source,RSTART+RLENGTH)
     if (tail ~ /^sas\/sas(_[a-z][a-z](_[A-Z][A-Z])?)?[.]properties$/) return "em_header"
     if (tail=="js/ext/cmd/sencha.cfg") return "sencha_framework"
     if (tail=="js/.sencha/workspace/sencha.cfg") return "sencha_workspace"
     if (tail=="js/management/.sencha/app/sencha.cfg") return "sencha_application"
-    if (tail !~ /^WEB-INF\/classes\/[^/]+[.]properties$/) return ""
+    if (tail !~ /^WEB-INF\/classes\/[^\/]+[.]properties$/) return ""
     if (name ~ /^EEApplicationResources(_[a-z][a-z](_[A-Z][A-Z])?)?[.]properties$/) return "em_messages"
     if (name ~ /^ValidationMessages(_[a-z][a-z](_[A-Z][A-Z])?)?[.]properties$/) return "em_validation"
     if (name ~ /^Default(EE(Role|User)|User)DashboardPreferences[.]properties$/) return "em_dashboard"

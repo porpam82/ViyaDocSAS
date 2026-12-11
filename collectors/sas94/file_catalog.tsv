@@ -118,6 +118,10 @@ system_sssd	all	system	etc/sssd/sssd.conf	cfg	optional	yes	Selected identity pro
 system_sysv_sas	all	system	etc/init.d/*[sS][aA][sS]*	inventory	optional	yes	One-level SAS SysV launcher inventory; no content read or execution
 system_sysv_lsf	all	system	etc/init.d/*[lL][sS][fF]*	inventory	optional	yes	One-level LSF SysV launcher inventory; no content read or execution
 context_autoexec	all	config	*/appserver_autoexec*.sas	sas	optional	yes	Literal application-context library and include references; never execute
+context_environment	compute,workspace	config	*/appservercontext_env.sh	shell_env	component	yes	Selected startup directory assignments and source relationships for library base resolution; never execute
+context_environment_usermods	compute,workspace	config	*/appservercontext_env_usermods.sh	shell_env	optional	yes	Bounded assessment of context directory overrides; no script execution
+level_environment_usermods	all	config	level_env_usermods.sh	shell_env	optional	yes	Bounded assessment of level directory overrides; no script execution
+level_hadoop_environment	compute,workspace	config	hadoop_env.sh	shell_env	optional	yes	Selected source relationships and directory override assessment only; never execute
 batch_sasbatch_start	compute	config	*/BatchServer/sasbatch*.sh	shell_env	topology	yes	Literal permitted technical assignments in known SAS control source; commands and dynamic expressions omitted; never execute
 va_autoload_cfg	visual-analytics,vaar	config	*/VisualAnalyticsAdministrator/AutoLoad*.cfg	cfg	topology	yes	Selected AutoLoad SAS options; no scheduling or execution
 va_autoload_context_cfg	visual-analytics,vaar	config	*/VisualAnalyticsAdministrator/*/AutoLoad*.cfg	cfg	topology	yes	Selected SAS options for multiple AutoLoad contexts
@@ -129,6 +133,7 @@ utility_config_bundle	all	config	Utilities/configBundle.xml	xml	optional	yes	Str
 config_metadata_connection	metadata	config	metadataConfig.xml	xml	optional	yes	Level Metadata connection fields; authentication secrets omitted
 metadata_backup_configuration	metadata	config	*/MetadataServer/Backups/MetadataServerBackupConfiguration.xml	xml	optional	yes	Backup policy XML; selected attributes only and no backup payloads
 metadata_backup_manifest	metadata	config	*/MetadataServer/MetadataServerBackupManifest.xml	xml	optional	yes	Current direct MetadataServer GUID Pathname and BackupLocation only; no historical File payloads or restore claim
+deployment_backup_local	all	config	Backup/BackupServer.ini	deployment_backup	optional	yes	Local deployment vault workspace tier and host only; no passwords database connection settings or backup payloads
 backup_policy_xml	all	config	Backup/*.xml	xml	optional	yes	Backup policy or status XML outside payload boundaries; unknown schema partial
 backup_dropzone_xml	all	config	*/dropzone/*.xml	xml	optional	yes	Dropzone policy or manifest XML; no generic content exclusion
 metadata_trust_peers	metadata	config	*/MetadataServer/trustedPeers.xml	xml	optional	yes	Selected trust configuration XML; unsupported structures partial

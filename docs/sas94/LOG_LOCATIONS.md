@@ -1,5 +1,23 @@
 ## Permanent destination-column contract — December 2026 amendment
 
+The December quality review also reproduced an executable-directory error:
+the Collector's broad `*_log.*` pattern classified a Python log-replay utility
+as an operational log, and directory summarization displayed its parent. This
+was a filename classification defect, not a relative-path resolution error.
+Filename-only discovery now accepts `.log`, `.out`, `_log`, numeric/date
+rotations and recognized compression suffixes. It does not read their contents.
+The previous broad content-safety guard remains in force so ambiguous names
+cannot fall through to configuration-content collection.
+
+For older collections, an ambiguous suffix observation remains in the complete
+inventory and omission audit but cannot independently establish a report log
+destination. A genuine log filename in the same directory remains usable;
+explicit logging configuration takes precedence over filename heuristics.
+No directory name is excluded: real configured files or observed console logs
+under `bin` remain valid. Regression:
+`tests/test_sas94_log_filename_classification.py` covers actual POSIX collection,
+legacy evidence, mixed observations, configured exceptions and generated DOCX.
+
 The current report-owner instruction supersedes the historical permission below
 to print unresolved filenames, non-file appender explanations and inventory
 qualifiers inside section 4.1.6. Existing evidence and review decisions remain
@@ -45,6 +63,11 @@ Historical case-specific approvals below are records of those deliveries; they
 are not defaults for new installations.
 
 ## v42 — logical application names
+
+December 2026 naming amendment: `PRODUCT_NAMES.md` and the shared deterministic
+catalogue replace the generic readable-identifier fallback described below.
+Unknown/custom identifiers remain literal; verified component aliases use their
+canonical names. The following delivery history does not override this rule.
 
 The operator requested logical names instead of WAR identifiers, removal of
 the `(SASServer...)` suffix, and explicitly allowed name inference. Only the

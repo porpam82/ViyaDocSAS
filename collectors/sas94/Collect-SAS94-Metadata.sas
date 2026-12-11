@@ -688,7 +688,14 @@
           if allowed_log then attribute=cats('LogLocation:',repository_key);
           else if allowed_repository then attribute=cats('RepositoryPath:',repository_key);
           else attribute=cats('ReportProperty:',repository_key);
-          if lengthn(note_line)>=vlength(note_line) or lengthn(attribute)>=vlength(attribute) or
+          /* A successfully read explicitly empty optional common-vault property
+             is configuration evidence. Missing/inaccessible Notes never reach
+             this branch. Preserve it separately from repository-path values. */
+          if repository_class='svrbakupevm' and repository_key='svrbakupevm.shared.vault.dir' and
+             missing(value) and lengthn(note_line)<vlength(note_line) then do;
+            attribute=cats('ReportProperty:',repository_key); status='ok';
+          end;
+          else if lengthn(note_line)>=vlength(note_line) or lengthn(attribute)>=vlength(attribute) or
              (allowed_repository and (substr(value,1,1) ne '/' or indexc(value,'\$@'))) or
              (allowed_report and (indexc(value,'\$') or prxmatch('/^[@].*[@]$/',value)>0)) or
              index(value,'..') or index(value,'$(') or index(value,'`') or

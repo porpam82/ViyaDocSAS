@@ -103,7 +103,7 @@ function c_parent(path,    s) { s = path; sub(/\/[^\/]*$/, "", s); return s == "
 function c_q(s) { return safe(s) && s !~ /[\001-\037\177]/ ? jquote(s) : "null" }
 function c_hash(s) { return length(s) == 64 && s ~ /^[0-9a-fA-F]+$/ ? jquote(tolower(s)) : "null" }
 function c_container(type) { return type == "configuration_level" || type == "application_context" }
-function c_valid_mode(value) { return value ~ /^(inventory|cfg|xml|properties|response|registry_text|sid|sas|log|pam|grid|certificate|httpd|postgresql|pg_hba|pg_ident|limits|nsswitch|shell_env|startup|service_control|java_wrapper)$/ }
+function c_valid_mode(value) { return value ~ /^(inventory|cfg|xml|properties|response|registry_text|sid|sas|log|pam|grid|certificate|httpd|postgresql|pg_hba|pg_ident|limits|nsswitch|shell_env|startup|service_control|java_wrapper|deployment_backup)$/ }
 function c_valid_lifecycle(value) { return value ~ /^(runtime|reference|historical_candidate|payload)$/ }
 function c_status(value) { return value ~ /^(completed|partial|failed|not_available|not_applicable)$/ }
 function c_usable(i) { return c_ekind[i] != "symlink" && c_estatus[i] !~ /^(failed|not_available|denied|excluded)$/ }

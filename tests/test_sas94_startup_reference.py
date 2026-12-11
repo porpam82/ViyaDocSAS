@@ -1,18 +1,21 @@
 """An approved common structure cannot manufacture target services or paths."""
 import json
+from copy import deepcopy
+
+import pytest
 
 from tests.test_sas94_service_configuration import file_evidence, model, startup_facts, controller
 from tests.test_sas94_shell_files import parse, values
 
 
-def prepared(host='node-a', status='confirmed'):
+def prepared(host='node-a', status='confirmed', *, extra_facts=()):
     approval = {'key':'report.startup_reference_confirmed',
                 'value':{'membership_basis':'local_service_control_inventory','source_ids':['ref']},
                 'host':host,'status':status,'evidence_class':'operator_assertion','method':'manual',
                 'source':{'file':'owner.json','locator':'Owner confirmation of common controller structure'}}
     paths=['/customer/Lev9/Web/WebAppServer/SASServer77_3/bin/tcruntime-ctl.sh',
            '/customer/Lev9/SASApp/WorkspaceServer/WorkspaceServer.sh']
-    m=model([approval,*(file_evidence(p) for p in paths)])
+    m=model([approval,*(file_evidence(p) for p in paths),*extra_facts])
     raw='''LEVELDIR=/laboratory/Lev1
 STARTCMD=start
 STOPCMD=stop
@@ -61,11 +64,86 @@ def test_reference_requires_same_host_owner_confirmation_and_matching_source_ids
 
 
 def test_actual_controller_supersedes_reference_membership():
-    m,paths=prepared()
-    # Re-use the normalization helper to obtain a real direct member.
-    actual=model(startup_facts(controller('/customer/Lev9/ObjectSpawner/ObjectSpawner.sh')))
-    m.r.inventory['startup_services']=actual.r.inventory['startup_services']
-    assert not any(r['script']['value']==paths[0] for r in m.services('node-a'))
+    actual='/customer/Lev9/ObjectSpawner/ObjectSpawner.sh'
+    # Include the complete captured source/catalog/graph/file evidence rather
+    # than copying a detached claim into an unrelated normalized collection.
+    m,paths=prepared(extra_facts=startup_facts(controller(actual)))
+    rows=m.services('node-a')
+    assert any(r['script']['value']==actual for r in rows)
+    assert not any(r['script']['value']==paths[0] for r in rows)
+
+
+@pytest.mark.parametrize('authority', ['reference', 'provisional'])
+@pytest.mark.parametrize('kind', ['disabled', 'unknown_effect', 'empty', 'source_only_service',
+                                  'source_only_assessment', 'inventory_only'])
+def test_captured_unqualified_controller_suppresses_reference_without_promoting_membership(kind, authority):
+    actual='/customer/Lev9/ObjectSpawner/ObjectSpawner.sh'
+    raw=controller(actual)
+    if kind=='disabled':
+        raw='ENABLED=NO\n'+raw.replace('"'+actual+'" $STARTCMD >/dev/null 2>&1',
+            'if [ "$ENABLED" = "YES" ]; then\n"'+actual+'" $STARTCMD\nfi')
+    elif kind=='unknown_effect': raw='unknown_command\n'+raw
+    elif kind=='empty': raw='# Captured controller without a qualified startup graph.\n'
+    facts=startup_facts(raw)
+    if kind=='source_only_service': facts=[fact for fact in facts if fact['key']=='sas.startup.services']
+    elif kind=='source_only_assessment': facts=[fact for fact in facts if fact['key']=='sas.startup.assessment']
+    elif kind=='inventory_only':
+        facts=[fact for fact in facts if fact['key']=='inventory.collection_files'
+               and fact['value']['path'].endswith('/sas.servers')]
+    m,paths=prepared(extra_facts=facts)
+    if authority=='provisional':
+        approval=next(fact for fact in m.r.facts if fact['key']=='report.startup_reference_confirmed')
+        approval.update(key='report.startup_candidate_review',value='yes')
+    rows=m.services('node-a')
+    assert not any(row['script']['value'] for row in rows)
+    assert any(all(cell['value'] is None for cell in row.values()) for row in rows)
+    assert any('actual controller was captured' in issue.get('reason','') for issue in m.issues)
+
+
+@pytest.mark.parametrize('kind', ['detached_claim', 'foreign', 'source_hash_mismatch',
+                                  'reference', 'historical', 'missing_inventory',
+                                  'unreadable_inventory', 'historical_inventory',
+                                  'reference_inventory_fact', 'reference_inventory_source',
+                                  'reference_inventory_catalog',
+                                  'configuration_reference_only'])
+def test_unavailable_or_noncurrent_controller_does_not_suppress_authorized_reference(kind):
+    actual='/customer/Lev9/ObjectSpawner/ObjectSpawner.sh'
+    facts=startup_facts(controller(actual),host='other' if kind=='foreign' else 'node-a')
+    # These are deliberately source-only legacy observations, with an explicit
+    # file observation only when testing its precedence over the legacy claim.
+    selected=[fact for fact in facts if fact['key']=='sas.startup.services']
+    if kind=='reference':
+        for fact in selected:fact['evidence_class']='reference_configuration'
+    elif kind=='historical':
+        for fact in selected:fact['value']['lifecycle']='historical_candidate'
+    elif kind in {'missing_inventory','unreadable_inventory','historical_inventory',
+                  'reference_inventory_fact','reference_inventory_source','reference_inventory_catalog'}:
+        observation=deepcopy(next(fact for fact in facts if fact['key']=='inventory.collection_files'
+                                  and fact['value']['path'].endswith('/sas.servers')))
+        if kind=='historical_inventory':observation['value']['lifecycle']='historical_candidate'
+        elif not kind.startswith('reference_inventory_'):
+            observation['value']['status']=kind.removesuffix('_inventory')
+        selected.append(observation)
+    elif kind=='configuration_reference_only':
+        selected=[file_evidence('/customer/Lev9/sas.servers')]
+    m,paths=prepared(extra_facts=() if kind=='detached_claim' else selected)
+    if kind=='detached_claim':
+        detached=model(selected)
+        m.r.inventory['startup_services']=deepcopy(detached.r.inventory['startup_services'])
+    elif kind=='source_hash_mismatch':
+        for row in m.r.inventory['startup_services']:row['source']['sha256']='f'*64
+    elif kind.startswith('reference_inventory_'):
+        observation=next(fact for fact in m.r.facts if fact['key']=='inventory.collection_files'
+                         and fact['value']['path'].endswith('/sas.servers'))
+        if kind=='reference_inventory_fact':observation['lifecycle']='reference'
+        elif kind=='reference_inventory_source':observation['source']['lifecycle']='reference'
+        else:
+            catalog=next(source for source in m.r.bundle['sources']
+                         if source['id']==observation['source']['source_id'])
+            catalog['lifecycle']='reference'
+    rows=m.services('node-a')
+    assert any(row['script']['value']==paths[0] for row in rows)
+    assert not any(row['script']['value']==actual for row in rows)
 
 
 def test_redirect_parser_does_not_accept_extra_arguments_or_execute_substitutions(tmp_path):

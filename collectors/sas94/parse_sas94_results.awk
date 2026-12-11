@@ -48,6 +48,10 @@ FNR == 1 {
         rs_file_bad = 1
     }
     rs_seen_files[rs_base] = 1
+    if (!s94_original_bytes_safe(FILENAME)) {
+        rs_problem("unsafe_original_input_bytes_or_read_failure", 1)
+        rs_file_bad = 1
+    }
     if (rs_base == "product-status.log" || rs_base == "setinit.log") {
         if (rs_family != "runtime") rs_problem("unexpected_result_file", 1)
     } else if (!(rs_base in rs_expected) || index(rs_base, rs_family "-") != 1) {
@@ -357,7 +361,8 @@ function rs_record(n, line,    i,column,value,json,key,status,oldhost,valid,uri,
         if (rs_row["attribute"] == "ClassIdentifier") rs_repository_owner[rs_row["uri"]] = tolower(rs_row["value"])
         if (rs_row["attribute"] ~ /^ReportProperty:/ &&
             (!rs_report_allowed(rs_row["attribute"],rs_repository_owner[rs_row["uri"]]) ||
-             rs_row["value"] == "" || rs_row["value"] ~ /[\\$`[:cntrl:]]|^@.*@$/)) {
+             (rs_row["value"] == "" && !(rs_row["attribute"] == "ReportProperty:svrbakupevm.shared.vault.dir" &&
+               rs_row["query_type"] == "SoftwareComponent" && rs_repository_owner[rs_row["uri"]] == "svrbakupevm")) || rs_row["value"] ~ /[\\$`[:cntrl:]]|^@.*@$/)) {
             rs_problem("invalid_report_property_projection",line)
             return
         }
@@ -567,7 +572,9 @@ function rs_setinit_products(text, line,    clean,value,name,date,cpu,i,key) {
     value=text;sub(/^\f/,"",value)
     if (value ~ /^[0-9]+[ \t]+The SAS System[ \t]+[0-9][0-9]?:[0-9][0-9][ \t]+[A-Za-z]+,[ \t]+[A-Za-z]+[ \t]+[0-9][0-9]?,[ \t]+[0-9][0-9][0-9][0-9][ \t]*$/) return 1
     if (clean=="") return 1
-    if (!safe(text) || text ~ /[\000-\010\013-\037\177]/) {
+    # The original-byte guard handles NUL before BusyBox splits input records.
+    # Embedding NUL in a regex itself is not portable to that implementation.
+    if (!safe(text) || text ~ /[\001-\010\013-\037\177]/) {
         rs_setinit_problem("setinit_unsafe_or_long_product_line",line);return 1
     }
     if (rs_setinit_state==1) {
@@ -589,7 +596,7 @@ function rs_setinit_products(text, line,    clean,value,name,date,cpu,i,key) {
     cpu=clean;sub(/^.*\(CPU /,"",cpu);sub(/\)$/,"",cpu)
     value=clean;sub(/[ \t]+\(CPU [A-Za-z][A-Za-z0-9_-]*\)$/, "", value)
     date=substr(value,length(value)-8);name=substr(value,4,length(value)-12);name=rs_trim(name)
-    if (length(name)>256 || length(cpu)>64 || name !~ /^[A-Za-z0-9][A-Za-z0-9 .,/&()_+:-]*$/ || !safe(name) || !rs_setinit_date(date)) {
+    if (length(name)>256 || length(cpu)>64 || name !~ /^[A-Za-z0-9][A-Za-z0-9 .,\/&()_+:-]*$/ || !safe(name) || !rs_setinit_date(date)) {
         rs_setinit_problem("setinit_unsupported_product_fields",line);return
     }
     if (++rs_setinit_product_lines>4096) {rs_setinit_problem("setinit_product_count_limit",line);return}

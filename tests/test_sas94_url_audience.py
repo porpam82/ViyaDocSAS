@@ -25,7 +25,9 @@ def test_unknown_and_custom_contexts_not_silently_lost():
             row('/SASStudioAPI'),row('/SASStudio/api/execute')]
     selected,audit=select_web_interfaces(inputs)
     assert len(selected)==4 and audit['unclassified_rows']==3
-    assert sum(bool(r['url'].get('highlight')) for r in selected)==3
+    # Audience classification remains pending; each exact configured URL is
+    # independently confirmed and needs no availability/audience highlight.
+    assert not any(r['url'].get('highlight') for r in selected)
 
 
 def test_inferred_label_never_fakes_metadata_ownership():

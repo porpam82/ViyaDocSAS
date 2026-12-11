@@ -503,6 +503,18 @@ def download_report(request: Request, ident: str, version: int):
     path = contained(config.DATA_DIR/ident/'reports', found['filename'])
     if not path.is_file():
         raise HTTPException(404, 'O ficheiro desta versão não está disponível.')
+    from ..documents.integrity import DocxIntegrityError, validate_docx_integrity
+    manifest = found.get('manifest') or {}
+    try:
+        integrity = validate_docx_integrity(path)
+        if manifest:
+            expected = [item for item in manifest.get('files', []) if item.get('path') == 'report.docx']
+            if (manifest.get('installation_id') != ident or manifest.get('number') != version
+                    or len(expected) != 1 or expected[0].get('size') != path.stat().st_size
+                    or expected[0].get('sha256') != integrity['document_sha256']):
+                raise ValueError('Publication manifest mismatch')
+    except (DocxIntegrityError, OSError, ValueError, KeyError, TypeError):
+        raise HTTPException(409, 'A integridade desta versão não pôde ser confirmada. Gere uma nova versão.') from None
     safe_name = ''.join(c if c.isalnum() or c in '-_ ' else '-' for c in job['name'])[:100]
     return FileResponse(path, filename=f'{safe_name}-v{version}.docx',
         media_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',

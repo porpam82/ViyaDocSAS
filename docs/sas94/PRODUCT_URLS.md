@@ -1,5 +1,35 @@
 # Section 9 — SAS Product URLs
 
+## Field evidence and root endpoints — December 2026
+
+The current owner instruction separates URL configuration, display-name evidence,
+audience classification and HTTP availability. Audience uncertainty remains in
+the selection audit; it no longer adds yellow to a confirmed configured URL.
+Genuinely inferred/conflicting URL values keep their own highlight. An unknown
+product label remains unresolved independently. No HTTP request is made, and
+authentication requirements or untested response codes do not change this rule.
+
+A generic `webapp.*.url` containing only an origin is retained in the inventory
+but needs additional product-endpoint evidence before inclusion in Word. The
+same application's explicitly configured `/` context, an owned registered
+TCPIPConnection with `Service=/`, or the typed Environment Manager console
+property can establish a legitimate root entry. Contexts, origins and ports are
+never invented. Another application's root context cannot establish this one.
+The selection audit identifies omitted origin-only rows with their exact sources.
+Known APIs/resources continue to follow the approved audience policy below.
+
+The shared product naming catalogue consolidates verified aliases before URL
+deduplication, preserving the contributing sources and distinct hosts, paths and
+components. It also maps Model Manager's abbreviated Java client-access and Java
+services labels using deployed descriptor/Metadata legal names; these remain
+separate from each other and the parent Mid-Tier.
+
+`tests/test_sas94_url_quality.py` reproduces the reported highlighting/origin
+defects, checks configured and derived values, genuine uncertainty, root-context
+ownership, alias/component separation and the actual generated DOCX without
+network requests. The historical paragraph below which says unknown endpoints
+are highlighted is superseded for the URL field itself.
+
 Retain the original two-column table (SAS Product / URL) and exact introduction:
 “The following table contains the URLs for the SAS Products in this installation.
 This information is presented by SAS Product.” Only source-backed dynamic rows

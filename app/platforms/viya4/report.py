@@ -581,20 +581,16 @@ def generate(extracted, answers, target, version=1, history=None, deployment_rep
             etree.SubElement(style, W+'basedOn').set(W+'val', 'DefaultParagraphFont')
     contents['word/styles.xml'] = etree.tostring(styles, xml_declaration=True, encoding='UTF-8', standalone=True)
     settings = etree.fromstring(contents['word/settings.xml'], PARSER)
-    update = settings.find(W+'updateFields')
-    if update is None:
-        update = etree.SubElement(settings, W+'updateFields')
-    update.set(W+'val', 'true')
+    from ...documents.integrity import set_update_fields, staged_docx
+    set_update_fields(settings, True)
     contents['word/settings.xml'] = etree.tostring(settings, xml_declaration=True, encoding='UTF-8', standalone=True)
     extracted['confidentiality'] = sanitize_docx(contents, source_records=[*extracted.get('source_records', []), *artifacts])
     safe_root = etree.fromstring(contents['word/document.xml'], PARSER)
     extracted['content_provenance'] = collect_provenance(safe_root)
     contents['word/document.xml'] = etree.tostring(safe_root, xml_declaration=True, encoding='UTF-8', standalone=True)
     validate_docx_confidentiality(contents)
-    with ZipFile(target, 'w', ZIP_DEFLATED) as output:
-        for name, data in contents.items():
-            output.writestr(name, data)
     from .validation import validate_report
-    extracted['report_validation'] = validate_report(target, extracted)
+    with staged_docx(contents, target, overwrite=True) as staged:
+        extracted['report_validation'] = validate_report(staged, extracted)
     return (sum(r['status'] in {'missing', 'review'} for r in resolved.values()) + int(asset_pending)
             + int(not artifacts) + int(documentation['status'] != 'matched'))

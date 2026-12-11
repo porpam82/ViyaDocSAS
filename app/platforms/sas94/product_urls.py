@@ -14,6 +14,35 @@ def valid_url(value):
     except ValueError:return False
 
 
+def root_endpoint(record, *, confirmed=False, source=None):
+    """Classify a root URI without confusing an application origin with entry."""
+    from copy import deepcopy
+    result = deepcopy(record)
+    value = result.get('value')
+    if valid_url(value) and urlsplit(value).path in {'', '/'}:
+        result['root_endpoint_confirmed'] = bool(confirmed)
+        result['endpoint_role'] = 'configured_product_endpoint' if confirmed else 'configured_origin'
+        if source:
+            result['root_endpoint_basis'] = source
+    return result
+
+
+def application_url(model, oid, key, record):
+    """A generic webapp URL at / requires the same app's explicit root context.
+
+    A typed owning TCPIPConnection with Service=/ is independently kept by the
+    caller. No context, hostname, port or protocol is supplied by convention.
+    """
+    from .remaining_data import rec
+    context = model.m.prop(oid, key.removesuffix('url') + 'contextroot')
+    confirmed = context.get('value') == '/' and context.get('status') in model.scope.accepted
+    if confirmed:
+        record = rec(record.get('value'), [record, context],
+                     'Explicit application URL and same application prefix root context; no HTTP request.')
+    return root_endpoint(record, confirmed=confirmed,
+                         source='same_application_root_context' if confirmed else 'webapp_origin_property_only')
+
+
 def context_rows(model):
     """Build only when this configured app explicitly supplies every URL part."""
     from .remaining_data import rec
@@ -29,14 +58,15 @@ def context_rows(model):
         if not re.fullmatch(r'[0-9]+',str(port['value'])) or not 0<int(port['value'])<65536:continue
         if not model.assigned(oid,host['value']):continue
         path='/'+str(context['value']).lstrip('/')
-        if path=='/' or any(x in path for x in ('?','#','..','\\')):continue
+        if any(x in path for x in ('?','#','..','\\')):continue
         h=host['value'];h='['+h+']' if ':' in h and not h.startswith('[') else h
         value=protocol['value'].lower()+'://'+h+':'+str(port['value'])+path
         if not valid_url(value):continue
         label=model.m.prop(oid,prefix+'legal.name')
         if not label.get('value'):label=model.product(oid)
-        rows.append({'product':label,'url':rec(value,[host,port,protocol,context],
-            'Assembled from this configured application prefix\'s explicit host, port, protocol and contextroot; no default URL parts or live test.')})
+        rows.append({'product':label,'url':root_endpoint(rec(value,[host,port,protocol,context],
+            'Assembled from this configured application prefix\'s explicit host, port, protocol and contextroot; no default URL parts or live test.'),
+            confirmed=True, source='explicit_application_context')})
     return rows
 
 
@@ -74,7 +104,8 @@ def management_rows(model):
         if valid_url(value.get('value')):
             label=rec('SAS Environment Manager Configuration',model.m.attr(oid,'ClassIdentifier'),
                 'Standard product label for the recorded vfabrchyperc component, consistent with the port table.')
-            rows.append({'product':label,'url':value})
+            rows.append({'product':label,'url':root_endpoint(value, confirmed=True,
+                source='typed_environment_manager_console_property')})
     return rows
 
 

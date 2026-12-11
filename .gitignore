@@ -53,3 +53,10 @@ dist/
 *.egg-info/
 test-results/
 playwright-report/
+
+# Development-only SDK build output and process crash dumps.
+/scripts/openxml/bin/
+/scripts/openxml/obj/
+core
+core.[0-9]*
+*.core

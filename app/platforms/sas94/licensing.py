@@ -369,8 +369,8 @@ def revise_licenses(bundle, base_docx, output_docx, *, manual_answers=None):
     parts['word/document.xml'] = original[:lo]+serialized[spans[start][0]:spans[start+len(replacements)-1][1]]+original[hi:]
     etree.fromstring(parts['word/document.xml'])
     output.parent.mkdir(parents=True,exist_ok=True)
-    with ZipFile(output,'x',ZIP_DEFLATED) as z:
-        for name,content in parts.items(): z.writestr(name,content)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     return {'document':str(output.resolve()), 'page_mapping':model.mapping(), 'validation':{
         'status':'passed', 'outside_licensing_xml_byte_identical':True, 'other_zip_members_byte_identical':True,
         'formatting':formatting, 'base_document_sha256':hashlib.sha256(Path(base_docx).read_bytes()).hexdigest(),

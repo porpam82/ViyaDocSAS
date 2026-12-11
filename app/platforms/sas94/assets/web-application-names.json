@@ -1,7 +1,7 @@
 {
-  "schema": "sas94-web-application-labels-v1",
+  "schema": "sas94-web-application-labels-v2",
   "language": "en",
-  "policy": "Presentation aliases only. WAR-to-Metadata associations are catalogue mappings, not observed deployment relationships. Record label inference and original identifiers; never use labels to infer installed products or log filenames.",
+  "policy": "Shared deterministic presentation aliases only. WAR-to-Metadata associations are catalogue mappings, not observed deployment relationships. Preserve unknown and custom names literally, original identifiers, evidence status and distinct components. Never use labels to infer licensed/installed products, service dependencies, destinations or endpoint validity.",
   "applications": {
     "sas.authorization.services.war": {
       "name": "SAS Authorization Services",
@@ -72,7 +72,8 @@
       "metadata_stem": "wipservices"
     },
     "sas.wip.soapservices.war": {
-      "name": "SAS Web Infrastructure Platform Soap Services",
+      "name": "SAS Web Infrastructure Platform SOAP Services",
+      "aliases": ["SAS Web Infrastructure Platform Soap Services"],
       "metadata_stem": "wipsoapservices"
     },
     "sas.workflow.war": {
@@ -134,6 +135,84 @@
     "sas.sasstudio.war": {
       "name": "SAS Studio",
       "metadata_stem": "studiomid"
+    },
+    "sas.dm.lineage.war": {
+      "name": "SAS Lineage",
+      "metadata_stem": null,
+      "aliases": ["SAS Dm Lineage", "SAS Data Management Lineage"],
+      "identifiers": ["SASLineage"],
+      "identifier_only_aliases": ["Lineage"],
+      "reference": "https://support.sas.com/en/software/lineage-support.html",
+      "basis": "Official application name; exact deployed WAR/context association. Distinct Lineage registry components retain their names."
+    },
+    "sas.enterpriseminer.download.war": {
+      "name": "SAS Enterprise Miner Mid-Tier Client Download",
+      "metadata_stem": "dminemid.download",
+      "aliases": ["SAS Enterpriseminer Download", "SAS Enterprise Miner Client Download", "Enterprise Miner Mid-Tier Client Download"],
+      "versioned_aliases": ["(?:SAS )?Enterprise Miner Mid-Tier Client Download [0-9]+(?:\\.[0-9]+){1,2}"],
+      "identifiers": ["SASEnterpriseMinerClientDownload"],
+      "basis": "Metadata webapp.dminemid.download.legal.name; deployed web.xml display-name confirms the client-download component."
+    },
+    "sas.enterpriseminer.svcs.war": {
+      "name": "SAS Enterprise Miner Mid-Tier Services",
+      "metadata_stem": "dminemid.svcs",
+      "aliases": ["SAS Enterpriseminer Svcs", "SAS Enterprise Miner Services", "SAS Enterprise Miner Mid Tier Services", "Enterprise Miner Mid-Tier Services"],
+      "versioned_aliases": ["(?:SAS )?Enterprise Miner Mid-Tier Services [0-9]+(?:\\.[0-9]+){1,2}"],
+      "identifiers": ["SASEnterpriseMinerServices"],
+      "basis": "Metadata webapp.dminemid.svcs.legal.name and deployed web.xml display-name; parent and Local Services components remain distinct."
+    },
+    "sas.eventsgenerationframework.war": {
+      "name": "SAS BI Dashboard - Event Generator",
+      "metadata_stem": "bidashmid.event_gen",
+      "aliases": ["SAS Eventsgenerationframework", "SAS BI Dashboard Event Generator", "BI Dashboard - Event Generator"],
+      "versioned_aliases": ["(?:SAS )?BI Dashboard [0-9]+(?:\\.[0-9]+){1,2} - Event Generator", "SAS BI Dashboard Event Generator [0-9]+(?:\\.[0-9]+){1,2}"],
+      "identifiers": ["SASBIDashboardEventGen"],
+      "basis": "Metadata webapp.bidashmid.event_gen.legal.name; deployed web.xml names SAS BI Dashboard Event Generator and context SASBIDashboardEventGen. Not an independent Events Generation Framework product."
+    },
+    "sas.factoryminer.client.war": {
+      "name": "SAS Factory Miner",
+      "metadata_stem": null,
+      "aliases": ["SAS Factoryminer Client", "SAS Factory Miner Client"],
+      "identifiers": ["SASFactoryMiner"],
+      "reference": "https://support.sas.com/content/dam/SAS/support/en/documentation/factory-miner/factory-miner-141-admin-guide.pdf",
+      "basis": "Official application name and deployed WAR/context association. The Mid-Tier, Services API, Data and Server Configuration registry components remain distinct."
+    },
+    "sas.factoryminer.svcs.war": {
+      "name": "SAS Factory Miner Services API",
+      "metadata_stem": null,
+      "aliases": ["SAS Factoryminer Svcs", "SAS Factory Miner Services", "Factory Miner Services API"],
+      "identifiers": ["SASFactoryMinerServices"],
+      "reference": "https://support.sas.com/content/dam/SAS/support/en/documentation/factory-miner/factory-miner-141-admin-guide.pdf",
+      "basis": "Official Administration Guide names Services API; registry/Metadata identify the component, with deployed services WAR/context association."
+    },
+    "sas.modelmanager.jca.war": {
+      "name": "SAS Model Manager Java Client Access",
+      "metadata_stem": "mmapi.jca",
+      "aliases": ["SAS Model Manager Mid-Tier Java ClientAccess", "SAS Model Manager Mid-Tier Java Client Access", "Model Manager JClntAccss"],
+      "versioned_aliases": ["(?:SAS )?Model Manager JClntAccss [0-9]+(?:\\.[0-9]+){1,2}"],
+      "identifiers": ["SASModelManagerJavaClientAccess"],
+      "basis": "Deployed web.xml display-name SAS Model Manager Java Client Access; Metadata webapp.mmapi.jca.legal.name and the registered client-access connection distinguish it from Java Services and the parent Mid-Tier."
+    },
+    "sas.modelmanager.jsvcs.war": {
+      "name": "SAS Model Manager Mid-Tier Java Services",
+      "metadata_stem": "mmapi.jsvcs",
+      "aliases": ["Model Manager JavaSvcs"],
+      "versioned_aliases": ["(?:SAS )?Model Manager JavaSvcs [0-9]+(?:\\.[0-9]+){1,2}"],
+      "identifiers": ["SASModelManagerJavaServices"],
+      "basis": "Metadata webapp.mmapi.jsvcs.legal.name and registered Java Services connection; separate from client access and parent Mid-Tier."
+    },
+    "sas.modelmanager.rest.war": {
+      "name": "SAS Model Manager Mid-Tier",
+      "metadata_stem": "mmapi.rest",
+      "basis": "Metadata webapp.mmapi.rest.legal.name for the actual deployed REST component; does not merge its separate Java services/client-access applications."
+    },
+    "sas.forecasting.soap.war": {
+      "name": "SAS Forecast Server: SOAP Service",
+      "metadata_stem": null,
+      "aliases": ["SAS Forecasting Soap", "SAS Forecasting SOAP", "SAS Forecast SOAP Service"],
+      "identifiers": ["SASForecastServerSoap"],
+      "reference": "https://support.sas.com/documentation/onlinedoc/forecast/14.2/fsag.pdf",
+      "basis": "Official Administration Guide page 218: The Status Page for the SAS Forecast Server: SOAP Service; deployed WAR/context and top-level SAS Forecast Server descriptor distinguish this component from the parent."
     }
   }
 }

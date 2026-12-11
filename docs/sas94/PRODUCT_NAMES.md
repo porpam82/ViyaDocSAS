@@ -1,0 +1,52 @@
+# Shared product presentation names
+
+This implements the December 2026 report-quality naming instruction using the
+existing `assets/web-application-names.json` catalogue. It supersedes only the
+historical generic title-casing fallback in `LOG_LOCATIONS.md`; the established
+host/instance binding and evidence rules remain in force.
+
+`product_names.canonical_name()` recognizes exact known aliases and narrowly
+defined versioned component names. `normalize_product_record()` keeps the original
+name and catalogue hash in an internal naming audit without changing sources,
+field status, highlighting, host, component or fact identifiers. Custom names
+remain literal. A known WAR does not override an unrelated recorded legal name.
+Missing values are not filled by record normalization.
+
+The same rules are applied at the product-folder, configuration, repository and
+log presentation boundaries, and to Metadata product/URL labels. Existing edit
+keys are resolved before presentation normalization. Equal canonical product/URL
+pairs merge with all source references, fact IDs and naming audits preserved;
+different hosts, entry paths and product components remain separate. Naming does
+not change URL configuration validity, runtime availability or field highlights.
+
+These are presentation mappings, not proof of installation, ownership, licensing,
+service dependencies, logging destinations or endpoint validity. Supplied SID
+names and the complete licence product inventory are preserved. Parent products,
+installed components and application instances are not merged based on name
+similarity. No Internet lookup or AI is involved at runtime.
+
+| Application identifier | Canonical application/component label | Authoritative naming evidence |
+|---|---|---|
+| `sas.dm.lineage.war` | SAS Lineage | [SAS Lineage support/documentation](https://support.sas.com/en/software/lineage-support.html); deployed `/SASLineage` context. Registry Lineage Mid-Tier and BI Lineage components remain distinct. |
+| `sas.enterpriseminer.download.war` | SAS Enterprise Miner Mid-Tier Client Download | Metadata `webapp.dminemid.download.legal.name`; deployed top-level `web.xml` display name confirms Client Download. |
+| `sas.enterpriseminer.svcs.war` | SAS Enterprise Miner Mid-Tier Services | Metadata `webapp.dminemid.svcs.legal.name`; deployed `web.xml` display name. Parent Mid-Tier and Local Services names are not aliases for this component. |
+| `sas.eventsgenerationframework.war` | SAS BI Dashboard - Event Generator | Metadata `webapp.bidashmid.event_gen.legal.name`; top-level `web.xml` display name SAS BI Dashboard Event Generator; context `/SASBIDashboardEventGen`. “Events Generation Framework” is an internal identifier, not an independently established product name. |
+| `sas.factoryminer.client.war` | SAS Factory Miner | [SAS Factory Miner Administration Guide](https://support.sas.com/content/dam/SAS/support/en/documentation/factory-miner/factory-miner-141-admin-guide.pdf), application name; deployed `/SASFactoryMiner` context. The registry Mid-Tier, Data and Server Configuration components retain their distinctions. |
+| `sas.factoryminer.svcs.war` | SAS Factory Miner Services API | Same Administration Guide, installation and Model Creation Properties sections; registry/Metadata Services API name and deployed services context. |
+| `sas.forecasting.soap.war` | SAS Forecast Server: SOAP Service | [SAS Forecast Server 14.2 Administration Guide](https://support.sas.com/documentation/onlinedoc/forecast/14.2/fsag.pdf), printed page 218, “The Status Page for the SAS Forecast Server: SOAP Service”; deployed Forecast Server display name and `/SASForecastServerSoap` context. |
+| `sas.modelmanager.jca.war` | SAS Model Manager Java Client Access | Actual top-level `web.xml` display name; Metadata `webapp.mmapi.jca.legal.name` and client-access connection identify the abbreviated alias `Model Manager JClntAccss`. |
+| `sas.modelmanager.jsvcs.war` | SAS Model Manager Mid-Tier Java Services | Metadata `webapp.mmapi.jsvcs.legal.name` and the registered services connection identify the abbreviated `Model Manager JavaSvcs` alias. Client access and parent components remain distinct. |
+| `sas.modelmanager.rest.war` | SAS Model Manager Mid-Tier | Metadata `webapp.mmapi.rest.legal.name` for the observed REST component. |
+
+Documentation was consulted during development. Exact real-environment source
+paths, hashes and line locators are retained privately. The catalogue records the
+generic property/descriptor association; it does not represent that association
+as a newly observed fact on another deployment. A deployment's unambiguous,
+host-bound legal label remains preferred over a catalogue-only label.
+
+`tests/test_sas94_product_names.py` covers the seven reported identifiers, known
+aliases, acronym casing, controlled versions, custom names, separate products,
+source/status preservation, immutable inputs, SID protection and actual DOCX log
+table content, as well as Metadata/installation projection and URL alias
+deduplication. `tests/test_sas94_web_application_names.py` retains host-specific
+legal-name precedence and multiple-instance evidence tests.

@@ -1,8 +1,64 @@
 """Per-service paths, declared actions and explicitly sourced report guidance."""
 from pathlib import PurePosixPath
+import re
 
 from .key_configuration import absolute
 from .remaining_data import rec
+
+
+# Older collections contain raw dispatcher labels without the script's public
+# usage. Only familiar management arguments can be projected from that partial
+# evidence; arbitrary internal labels require an explicit public usage source.
+MANAGEMENT_ACTIONS = frozenset({'start', 'stop', 'restart', 'status', 'reload', 'pause', 'resume'})
+ACTION = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}')
+PUBLIC_OPERAND = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}(?: [A-Za-z0-9][A-Za-z0-9_-]{0,63}){0,3}')
+
+
+def _public_operands(model, host, label, records):
+    """Return public arguments without promoting recursive dispatch branches."""
+    def purpose(item):
+        return item.get('record_scope', item.get('scope_kind', ''))
+
+    def actions(item):
+        values = item.get('actions')
+        grammar = PUBLIC_OPERAND if purpose(item) == 'documented_public_usage' else ACTION
+        if not isinstance(values, list) or not values or not all(
+                isinstance(value, str) and grammar.fullmatch(value) for value in values):
+            return set()
+        return set(values)
+
+    dispatch = [item for item in records if purpose(item) == 'declared_argument_case_labels']
+    usage = [item for item in records if purpose(item) == 'documented_public_usage' and actions(item)]
+    declared = {value for item in dispatch for value in actions(item)}
+    signatures = {frozenset(actions(item)) for item in usage}
+    if len(signatures) == 1:
+        public = set(next(iter(signatures)))
+        # Literal usage is useful even when dispatch is delegated; where a
+        # dispatcher was captured, require its agreement for each argument.
+        # Multiword public operands (for example "stat up") are documented
+        # by the Usage source; an argument-$1 dispatcher selects their first
+        # word. Never turn a bare dispatch label into an invented argument tail.
+        selected = {value for value in public if value.split(' ', 1)[0] in declared} if dispatch else public
+        basis = 'documented_public_usage'
+        reason = 'Public usage arguments from the exact service script; matched to literal dispatch when available. Script not executed.'
+        evidence = [*usage, *dispatch]
+    else:
+        selected = declared & MANAGEMENT_ACTIONS
+        basis = 'recognized_management_dispatch'
+        reason = 'Recognized management arguments from literal dispatch. Undocumented custom/internal labels remain in evidence; public usage coverage is incomplete.'
+        evidence = dispatch
+        if len(signatures) > 1:
+            model.issues.append({'section': 'services', 'host': host, 'service': label,
+                                 'kind': 'public_usage_conflict',
+                                 'reason': 'Conflicting public usage lists; only recognized dispatch arguments are displayed.'})
+    order = ['start', 'stop', 'restart', 'status', 'reload', 'pause', 'resume']
+    ordered = [value for value in order if value in selected] + sorted(selected - set(order))
+    if not ordered:
+        return None
+    record = rec(', '.join(ordered), evidence, reason)
+    record.update(complete=False, runtime_tested=False, mapping_basis=basis,
+                  declared_dispatch_actions=sorted(declared))
+    return record
 
 
 def local_facts(model, host, key, manual=False):
@@ -13,6 +69,8 @@ def local_facts(model, host, key, manual=False):
 
 
 def enrich(model, host, rows):
+    from .service_runtime import enrich_runtime_accounts
+    enrich_runtime_accounts(model, host, rows)
     # Conditional source references are bound to one exact captured child file.
     # Details from another capture must not silently replace that declaration.
     declared_evidence = None
@@ -70,7 +128,8 @@ def enrich(model, host, rows):
                   if r.get('source', {}).get('path') == path
                   and r.get('scope', {}).get('host') and model.scope.belongs(r['scope']['host'], host)
                   and r.get('status') in model.scope.accepted
-                  and r.get('scope', {}) and r.get('record_scope', r.get('scope_kind', '')) == 'declared_argument_case_labels']
+                  and r.get('scope', {}) and r.get('record_scope', r.get('scope_kind', ''))
+                  in {'declared_argument_case_labels', 'documented_public_usage'}]
         if row['script'].get('mapping_basis') == 'static_declared_reference':
             expected = row['script']
             actual = [item for item in actual
@@ -79,12 +138,19 @@ def enrich(model, host, rows):
         # Imported collections rename a value's reserved scope key. Older or
         # hand-built records may expose the purpose as a dedicated property.
         if actual and len({r['source'].get('sha256') for r in actual}) == 1:
-            actions = {a for r in actual for a in r.get('actions', []) if isinstance(a, str)}
-            order = ['start', 'stop', 'restart', 'status', 'reload']
-            ordered = [a for a in order if a in actions] + sorted(actions - set(order))
-            if ordered:
-                row['operands'] = rec(', '.join(ordered), actual, 'Literal argument-dispatch labels from this exact service script; bodies were not executed and additional delegated/dynamic options may exist.')
-                row['operands'].update(complete=False, runtime_tested=False)
+            public = _public_operands(model, host, label, actual)
+            if public:
+                row['operands'] = public
+        # Preserve declared controller accounts separately: a SERVERUSER value
+        # alone does not prove the caller or effective identity of the child.
+        account_declarations = [fact for fact in local_facts(model, host, 'sas.service.account')
+                                if fact.get('source', {}).get('path') == path]
+        if row['script'].get('mapping_basis') == 'static_declared_reference':
+            account_declarations = [fact for fact in account_declarations
+                                    if list(declared_evidence.capture(fact) or ()) == expected.get('declaration_capture')
+                                    and fact.get('source', {}).get('sha256') == expected.get('observed_script_sha256')]
+        if account_declarations:
+            row['run_as']['configuration_declarations'] = account_declarations
         if (defaults or confirmed) and not row['run_as'].get('value'):
             accounts = {f['value'] for f in installers if isinstance(f.get('value'), str)}
             if len(accounts) == 1:

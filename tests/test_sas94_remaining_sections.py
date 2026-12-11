@@ -53,7 +53,8 @@ def test_ports_urls_and_library_ownership_use_relationships(tmp_path):
     assert any(r['product']['value']=='Customer Portal' and r['url']['value']=='https://node-a:8443/portal' for r in urls)
     libs=m.libraries();assert len(libs)==2
     relative=next(r for r in libs if r['name']['value']=='Relative Data')
-    assert relative['location']['value']=='Data' and relative['location']['highlight']
+    assert relative['location']['value']=='Data' and not relative['location'].get('highlight')
+    assert relative['location']['locations'][0]['path_kind']=='configured_relative'
     assert m.backup()[0]['value']=='/customer/vault' and m.backup()[1]['value']=='45'
 
 

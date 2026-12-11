@@ -25,6 +25,8 @@ SECTION_CLASSES = {
 
 
 def validate_report(path, extracted):
+    from ...documents.integrity import validate_docx_integrity
+    integrity = validate_docx_integrity(path)
     confidentiality = validate_docx_confidentiality(path)
     with ZipFile(TEMPLATE_PATH) as source, ZipFile(path) as result:
         before = etree.fromstring(source.read('word/document.xml'))
@@ -171,7 +173,7 @@ def validate_report(path, extracted):
             'customer_placeholders_replaced': sorted({s['placeholder'] for s in substitutions if s['placeholder'] in {'[CUSTOMER]', '[CUSTOMER NAME]'}}),
             'service_summary_placeholders_replaced': sorted({s['placeholder'] for s in field_substitutions}),
             'cover_placeholders_replaced': sorted(replaced_cover_placeholders), 'artifacts': artifacts,
-            'confidentiality': confidentiality,
+            'confidentiality': confidentiality, 'document_integrity': integrity,
             **origin_audit,
             'layout_validation': 'OOXML structure only; pagination not rendered by Microsoft Word.'}
 

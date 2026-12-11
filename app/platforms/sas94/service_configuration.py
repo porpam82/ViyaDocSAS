@@ -79,29 +79,19 @@ def startup_rows(model, host):
 
     rows=model.declared_rows('report.startup_services',
         ['type','script','operands','run_as','depends_on'],host)
-    for row in model.r.rows('startup_services',host):
-        script=row.get('script');controller=row.get('controller')
-        if (row.get('status') not in model.scope.accepted
-                or not model.scope.belongs(row.get('scope',{}).get('host'),host)
-                or row.get('membership')!='direct_start_servers'
-                or not absolute(controller) or PurePosixPath(controller).name!='sas.servers'
-                or row.get('source',{}).get('path')!=controller or not absolute(script)
-                or PurePosixPath(script).name in {'sas.servers','sas.servers.pre','sas.servers.mid'}):
-            continue
-        rows.append({'type':rec(service_label(script) or PurePosixPath(script).name,row,
-                                  'Component label for a sourced start_servers invocation.'),
-            'script':rec(script,row,'Direct invocation from the main sas.servers start_servers function; not runtime health.'),
-            'operands':rec(row.get('operands'),row,'Action explicitly passed by sas.servers; additional supported actions are not assumed.'),
-            'run_as':missing('SERVERUSER alone does not prove the account used by a child script; collect explicit execution configuration.'),
-            'depends_on':missing('Startup sequence alone is not a dependency declaration.')})
-
-    # A source call graph can document conditional references without proving
-    # effective membership. Its visible qualification and incomplete-list gap
-    # are preserved; explicit owner/direct rows keep their existing precedence.
-    from .startup_declarations import declared_startup_rows
+    # All automatic controller paths use the same captured graph qualifier.
+    # Older direct-membership claims cannot bypass newly observed false paths,
+    # mutations or unresolved source effects. Legacy inputs remain readable and
+    # retain a coverage gap when their missing proof cannot establish membership.
+    from .startup_declarations import actual_controller_available, declared_startup_rows
+    qualified = declared_startup_rows(model, host)
+    controller_available = actual_controller_available(model, host)
     established = {row['script'].get('value') for row in rows}
-    rows.extend(row for row in declared_startup_rows(model, host)
-                if row['script'].get('value') not in established)
+    rows.extend(row for row in qualified if row['script'].get('value') not in established)
+    qualified_paths = {row['script'].get('value') for row in rows}
+    if any(row.get('script') not in qualified_paths for row in model.r.rows('startup_services', host)):
+        model.issues.append({'section':'services', 'host':host, 'kind':'unproven_legacy_startup_membership',
+            'reason':'Legacy direct startup claims require the same captured controller proof as other automatic memberships.'})
 
     # The report owner may authorize a provisional review while the actual
     # controller is missing. This is a case/host-specific assumption, never the
@@ -115,7 +105,7 @@ def startup_rows(model, host):
     rules=action_rules(model,approved)
     provisional=0
     reference_count=0
-    if (assumptions or approved) and not rows:
+    if (assumptions or approved) and not rows and not controller_available:
         session_launchers={'SAS Workspace Server','SAS Pooled Workspace Server',
                            'SAS Stored Process Server','SAS DATA Step Batch Server'}
         seen=set()
@@ -149,11 +139,14 @@ def startup_rows(model, host):
                 'Collect the original sas.servers and invoked companion scripts for this host/level. '
                 'Metadata launchers and file inventory are not startup membership.')
         if any(row['script'].get('mapping_basis') == 'static_declared_reference' for row in rows):
-            reason=('The complete sas.servers startup list has not been established. '
-                    'The collected controller declares the conditional references listed here, '
-                    'but its external, dynamic or conditional flow remains unresolved. '
-                    'Confirm the effective service list from attributed configuration; '
-                    'script presence and declared call order do not prove startup membership.')
+            reason=('The listed services have qualified configured controller paths. '
+                    'Complete coverage of every remaining controller branch and optional source '
+                    'has not been established by the captured projection. '
+                    'This separate coverage gap does not invalidate the listed service fields.')
+        elif controller_available:
+            reason=('An actual controller was captured for this host, but its complete configured '
+                    'startup membership has not been established. Reference-based inventory '
+                    'expansion cannot replace that unresolved controller evidence.')
         if not provisional:
             rows.append({key:missing(reason) for key in ('type','script','operands','run_as','depends_on')})
         model.issues.append({'section':'services','host':host,'reason':reason})
@@ -212,6 +205,12 @@ def startup_rows(model, host):
                     '\n'.join(k+': '+unit[k] for k in ('Requires','Wants','After') if unit.get(k)) or unit.get('depends_on'))
                 if value:candidates.append((value,unit))
             if len({v for v,_ in candidates})==1:
+                if key == 'run_as' and result[key].get('mapping_basis') == 'observed_effective_process_identity':
+                    # systemd User identifies the script's execution account;
+                    # the observed child may legitimately switch identity.
+                    result[key]['service_manager_account'] = rec(candidates[0][0], [r for _, r in candidates],
+                        'Configured account executing the exact service entry point; may differ from the effective child account.')
+                    continue
                 result[key]=rec(candidates[0][0],[r for _,r in candidates],
                                 'Exact same-host executable match; systemd requirement/wish/order labels retained.')
     from .service_order import exclude, order

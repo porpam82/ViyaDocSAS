@@ -16,6 +16,21 @@ O inventário inclui caminho, regra/função, tamanho quando acessível, políti
 
 Não se copia nenhum dos ficheiros de instalação abaixo integralmente para o pacote. Conservam-se projeções estruturadas permitidas, localizador/campo/linha, servidor e data da observação. Credenciais, chaves privadas, códigos de autorização SID, valores opacos e campos não reconhecidos são omitidos. Uma configuração legível não prova que esteja ativa.
 
+## Bibliotecas e diretórios de arranque
+
+Quatro regras estreitas acrescentadas em dezembro de 2026 projetam somente
+atribuições, relações de source e mudanças de diretório de
+`*/appservercontext_env.sh`, `*/appservercontext_env_usermods.sh`,
+`level_env_usermods.sh` e `hadoop_env.sh` para resolver as bibliotecas da secção
+5.1. O parser `shell_env` conserva uma avaliação de completude e uma cadeia
+tipada. `library_locations.py` consome-a exclusivamente com contexto Metadata,
+host e captura compatíveis. Observações de existência resolvem ramos
+condicionais sem executar scripts, tanto no modo extracts como original.
+
+Não se recolhem dados de bibliotecas, credenciais ou logs para este fim. Os
+limites de leitura e hashes existentes aplicam-se; fontes desconhecidas, ausentes
+ou parciais impedem apenas a resolução da base. Ver [LIBRARIES](LIBRARIES.md).
+
 ## Ciclo de vida e prioridade
 
 As regras interpretam apenas configurações candidatas a atuais. Sampleplans, templates distribuídos, variantes históricas reconhecidas e recursos web adiados conservam inventário/estado parcial sem fornecer configuração ativa ou assinaturas de componentes. A política não prova a idade/atividade de um ficheiro. As fronteiras de payload são específicas do Web Application Server; não excluem genericamente qualquer pasta chamada `work`, `resources` ou `lib`. Ver [revisão All-in-One](ALLINONE_INVENTORY_VALIDATION.md).

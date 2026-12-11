@@ -54,6 +54,7 @@ discovery_runtime() {
   OBSERVED_FQDN=
   [ "$OFFLINE" = no ] || { event component_runtime_discovery not_applicable offline_files_only; return; }
   has readlink || event component_process_discovery not_available readlink_unavailable_process_paths_may_be_partial
+  : > "$S94_PRIVATE/service-runtime-identities.tsv"
   run_bounded discovery_fqdn "$COMMAND_TIMEOUT" hostname -f
   if [ "$CMD_STATE" = completed ]; then OBSERVED_FQDN=$(cat "$CMD_OUT"); clean_text "$OBSERVED_FQDN" || OBSERVED_FQDN=; fi
   run_bounded discovery_processes "$COMMAND_TIMEOUT" ps -eo pid=,ppid=,user=,comm=
@@ -94,6 +95,8 @@ discovery_runtime() {
       # Java/custom wrappers count only if an observed configured path belongs to SAS roots.
       if [ "$dp_relevant" = yes ] || [ "$dp_name" = java ]; then
         : > "$S94_PRIVATE/discovery-process-paths"
+        dp_identity_before=
+        [ "$dp_name" != java ] || dp_identity_before=$(discovery_process_fingerprint "$dp_pid" /proc)
         if [ -r "/proc/$dp_pid/cmdline" ]; then
           if [ "${FILE_CONTENT:-extracts}" = original ]; then
             run_bounded discovery_process_arguments "$COMMAND_TIMEOUT" cat "/proc/$dp_pid/cmdline"
@@ -108,6 +111,16 @@ discovery_runtime() {
             {prev=tolower($0)}
           ' > "$S94_PRIVATE/discovery-process-paths"
         fi
+        # Read the effective identity around the selected configuration fields.
+        # A reused PID, changing UID or incomplete read must not qualify an
+        # account. Neither arbitrary arguments nor /proc contents are exported.
+        dp_effective=
+        dp_identity_after=
+        if [ "$dp_name" = java ] && awk -F '\t' '$1=="directory" {found=1} END {exit !found}' "$S94_PRIVATE/discovery-process-paths"; then
+          run_bounded discovery_process_identity "$COMMAND_TIMEOUT" ps -p "$dp_pid" -o euid=,euser:128=
+          [ "$CMD_STATE" != completed ] || dp_effective=$(cat "$CMD_OUT")
+          dp_identity_after=$(discovery_process_fingerprint "$dp_pid" /proc)
+        fi
         while IFS="$TAB" read -r dp_kind dp_path; do
           absolute_safe "$dp_path" || continue
           if [ "$dp_relevant" = yes ] || discovery_path_in_roots "$dp_path"; then
@@ -115,6 +128,7 @@ discovery_runtime() {
             [ "$dp_kind" != config ] || dp_root=${dp_path%/*}
             discovery_add_root config "$dp_root"
             discovery_signal "$dp_path" "$dp_type" process "pid=$dp_pid;name=$dp_name" 'ps and selected /proc path fields' "/proc/$dp_pid/cmdline:$dp_kind"
+            discovery_process_identity "$dp_pid" "$dp_identity_before" "$dp_identity_after" "$dp_effective" "$dp_kind" "$dp_path" "$dp_name" >> "$S94_PRIVATE/service-runtime-identities.tsv"
           fi
         done < "$S94_PRIVATE/discovery-process-paths"
       fi
@@ -136,6 +150,7 @@ discovery_runtime() {
       fi
     done < "$S94_PRIVATE/discovery-pids"
   fi
+  discovery_runtime_account_facts
   : > "$S94_PRIVATE/discovery-units"
   run_bounded discovery_service_units "$COMMAND_TIMEOUT" systemctl list-unit-files --type=service --no-pager --no-legend
   [ "$CMD_STATE" != completed ] || awk '$1~/^[A-Za-z0-9_.@:-]+[.]service$/ {print $1}' "$CMD_OUT" >> "$S94_PRIVATE/discovery-units"
@@ -182,6 +197,55 @@ discovery_runtime() {
       discovery_unlocated service "$ds_unit" "$ds_unit" "$ds_state"
     fi
   done < "$S94_PRIVATE/discovery-service-paths"
+}
+
+discovery_process_fingerprint() {
+  # Linux stat field 22 is starttime; status Uid's second value is effective.
+  # The optional proc root is an internal test seam, not a Collector option.
+  case $1 in ''|*[!0-9]*) return;; esac
+  [ -r "$2/$1/stat" ] && [ -r "$2/$1/status" ] || return
+  awk '
+    FNR==NR {line=$0;sub(/^.*\) /,"",line);n=split(line,a," ");if(n>=20 && a[20]~/^[0-9]+$/)ticks=a[20];next}
+    /^Uid:/ && $3~/^[0-9]+$/ {uid=$3}
+    END {if(ticks!="" && uid!="")print ticks " " uid}
+  ' "$2/$1/stat" "$2/$1/status" 2>/dev/null
+}
+
+discovery_process_identity() {
+  [ -n "$2" ] && [ "$2" = "$3" ] || return 0
+  # All exported values are bounded scalars. Only the Java catalina.base
+  # binding has an exact service attribution rule; existing -config discovery
+  # remains separate and does not add unconsumed account observations.
+  S94_PID=$1 S94_FP=$2 S94_ACCOUNT=$4 S94_BINDING=$5 S94_PATH=$6 S94_PROCESS=$7 \
+    awk -f "$JSON_AWK" -f - <<'AWK'
+BEGIN {
+  split(ENVIRON["S94_FP"],fp," ")
+  # ps pads its fields; strip padding before splitting.
+  value=ENVIRON["S94_ACCOUNT"];gsub(/^[[:space:]]+|[[:space:]]+$/,"",value);n=split(value,account,/[[:space:]]+/)
+  kind=ENVIRON["S94_BINDING"];path=ENVIRON["S94_PATH"];name=ENVIRON["S94_PROCESS"]
+  if(n!=2 || account[1]!=fp[2] || account[2]!~/^[A-Za-z0-9_][A-Za-z0-9_.@\\$-]*$/ || length(account[2])>128 ||
+     ENVIRON["S94_PID"]!~/^[0-9]+$/ || fp[1]!~/^[0-9]+$/ || fp[2]!~/^[0-9]+$/ ||
+     kind!="directory" || name!="java" || path!~/^\// || path~/[\t\r\n]/ ||
+     !safe(path) || !safe(account[2]))exit
+  print ENVIRON["S94_PID"] "\t" fp[1] "\t" fp[2] "\t" account[2] "\t" kind "\t" path "\t" name
+}
+AWK
+}
+
+discovery_runtime_account_facts() {
+  [ -s "$S94_PRIVATE/service-runtime-identities.tsv" ] || return
+  mkdir -p "$OUT/collection/services"
+  sort -u "$S94_PRIVATE/service-runtime-identities.tsv" > "$OUT/collection/services/process-identities.tsv"
+  hash_file "$OUT/collection/services/process-identities.tsv" || return
+  [ -n "$HASH" ] || return
+  S94_SOURCE=collection/services/process-identities.tsv S94_SOURCE_KIND=file S94_SOURCE_SHA=$HASH S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+    awk -F '\t' -f "$JSON_AWK" -f - "$OUT/collection/services/process-identities.tsv" > "$S94_PRIVATE/service-runtime-identities.jsonl" <<'AWK'
+NF==7 {
+  value="{\"pid\":" $1 ",\"start_ticks\":" jquote($2) ",\"effective_uid\":" $3 ",\"effective_user\":" s94_string($4) ",\"binding_kind\":" jquote($5) ",\"binding_path\":" s94_string($6) ",\"process_name\":" s94_string($7) ",\"identity_stable\":true,\"observation_basis\":\"selected_proc_fields_and_ps_effective_identity\"}"
+  emit("sas.service.runtime_identity",value,"confirmed","live_process_identity","Same PID/start ticks/effective UID before and after selected argument fields; sanitized observation",FNR)
+}
+AWK
+  append_facts "$OUT/collection/services/facts.jsonl" "$S94_PRIVATE/service-runtime-identities.jsonl"
 }
 
 discovery_service_batch() {
@@ -302,7 +366,7 @@ discovery_report_candidate() {
   case ${1##*/} in
     *.[cC][fF][gG]|*.[cC][oO][nN][fF]|*.[xX][mM][lL]|*.[pP][rR][oO][pP][eE][rR][tT][iI][eE][sS]|\
     *.[rR][eE][sS][pP][oO][nN][sS][eE]|*.[rR][eE][sS][pP][oO][nN][sS][eE][fF][iI][lL][eE]|\
-    *.[sS][iI][dD]|*.[tT][xX][tT]|*.[sS][hH]|*.[wW][aA][rR]|\
+    *.[sS][iI][dD]|*.[tT][xX][tT]|*.[sS][hH]|*.[wW][aA][rR]|[bB][aA][cC][kK][uU][pP][sS][eE][rR][vV][eE][rR].[iI][nN][iI]|\
     *[aA][uU][tT][oO][eE][xX][eE][cC]*.[sS][aA][sS]|\
     [sS][aA][sS]|[sS][aA][sS][eE][nN][vV]*|[sS][aA][sS].[sS][eE][rR][vV][eE][rR][sS]*|\
     [lL][sS][fF].*|[lL][sS][bB].*|[mM][eE][tT][aA][dD][aA][tT][aA][jJ][oO][uU][rR][nN][aA][lL].[dD][aA][tT]|\
@@ -335,7 +399,7 @@ discovery_report_candidate() {
     *.cfg|*.conf|*.xml|*.properties|*.response|*.responsefile|*.sid|*sas94_*.txt|\
     *deploymentregistry.txt|sas.servers|sas.servers.pre|sas.servers.mid|\
     *autoexec*.sas|*.sh|sasenv*|\
-    lsf.shared|lsf.cluster.*|lsb.queues|lsb.hosts|lsb.params|metadatajournal.dat) return 0;;
+    lsf.shared|lsf.cluster.*|lsb.queues|lsb.hosts|lsb.params|metadatajournal.dat|backupserver.ini) return 0;;
   esac
   # Only the depot catalog admits arbitrary SID text below sid_files. Let that
   # catalog decide after name eligibility, including overlapping root views.
@@ -889,15 +953,35 @@ discovery_directory_views() {
   done < "$S94_PRIVATE/discovery-directory-views"
 }
 
+discovery_operational_log_name() {
+  # A log suffix or a numeric/date rotation is filename evidence. A utility
+  # such as replay_instruction_log.py is source code, not a rotated log.
+  # The broad report_file_allowed guard remains in place: an unclassified
+  # suffix must never cause operational contents to be read as configuration.
+  case $1 in
+    *.log|*.out|*_log) return 0;;
+    *.log.*) dlog_suffix=${1##*.log.};;
+    *.out.*) dlog_suffix=${1##*.out.};;
+    *_log.*) dlog_suffix=${1##*_log.};;
+    *) return 1;;
+  esac
+  case $dlog_suffix in
+    gz|bz2|xz|zst|z|zip) return 0;;
+    *.gz|*.bz2|*.xz|*.zst|*.z|*.zip) dlog_suffix=${dlog_suffix%.*};;
+  esac
+  case $dlog_suffix in ''|*[!0-9._-]*) return 1;; esac
+  case $dlog_suffix in [0-9]*) return 0;; *) return 1;; esac
+}
+
 discovery_file_views() {
   : > "$S94_PRIVATE/discovery-file-views"
   DISCOVERY_FILE_ELIGIBLE=no
   while IFS="$TAB" read -r dv_depth dv_order dv_kind dv_root; do
     discovery_lookup_file "$dv_kind" "${dscan_path#"$dv_root/"}"
     case $dv_kind in config|additional|logs|grid)
-      case $rf_base in *.log|*.log.*|*.out|*.out.*|*_log|*_log.*)
-        DL_MODE=inventory DL_RULE=operational_log_inventory DL_ROLES=all;;
-      esac;;
+      if discovery_operational_log_name "$rf_base"; then
+        DL_MODE=inventory DL_RULE=operational_log_inventory DL_ROLES=all
+      fi;;
     esac
     report_file_allowed "$dscan_path" "$DL_MODE" || continue
     if [ -z "$DL_MODE" ]; then
@@ -1086,7 +1170,7 @@ discovery_native_home() {
       'OLAPServer*.sh' 'GridServer*.sh' 'SchedulingServer*.sh' DeploymentTesterServer.sh \
       RemoteServices.sh IRStudio.sh 'webinfdsvrc*.sh' 'aacmndbsvrc*.sh' 'dcmcomdsvrc*.sh' \
       tcruntime-ctl.sh hq-agent.sh hq-server.sh geode-locator.sh '*autoexec*.sas' \
-      lsf.shared 'lsf.cluster.*' lsb.queues lsb.hosts lsb.params; do
+      lsf.shared 'lsf.cluster.*' lsb.queues lsb.hosts lsb.params BackupServer.ini; do
       set -- "$@" -o -iname "$dn_pattern"
     done
   set -- "$@" ')' -exec /bin/sh "$S94_PRIVATE/discovery-find-emitter.sh" "$S94_PRIVATE" extracts "$MAX_FILE_BYTES" '{}' + ')'

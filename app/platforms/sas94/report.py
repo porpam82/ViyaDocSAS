@@ -640,7 +640,7 @@ def _format_audit(before, after):
     missing_styles.add(signature(empty, True))
     # The owner explicitly approved wider Change Text in Custom Configuration.
     # Admit only its adjusted grid/cell widths, scoped to that five-column table.
-    from .remaining_sections import custom_column_widths, service_column_widths
+    from .remaining_sections import custom_column_widths, service_column_widths, library_column_widths
     custom_headers=['Type','File Directory','Filename','Change Text','Reason for Change']
     def custom_table(table):
         if table is None:return False
@@ -667,6 +667,20 @@ def _format_audit(before, after):
             for element in prototype.iter():
                 kind=etree.QName(element).localname
                 if kind in {'tblGrid','tcPr'}:service_styles[kind].add(signature(element))
+    def library_table(table):
+        if table is None:return False
+        rows=table.findall('w:tr',NS)
+        labels=[text_of(c) for c in rows[0].findall('w:tc',NS)] if rows else []
+        return labels in (['SASLIBRARY','SAS Engine','Location/Connection'],
+                          ['SAS Library','SAS Engine','Location/Connection'])
+    library_styles=defaultdict(set)
+    for root in before:
+        for table in root.iter(f'{{{W}}}tbl'):
+            if not library_table(table):continue
+            prototype=deepcopy(table);library_column_widths(prototype)
+            for element in prototype.iter():
+                kind=etree.QName(element).localname
+                if kind in {'tblGrid','tcPr'}:library_styles[kind].add(signature(element))
     counts = Counter()
     for root in after:
         for e in root.iter():
@@ -692,6 +706,9 @@ def _format_audit(before, after):
             if not valid and kind in service_styles:
                 table=next(e.iterancestors(f'{{{W}}}tbl'),None)
                 valid=service_table(table) and signature(e) in service_styles[kind]
+            if not valid and kind in library_styles:
+                table=next(e.iterancestors(f'{{{W}}}tbl'),None)
+                valid=library_table(table) and signature(e) in library_styles[kind]
             if not valid:
                 raise ValueError('Word formatting differs from its source prototypes: '+kind)
             counts[kind] += 1
@@ -699,6 +716,7 @@ def _format_audit(before, after):
             'allowed_changes': ['Missing-only yellow highlighting and black text; dynamic row/block repetition.',
                                 'User-approved Custom Configuration widths: 12/20/15/40/13 percent; same total table width.',
                                 'User-approved Service Created widths: 22/35/13/8/22 percent; same total table width.',
+                                'User-approved SAS Library widths: 32/14/54 percent; same total table width.',
                                 'Page break before the Deployed Physical Architecture heading keeps its floating image inside the page.']}
 
 
@@ -710,13 +728,8 @@ def _prepare_page_field_updates(tree, parts):
     to produce the Word document and no technical values are changed here.
     """
     settings = etree.fromstring(parts['word/settings.xml'])
-    update = settings.find('w:updateFields', NS)
-    if update is None:
-        update = etree.Element('{'+W+'}updateFields')
-        boundary = next((node for node in settings if etree.QName(node).localname in
-                         {'hdrShapeDefaults', 'footnotePr', 'endnotePr', 'compat', 'docVars', 'rsids'}), None)
-        settings.insert(settings.index(boundary) if boundary is not None else len(settings), update)
-    update.set('{'+W+'}val', 'true')
+    from ...documents.integrity import set_update_fields
+    set_update_fields(settings, True)
     count, stack = 0, []
     for node in tree.iter():
         if node.tag == '{'+W+'}fldChar':
@@ -1315,105 +1328,104 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
         if hashlib.sha256(parts[name]).hexdigest() != expected:
             raise ValueError('Final confidentiality projection changed an immutable template resource: ' + name)
     output.parent.mkdir(parents=True, exist_ok=True)
-    with ZipFile(output, 'x', ZIP_DEFLATED) as z:
-        for name, data in parts.items():
-            z.writestr(name, data)
-    confidentiality['validation'] = validate_docx_confidentiality(output)
-    artifacts = write_diagram_artifacts(architecture_mapping, output)
-    identity_check = {'status': 'not_reviewed', 'delivery_ready': False,
-                      'reason': 'An original-evidence host identity manifest is required for final delivery.'}
-    if identity_manifest:
-        from .host_identity import review
-        identity_check = review(identity_manifest, identity_environment or bundle.get('environment'), output, artifacts['svg'])
-        identity_check['delivery_ready'] = identity_check['status'] == 'passed'
-        if not identity_check['delivery_ready']:
-            raise ValueError('Final report machine identity validation failed.')
-    for record in emitted:
-        key=normalize_field(record['field'])
-        immutable_identity=key in {'servers[].summary.machine_name','servers[].installation.hostname','servers[].fqdn'}
-        generated_history=key in HISTORY_FIELDS and key not in {'document.author','document.status'}
-        source_only=key in {'software_order.installation_key','servers[].installed_products.item.name','servers[].installation.role'}
-        if record.get('method')=='template_standard' or record.get('status') in {'standard','template_static'} or immutable_identity or generated_history or source_only:
-            record['editable']=False
-            record['edit_reason']=('Requires original physical-host identity evidence; a text declaration cannot replace it.' if immutable_identity else
-                'Confidential installation key is withheld from reports.' if key=='software_order.installation_key' else
-                'Source-controlled or template-standard information; update its source inputs instead of replacing generated wording.')
-    sections = []
-    grouped = defaultdict(list)
-    for item in emitted:
-        grouped[item['section']].append(item)
-    for section, items in sorted(grouped.items()):
-        required = [x for x in items if x['required']]
-        known = [x for x in required if x['status'] in ACCEPTED | {'generated', 'not_applicable'} and not x.get('highlight')
-                 and x.get('location_scope') != 'relative_or_variable']
-        state = 'complete' if required and len(known) == len(required) else 'partial' if known else 'missing'
-        sections.append({'section': section, 'status': state, 'populated': len(known), 'required': len(required),
-                         'missing': len(required)-len(known)})
-    status_counts = dict(Counter(x['status'] for x in emitted))
-    # Optional row omission is a presentation choice, not proof that every
-    # location was recovered. Keep an empty section represented in coverage;
-    # its detailed evidence and exclusion reasons remain in the section mapping.
-    for section in sorted(empty_inventory_sections):
-        existing = next((row for row in sections if row['section'] == section), None)
-        if existing:
-            existing['optional_rows_omitted_on_some_hosts'] = True
-            if existing['status'] == 'complete':
-                existing['status'] = 'partial'
-        else:
-            sections.append({'section': section, 'status': 'partial', 'populated': 0,
-                             'required': 0, 'missing': 0, 'optional_rows_omitted': True})
-    sections.sort(key=lambda row: row['section'])
-    from .document_validation import validate_document
-    document_validation = validate_document(output, fields=emitted, expected_hosts=len(hosts),
-        identity=identity_check, architecture_mapping=architecture_mapping, sections=sections, source_bundle=bundle)
-    validation = {'status': 'passed', 'template_sha256': contract['neutral_template_sha256'],
-                  'document_sha256': hashlib.sha256(output.read_bytes()).hexdigest(), 'body_tables': len(body.findall('w:tbl', NS)),
-                  'original_template_tables': 63, 'server_instances': len(hosts), 'license_instances': len(licenses),
-                  'bookmarks_balanced': True, 'unresolved_tokens': 0, 'immutable_styles_numbering_theme': True,
-                  'paragraph_identifier_repair': paragraph_ids,
-                  'property_order_repairs': property_order_repairs, 'page_fields': page_fields,
-                  'document_validation': document_validation,
-                  'publication_status': document_validation['publication_status'],
-                  'architecture': architecture_check, 'confidentiality': confidentiality,
-                  'machine_identity': identity_check,
-                  'final_content_provenance_checked': len(emitted_paragraphs),
-                  'formatting': format_audit, 'populated_source_references_checked': source_checks,
-                  'generic_paragraphs_or_mixed_fragments_preserved': generic_count,
-                  'private_example_fallbacks': 0, 'master_saved_by_libreoffice': False,
-                  'limits': ['Pagination/TOC page caches require Word update or independent PDF rendering.',
-                             'Preserved reference cover spacing can move the date to a second page in LibreOffice; visually review pagination in the target Word environment.',
-                             'Server and license repetitions follow actual contexts; the example table count is not a fixed output count.',
-                             'Installed products without an explicit source-host binding remain in the evidence inventory, not assigned to a guessed server.',
-                             'Successful rendering does not certify live Windows/Linux/SAS operation.']}
-    from .software_order import SoftwareOrderData
-    from .document_history import history_mapping
-    from .engagement import EngagementData
-    from .installation import InstallationData
-    from .installation_distribution import DistributionData
-    from .key_configuration import ConfigurationData
-    from .log_locations import LogData
-    from .product_repositories import RepositoryData
-    return {'document': str(output), 'architecture_artifacts': artifacts, 'toc_mapping': toc_mapping, 'coverage': {'fields': emitted, 'sections': sections,
-            'summary': {'field_occurrences': len(emitted), 'statuses': status_counts},
-            'template_sections': contract['chapters'], 'template_tables': contract['table_rules'],
-            'generic_regions': contract['generic_regions']},
-            'provenance': {'schema': 'sas94-report-provenance-v1', 'created_at': resolver.now,
-                           'template_sha256': contract['neutral_template_sha256'], 'substitutions': emitted,
-                           'block_instances': instances, 'table_expansions': expansions,
-                           'policy': 'Only explicit evidence/manual responses populate installation facts; generic template guidance is not observed configuration.'},
-            'validation': validation, 'remaining_sections_mapping':{'sections':remaining_mappings,'issues':remaining_model.issues},
-            'cover_diagnostics': cover_model.diagnostics(),
-            'page_mapping': cover_model.page_mapping(),
-            'software_order_mapping': SoftwareOrderData(resolver).page_mapping(),
-            'document_history_mapping': history_mapping(resolver),
-            'engagement_mapping': EngagementData(resolver).mapping(),
-            'licensing_mapping': LicenseData(resolver).mapping(),
-            'architecture_mapping': architecture_mapping,
-            'installation_introductions_mapping': InstallationData(resolver).mapping(),
-            'installation_distribution_mapping': DistributionData(resolver).mapping(),
-            'product_folders_mapping': __import__('app.platforms.sas94.product_folders', fromlist=['mapping']).mapping(resolver),
-            'key_configuration_mapping': section_model(ConfigurationData).mapping(),
-            'log_locations_mapping': section_model(LogData).mapping(),
-            'product_repositories_mapping': section_model(RepositoryData).mapping(),
-            'hotfixes_mapping': __import__('app.platforms.sas94.hotfixes', fromlist=['HotfixData']).HotfixData(resolver).mapping(),
-            'general_summary_mapping': __import__('app.platforms.sas94.general_summary',fromlist=['SummaryData']).SummaryData(resolver).mapping()}
+    from ...documents.integrity import staged_docx
+    with staged_docx(parts, output) as staged:
+        confidentiality['validation'] = validate_docx_confidentiality(staged)
+        artifacts = write_diagram_artifacts(architecture_mapping, output)
+        identity_check = {'status': 'not_reviewed', 'delivery_ready': False,
+                          'reason': 'An original-evidence host identity manifest is required for final delivery.'}
+        if identity_manifest:
+            from .host_identity import review
+            identity_check = review(identity_manifest, identity_environment or bundle.get('environment'), staged, artifacts['svg'])
+            identity_check['delivery_ready'] = identity_check['status'] == 'passed'
+            if not identity_check['delivery_ready']:
+                raise ValueError('Final report machine identity validation failed.')
+        for record in emitted:
+            key=normalize_field(record['field'])
+            immutable_identity=key in {'servers[].summary.machine_name','servers[].installation.hostname','servers[].fqdn'}
+            generated_history=key in HISTORY_FIELDS and key not in {'document.author','document.status'}
+            source_only=key in {'software_order.installation_key','servers[].installed_products.item.name','servers[].installation.role'}
+            if record.get('method')=='template_standard' or record.get('status') in {'standard','template_static'} or immutable_identity or generated_history or source_only:
+                record['editable']=False
+                record['edit_reason']=('Requires original physical-host identity evidence; a text declaration cannot replace it.' if immutable_identity else
+                    'Confidential installation key is withheld from reports.' if key=='software_order.installation_key' else
+                    'Source-controlled or template-standard information; update its source inputs instead of replacing generated wording.')
+        sections = []
+        grouped = defaultdict(list)
+        for item in emitted:
+            grouped[item['section']].append(item)
+        for section, items in sorted(grouped.items()):
+            required = [x for x in items if x['required']]
+            known = [x for x in required if x['status'] in ACCEPTED | {'generated', 'not_applicable'} and not x.get('highlight')
+                     and x.get('location_scope') != 'relative_or_variable']
+            state = 'complete' if required and len(known) == len(required) else 'partial' if known else 'missing'
+            sections.append({'section': section, 'status': state, 'populated': len(known), 'required': len(required),
+                             'missing': len(required)-len(known)})
+        status_counts = dict(Counter(x['status'] for x in emitted))
+        # Optional row omission is a presentation choice, not proof that every
+        # location was recovered. Keep an empty section represented in coverage;
+        # its detailed evidence and exclusion reasons remain in the section mapping.
+        for section in sorted(empty_inventory_sections):
+            existing = next((row for row in sections if row['section'] == section), None)
+            if existing:
+                existing['optional_rows_omitted_on_some_hosts'] = True
+                if existing['status'] == 'complete':
+                    existing['status'] = 'partial'
+            else:
+                sections.append({'section': section, 'status': 'partial', 'populated': 0,
+                                 'required': 0, 'missing': 0, 'optional_rows_omitted': True})
+        sections.sort(key=lambda row: row['section'])
+        from .document_validation import validate_document
+        document_validation = validate_document(staged, fields=emitted, expected_hosts=len(hosts),
+            identity=identity_check, architecture_mapping=architecture_mapping, sections=sections, source_bundle=bundle)
+        validation = {'status': 'passed', 'template_sha256': contract['neutral_template_sha256'],
+                      'document_sha256': hashlib.sha256(staged.read_bytes()).hexdigest(), 'body_tables': len(body.findall('w:tbl', NS)),
+                      'original_template_tables': 63, 'server_instances': len(hosts), 'license_instances': len(licenses),
+                      'bookmarks_balanced': True, 'unresolved_tokens': 0, 'immutable_styles_numbering_theme': True,
+                      'paragraph_identifier_repair': paragraph_ids,
+                      'property_order_repairs': property_order_repairs, 'page_fields': page_fields,
+                      'document_validation': document_validation,
+                      'publication_status': document_validation['publication_status'],
+                      'architecture': architecture_check, 'confidentiality': confidentiality,
+                      'machine_identity': identity_check,
+                      'final_content_provenance_checked': len(emitted_paragraphs),
+                      'formatting': format_audit, 'populated_source_references_checked': source_checks,
+                      'generic_paragraphs_or_mixed_fragments_preserved': generic_count,
+                      'private_example_fallbacks': 0, 'master_saved_by_libreoffice': False,
+                      'limits': ['Pagination/TOC page caches require Word update or independent PDF rendering.',
+                                 'Preserved reference cover spacing can move the date to a second page in LibreOffice; visually review pagination in the target Word environment.',
+                                 'Server and license repetitions follow actual contexts; the example table count is not a fixed output count.',
+                                 'Installed products without an explicit source-host binding remain in the evidence inventory, not assigned to a guessed server.',
+                                 'Successful rendering does not certify live Windows/Linux/SAS operation.']}
+        from .software_order import SoftwareOrderData
+        from .document_history import history_mapping
+        from .engagement import EngagementData
+        from .installation import InstallationData
+        from .installation_distribution import DistributionData
+        from .key_configuration import ConfigurationData
+        from .log_locations import LogData
+        from .product_repositories import RepositoryData
+        return {'document': str(output), 'architecture_artifacts': artifacts, 'toc_mapping': toc_mapping, 'coverage': {'fields': emitted, 'sections': sections,
+                'summary': {'field_occurrences': len(emitted), 'statuses': status_counts},
+                'template_sections': contract['chapters'], 'template_tables': contract['table_rules'],
+                'generic_regions': contract['generic_regions']},
+                'provenance': {'schema': 'sas94-report-provenance-v1', 'created_at': resolver.now,
+                               'template_sha256': contract['neutral_template_sha256'], 'substitutions': emitted,
+                               'block_instances': instances, 'table_expansions': expansions,
+                               'policy': 'Only explicit evidence/manual responses populate installation facts; generic template guidance is not observed configuration.'},
+                'validation': validation, 'remaining_sections_mapping':{'sections':remaining_mappings,'issues':remaining_model.issues},
+                'cover_diagnostics': cover_model.diagnostics(),
+                'page_mapping': cover_model.page_mapping(),
+                'software_order_mapping': SoftwareOrderData(resolver).page_mapping(),
+                'document_history_mapping': history_mapping(resolver),
+                'engagement_mapping': EngagementData(resolver).mapping(),
+                'licensing_mapping': LicenseData(resolver).mapping(),
+                'architecture_mapping': architecture_mapping,
+                'installation_introductions_mapping': InstallationData(resolver).mapping(),
+                'installation_distribution_mapping': DistributionData(resolver).mapping(),
+                'product_folders_mapping': __import__('app.platforms.sas94.product_folders', fromlist=['mapping']).mapping(resolver),
+                'key_configuration_mapping': section_model(ConfigurationData).mapping(),
+                'log_locations_mapping': section_model(LogData).mapping(),
+                'product_repositories_mapping': section_model(RepositoryData).mapping(),
+                'hotfixes_mapping': __import__('app.platforms.sas94.hotfixes', fromlist=['HotfixData']).HotfixData(resolver).mapping(),
+                'general_summary_mapping': __import__('app.platforms.sas94.general_summary',fromlist=['SummaryData']).SummaryData(resolver).mapping()}

@@ -1,10 +1,10 @@
-# SAS 9.4 Collector — v5.2.58
+# SAS 9.4 Collector — v5.2.59
 
-Copie `SAS94_Collector_v5.2.58.tar.gz` para o servidor SAS. Na pasta do arquivo:
+Copie `SAS94_Collector_v5.2.59.tar.gz` para o servidor SAS. Na pasta do arquivo:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.58.tar.gz &&
-cd SAS94_Collector_v5.2.58 &&
+tar -xzf SAS94_Collector_v5.2.59.tar.gz &&
+cd SAS94_Collector_v5.2.59 &&
 sh collect_sas94.sh
 ```
 
@@ -32,6 +32,10 @@ compatibilidade. Nesse modo, os ficheiros de configuração selecionados são
 copiados integralmente e podem conter credenciais. Esta opção não é necessária
 no fluxo normal; exige que o operador trate o arquivo como material confidencial.
 Os exemplos de originais abaixo descrevem apenas essa opção.
+
+`BackupServer.ini` é sempre recolhido como projeção filtrada dos quatro campos
+de backup necessários, incluindo no modo `original`; esse ficheiro não é
+copiado integralmente.
 
 ```text
 ficheiros/opt/sasinside/SASHome/SASFoundation/9.4/sasv9_local.cfg

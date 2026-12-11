@@ -84,6 +84,25 @@ def report_location(value):
     return bool(filename)
 
 
+def ambiguous_inventory_filename(evidence):
+    """Recognize the old Collector's overbroad rotated-log filename claim.
+
+    This applies only to filename-only observations. An explicitly configured
+    destination remains authoritative whatever its basename or directory.
+    Unknown custom names supplied by another inventory are left unchanged.
+    """
+    value = evidence.get('value')
+    if (evidence.get('key') != 'sas.log_locations'
+            or evidence.get('evidence_class') != 'filesystem_inventory'
+            or not isinstance(value, str)
+            or evidence.get('source', {}).get('path') != value):
+        return False
+    match = re.search(r'(?:\.log|\.out|_log)\.(.+)$', PurePosixPath(value).name.casefold())
+    if not match:
+        return False
+    return not re.fullmatch(r'(?:gz|bz2|xz|zst|z|zip|[0-9][0-9._-]*(?:\.(?:gz|bz2|xz|zst|z|zip))?)', match[1])
+
+
 def parse_log_path_inventory(raw, out):
     """Project literal inventory paths with coordinates; never infer live state.
 
@@ -627,13 +646,10 @@ class LogData:
         instance, installation or logging evidence and is not marked confirmed.
         """
         from .remaining_data import RemainingData
+        from .product_names import application_entry, catalogue_source, canonical_name
         if not hasattr(self, '_application_name_model'):
-            asset = Path(__file__).with_name('assets') / 'web-application-names.json'
-            raw = asset.read_bytes()
             self._application_name_model = RemainingData(self.r)
-            self._application_name_catalogue = json.loads(raw)['applications']
-            self._application_name_source = {'path': str(asset), 'sha256': hashlib.sha256(raw).hexdigest()}
-        entry = self._application_name_catalogue.get(application, {})
+        entry = application_entry(application)
         model = self._application_name_model
         stem = entry.get('metadata_stem')
         legal, contexts = [], []
@@ -648,23 +664,22 @@ class LogData:
                     if record.get('value') and record.get('status') in self.scope.accepted:
                         target.append(record)
         labels = {r['value'] for r in legal}
-        value = next(iter(labels)) if len(labels) == 1 else entry.get('name')
+        original = next(iter(labels)) if len(labels) == 1 else entry.get('name')
+        value = canonical_name(original, identifier=application)
         basis = ('recorded_legal_name_with_catalogue_association' if len(labels) == 1 else
                  'catalogue_label_with_recorded_context' if contexts else 'catalogue_label')
         if not value:
-            words = re.sub(r'(?<=[a-z0-9])(?=[A-Z])', ' ', application[:-4])
-            tokens = re.split(r'[._\s-]+', words)
-            value = ' '.join(t.upper() if t.lower() in {'sas','bi','wip','lasr','va','api','web'} else t.capitalize()
-                             for t in tokens if t)
-            basis = 'readable_identifier_inference'
+            value = application
+            basis = 'unmapped_identifier_preserved'
         refs = [r['source'] for r in evidence]
         for record in legal + contexts:
             refs.extend(s for s in record.get('sources', []) if s not in refs)
         if entry:
-            refs.append({**self._application_name_source,
+            refs.append({**catalogue_source(),
                          'locator': 'applications[' + application + ']'})
         return {'value': value, 'status': 'inferred', 'method': 'derived', 'basis': basis,
                 'sources': refs, 'recorded_legal_name': next(iter(labels)) if len(labels) == 1 else None,
+                'original_identifier': application,
                 'recorded_contexts': sorted({r['value'] for r in contexts}),
                 'conflicting_legal_names': sorted(labels) if len(labels) > 1 else [],
                 'association_verified': False,
@@ -855,6 +870,8 @@ class LogData:
             supporting = []
             resolved_values = set()
             manual = record.get('method') == 'manual' and record.get('status') in self.scope.accepted
+            evidence_rows = row.get('evidence', [])
+            eligible_evidence = [e for e in evidence_rows if not ambiguous_inventory_filename(e)]
             if row.get('non_file_destination'):
                 reason = 'non_file_appender'
             elif record.get('status') not in self.scope.accepted or record.get('highlight') and not value:
@@ -863,8 +880,10 @@ class LogData:
                 reason = 'missing_or_invalid_destination'
             elif manual:
                 resolved_values.add(value)
+            elif evidence_rows and not eligible_evidence:
+                reason = 'ambiguous_inventory_filename'
             else:
-                for evidence in row.get('evidence', []):
+                for evidence in eligible_evidence:
                     options = bindings(evidence)
                     eligible, selectors = selected(evidence, options)
                     if not eligible:
@@ -900,7 +919,7 @@ class LogData:
                 continue
             projected = deepcopy(row)
             projected['path'].pop('display_value', None)
-            if resolved != value:
+            if resolved != value or len(eligible_evidence) != len(evidence_rows) and not manual:
                 projected['path'] = _source_record(resolved, supporting,
                     derivation='Deterministic host/component-bound configuration-variable or documented relative-base resolution.')
                 projected['path']['original_record'] = deepcopy(record)
@@ -915,7 +934,9 @@ class LogData:
             included.append(projected)
 
         unique = {}
+        from .product_names import normalize_product_row
         for row in included:
+            row = normalize_product_row(row)
             signature = row['product'], row['path']['value']
             if signature not in unique:
                 unique[signature] = row
@@ -1054,9 +1075,8 @@ def revise_logs(bundle, base_docx, output_docx):
     if expected != actual:
         raise ValueError('Content outside Location of SAS log files changed.')
     parts['word/document.xml'] = final; output.parent.mkdir(parents=True, exist_ok=True)
-    with ZipFile(output, 'x', ZIP_DEFLATED) as z:
-        for name, data in parts.items():
-            z.writestr(name, data)
+    from ...documents.integrity import write_docx
+    write_docx(parts, output)
     return {'document': str(output.resolve()), 'page_mapping': model.mapping(),
             'validation': {'status': 'passed', 'replaced_body_ranges': [[a, b] for a, b, _ in patches],
                            'other_body_xml_byte_identical': True, 'other_zip_members_byte_identical': True,
