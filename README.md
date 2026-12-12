@@ -38,6 +38,8 @@ python3 -m venv .venv
 .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
+For SAS 9.4 CLI and web publication, install the same Writer, UNO, font and SVG packages listed in the Dockerfile. The measurement helper uses `/usr/bin/python3` by default. Set `VIYADOCSAS_PAGINATION_PYTHON` to an alternative interpreter with system UNO when needed. Publication checks the cached TOC against the final Writer layout.
+
 Open `http://127.0.0.1:8000`. The default local `DATA_DIR` is `./app-state`, resolved from the project root. Run one application process/worker and one replica: the recoverable SQLite queue is owned by a worker thread in that process.
 
 Configuration is read from environment variables by `app/config.py`. `.env.example` documents the available deployment values; direct Python execution does not automatically load a `.env` file.

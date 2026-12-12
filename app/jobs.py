@@ -34,6 +34,9 @@ def _failure_details(error):
         return ('worker_disk_space',
                 'O armazenamento disponível ou a quota de disco não permitem concluir o relatório. '
                 'Verifique o espaço da aplicação antes de repetir.' + preserved)
+    from .platforms.sas94.logo_acquisition import LogoUnavailable
+    if isinstance(error, LogoUnavailable):
+        return ('customer_logo', 'Falha ao obter ou validar o logótipo do site oficial.' + preserved)
     from .platforms.sas94.cover import CoverCapacityError
     if isinstance(error, CoverCapacityError):
         return ('cover_capacity',
@@ -277,12 +280,15 @@ class Worker:
         self.thread.start()
 
     def _run_child(self, ident, token):
-        env = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'TZ',
+        env = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'TZ', 'VIYADOCSAS_PAGINATION_PYTHON',
             'MAX_UPLOAD_MB', 'MAX_EXPANDED_MB', 'REPORT_TEMPLATE', 'JOB_MEMORY_MB', 'JOB_TIMEOUT_SECONDS', 'MAX_JOB_DISK_MB') if key in os.environ}
         env.update(DATA_DIR=str(DATA_DIR), PYTHONDONTWRITEBYTECODE='1', PYTHONUNBUFFERED='1')
         self.child = subprocess.Popen([sys.executable, '-m', 'app.job_runner', ident, token, str(os.getpid())], cwd=ROOT,
             env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        deadline = time.monotonic() + int(os.environ.get('JOB_TIMEOUT_SECONDS', '600'))
+        timeout_seconds = int(os.environ.get('JOB_TIMEOUT_SECONDS', '1800'))
+        deadline = time.monotonic() + timeout_seconds
+        timeout_message = (f'O processamento excedeu o limite de {timeout_seconds} segundos '
+                           '(JOB_TIMEOUT_SECONDS). As fontes e versões anteriores foram conservadas.')
         while self.child.poll() is None:
             stopped = self.stop.wait(.25)
             attempt = DATA_DIR / ident / 'attempts' / token
@@ -303,10 +309,12 @@ class Worker:
                     os.killpg(self.child.pid, signal.SIGKILL)
                     self.child.wait(timeout=3)
                 recover_publications()
+                message = ('O processamento foi interrompido; as fontes e versões anteriores foram conservadas.'
+                           if stopped or storage_full else timeout_message)
                 with db.connect() as conn:
                     changed = conn.execute("UPDATE installations SET state=?,stage=?,error=?,job_token=NULL WHERE id=? AND job_token=?",
                         ('queued' if self.stop.is_set() else 'error', 'queued' if self.stop.is_set() else ('resource_limit' if storage_full else 'timeout'),
-                         'O processamento foi interrompido; as fontes e versões anteriores foram conservadas.', ident, token))
+                         message, ident, token))
                     if changed.rowcount and not self.stop.is_set():
                         owner = conn.execute('SELECT owner_id FROM installations WHERE id=?',(ident,)).fetchone()
                         db.audit('report.failed',actor=owner['owner_id'],installation_id=ident,
@@ -319,11 +327,15 @@ class Worker:
         recover_publications()
         if code:
             with db.connect() as conn:
-                changed = conn.execute("UPDATE installations SET state='error',stage='failed',error='O processo terminou inesperadamente; pode repetir sem perder as versões anteriores.',job_token=NULL WHERE id=? AND job_token=?", (ident, token))
+                cpu_timeout = code == -signal.SIGXCPU
+                stage = 'timeout' if cpu_timeout else 'failed'
+                message = timeout_message if cpu_timeout else 'O processo terminou inesperadamente; pode repetir sem perder as versões anteriores.'
+                changed = conn.execute("UPDATE installations SET state='error',stage=?,error=?,job_token=NULL WHERE id=? AND job_token=?",
+                                       (stage, message, ident, token))
                 if changed.rowcount:
                     owner = conn.execute('SELECT owner_id FROM installations WHERE id=?',(ident,)).fetchone()
                     db.audit('report.failed',actor=owner['owner_id'],installation_id=ident,
-                             details={'reason_code':'unexpected_exit'},conn=conn)
+                             details={'reason_code':'timeout' if cpu_timeout else 'unexpected_exit'},conn=conn)
 
     def run(self):
         next_cleanup = 0

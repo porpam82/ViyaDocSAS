@@ -17,7 +17,7 @@ services:
       # Trust all peers only on a network restricted to trusted reverse proxies.
       # Set explicit proxy IPs/CIDRs if the network has other, untrusted peers.
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
-      JOB_TIMEOUT_SECONDS: ${JOB_TIMEOUT_SECONDS:-600}
+      JOB_TIMEOUT_SECONDS: ${JOB_TIMEOUT_SECONDS:-1800}
       MAX_QUEUED_JOBS: ${MAX_QUEUED_JOBS:-20}
       MIN_FREE_SPACE_MB: ${MIN_FREE_SPACE_MB:-256}
       MAX_STORAGE_MB: ${MAX_STORAGE_MB:-20480}

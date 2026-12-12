@@ -36,7 +36,7 @@ def main():
     if not protect_private_worker(parent):
         return 1
     memory = int(os.environ.get('JOB_MEMORY_MB', '2048')) * 1024 * 1024
-    seconds = int(os.environ.get('JOB_TIMEOUT_SECONDS', '600'))
+    seconds = int(os.environ.get('JOB_TIMEOUT_SECONDS', '1800'))
     resource.setrlimit(resource.RLIMIT_AS, (memory, memory))
     resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds + 1))
     from .jobs import process

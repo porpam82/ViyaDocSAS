@@ -141,3 +141,18 @@ def test_word_numbered_toc_keeps_number_tabs_fields_and_formatting(tmp_path, num
     assert len(link.findall('.//w:tab', NS)) == original_tabs
     assert link[0].find('w:rPr/w:b', NS) is not None
     assert [n.text for n in root.findall('.//w:instrText', NS)] == instructions
+
+
+def test_spaced_manual_page_break_before_automatic_chapter_break():
+    from app.platforms.sas94.toc import trim_chapter_spacing
+    body = etree.fromstring(f'''<w:body xmlns:w="{NS['w']}">
+      <w:p><w:pPr><w:pStyle w:val="Heading2"/></w:pPr><w:r><w:t>SAS Visual Analytics</w:t></w:r></w:p>
+      <w:tbl/><w:bookmarkEnd w:id="87"/>
+      <w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr></w:p>
+      <w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr></w:p>
+      <w:p><w:pPr><w:spacing w:before="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>
+      <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Load Balancing</w:t></w:r></w:p>
+    </w:body>''')
+    retained = [body[i] for i in (0, 1, 2, 6)]
+    trim_chapter_spacing(body)
+    assert list(body) == retained

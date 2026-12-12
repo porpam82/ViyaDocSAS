@@ -98,6 +98,14 @@ async def save_upload(upload, path, limit):
     return size
 
 
+async def optional_logo(form, folder, attachments):
+    item = form.get('customer_logo')
+    if isinstance(item, UploadFile) and item.filename:
+        stored = 'logo-' + secrets.token_hex(16)
+        size = await save_upload(item, folder/stored, 4 * 1024 * 1024)
+        attachments['customer_logo'] = {'name': filename(item.filename), 'stored': stored, 'size': size}
+
+
 async def supplementary(form, folder, answers, attachments):
     excel = form.get('excel')
     if isinstance(excel, UploadFile) and excel.filename:
@@ -301,6 +309,8 @@ async def _upload(request):
             answers, attachments = await supplementary(form, folder, answers, attachments)
         elif isinstance(form.get('excel'), UploadFile) and form['excel'].filename:
             raise HTTPException(400, 'SAS94 utiliza o editor web; não existe importação Excel nesta interface.')
+        if platform == 'sas94':
+            await optional_logo(form, folder, attachments)
         db.update_revision(ident, 0, owner_id=request.state.user['id'], answers=answers, attachments=attachments,
                            collections=collections, state='queued', stage='queued')
     except Exception:
@@ -417,6 +427,8 @@ async def _edit_locked(request, ident, generate, append_schema=None):
         attachments = deepcopy(job['attachments'])
         if job['platform'] == 'viya4':
             answers, attachments = await supplementary(form, folder, answers, attachments)
+        else:
+            await optional_logo(form, folder, attachments)
     except HTTPException as exc:
         return _detail(request,job,submitted=submitted,validation_error=str(exc.detail))
     if source_changed and job['platform'] == 'sas94':

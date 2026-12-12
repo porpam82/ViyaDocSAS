@@ -44,7 +44,7 @@ inspection; an application's development defaults are not production evidence.
 | `FORWARDED_ALLOW_IPS` | Verified immediate proxy peers/IP ranges | Yes | No credential | Compose mapped. Preserve/review if network changes. Default `127.0.0.1` may exclude a separate proxy; `*` is acceptable only on a verified proxy-only network. Do not infer peers from public Cloudflare IPs. |
 | `MAX_UPLOAD_MB` | Confirm against effective edge/body limit; app default `250` MiB of primary collections | Review required | No | Compose mapped. Preserve approved value. Entire HTTP request ceiling is this value **plus 55 MiB**, including supplements. |
 | `MAX_EXPANDED_MB` | `2048`; archive expansion bound | Default sufficient unless existing approved value differs | No | Compose mapped. Preserve. |
-| `JOB_TIMEOUT_SECONDS` | `600`; per-job bound | Default sufficient after capacity review | No | Compose mapped. Preserve approved value. |
+| `JOB_TIMEOUT_SECONDS` | `1800`; per-job bound | Default sufficient after capacity review | No | Compose mapped. Preserve approved value. |
 | `MAX_QUEUED_JOBS` | `20`; admission queue bound | Default sufficient | No | Compose mapped. Preserve approved value. |
 | `MIN_FREE_SPACE_MB` | `256`; free-space reserve | Default sufficient after capacity review | No | Compose mapped. Preserve approved value. |
 | `MAX_STORAGE_MB` | `20480`; storage admission bound, not disk provisioning | Review available disk | No | Compose mapped. Preserve approved value. |
@@ -72,7 +72,7 @@ REQUIRE_EXISTING_DATA=true
 AUTH_BOOTSTRAP_USERNAME=sas
 COOKIE_SECURE=true
 MAX_EXPANDED_MB=2048
-JOB_TIMEOUT_SECONDS=600
+JOB_TIMEOUT_SECONDS=1800
 MAX_QUEUED_JOBS=20
 MIN_FREE_SPACE_MB=256
 MAX_STORAGE_MB=20480

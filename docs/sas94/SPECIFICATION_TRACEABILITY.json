@@ -4057,7 +4057,7 @@
         "docx.review_highlight_preservation"
       ],
       "tests": [
-        "tests/test_sas94_custom_configuration.py::test_actual_word_cell_highlights_both_heap_lines_without_changing_text",
+        "tests/test_sas94_custom_configuration.py::test_observed_heap_lines_use_normal_text",
         "tests/test_sas94_custom_configuration.py::test_banner_removal_never_discards_inline_options_or_quoted_markers",
         "tests/test_sas94_custom_configuration.py::test_binding_requires_matching_snapshot_and_host",
         "tests/test_sas94_custom_configuration.py::test_environment_expressions_keep_order_without_becoming_resolved_paths",
@@ -4070,7 +4070,7 @@
         "tests/test_sas94_custom_configuration.py::test_root_or_remote_inventory_alone_does_not_supply_original_file_location",
         "tests/test_sas94_custom_configuration.py::test_sas_cfg_values_are_candidates_not_proof_of_modification",
         "tests/test_sas94_custom_configuration.py::test_setenv_reason_default_is_not_applied_to_other_jvm_configuration",
-        "tests/test_sas94_custom_configuration.py::test_setenv_values_retain_original_units_and_require_review",
+        "tests/test_sas94_custom_configuration.py::test_observed_heap_units_and_explicit_change_review",
         "tests/test_sas94_custom_configuration.py::test_source_snapshot_conflict_does_not_pick_an_arbitrary_instance",
         "tests/test_sas94_custom_configuration.py::test_targeted_custom_revision_preserves_other_sections",
         "tests/test_sas94_custom_configuration.py::test_width_exception_is_limited_to_custom_configuration_table",
@@ -4087,7 +4087,7 @@
         "tests/test_sas94_highlight_range_review.py::test_missing_marker_pass_preserves_deliberate_review_without_changing_initial_template_rule"
       ],
       "must_execute_without_skip": [
-        "tests/test_sas94_custom_configuration.py::test_actual_word_cell_highlights_both_heap_lines_without_changing_text",
+        "tests/test_sas94_custom_configuration.py::test_observed_heap_lines_use_normal_text",
         "tests/test_sas94_custom_configuration.py::test_banner_removal_never_discards_inline_options_or_quoted_markers",
         "tests/test_sas94_custom_configuration.py::test_binding_requires_matching_snapshot_and_host",
         "tests/test_sas94_custom_configuration.py::test_environment_expressions_keep_order_without_becoming_resolved_paths",
@@ -4100,7 +4100,7 @@
         "tests/test_sas94_custom_configuration.py::test_root_or_remote_inventory_alone_does_not_supply_original_file_location",
         "tests/test_sas94_custom_configuration.py::test_sas_cfg_values_are_candidates_not_proof_of_modification",
         "tests/test_sas94_custom_configuration.py::test_setenv_reason_default_is_not_applied_to_other_jvm_configuration",
-        "tests/test_sas94_custom_configuration.py::test_setenv_values_retain_original_units_and_require_review",
+        "tests/test_sas94_custom_configuration.py::test_observed_heap_units_and_explicit_change_review",
         "tests/test_sas94_custom_configuration.py::test_source_snapshot_conflict_does_not_pick_an_arbitrary_instance",
         "tests/test_sas94_custom_configuration.py::test_targeted_custom_revision_preserves_other_sections",
         "tests/test_sas94_custom_configuration.py::test_width_exception_is_limited_to_custom_configuration_table",

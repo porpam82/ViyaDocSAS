@@ -39,7 +39,7 @@ sequence and what the local Compose checks do and do not establish.
 | `COOKIE_SECURE` | `true`; the public application uses HTTPS. |
 | `FORWARDED_ALLOW_IPS` | Actual trusted proxy peer addresses/networks. The default only trusts loopback and usually needs adjustment for a separate Coolify proxy container. Do not use `*` on a network reachable by untrusted peers. |
 | `MAX_UPLOAD_MB` / `MAX_EXPANDED_MB` | Defaults `250` / `2048`; request and extraction bounds. |
-| `MAX_QUEUED_JOBS` / `JOB_TIMEOUT_SECONDS` | Defaults `20` / `600`; queue capacity and processing time bound. |
+| `MAX_QUEUED_JOBS` / `JOB_TIMEOUT_SECONDS` | Defaults `20` / `1800`; queue capacity and processing time bound. |
 | `MAX_STORAGE_MB` / `MIN_FREE_SPACE_MB` | Defaults `20480` / `256`; total admission bound and minimum free-space reserve. |
 | `MAX_JOB_DISK_MB` / `JOB_MEMORY_MB` | Defaults `512` / `2048`; per-job attempt storage and child-process address-space bounds. These are application limits, not provisioned capacity or a whole-container memory limit. |
 | Persistent volume permissions | Runtime UID/GID `10001:10001` must be able to read/write the existing database and required working directories. Inspect and rehearse on a copy; resolve any production permission changes explicitly during approved maintenance after backup. |

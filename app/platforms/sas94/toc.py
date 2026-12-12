@@ -244,6 +244,14 @@ def trim_chapter_spacing(body):
         if level and not text_of(paragraph).strip() and all(child.tag == W+'pPr' for child in paragraph):
             body.remove(paragraph)
         elif level == 1:
+            # The controlled Heading1 style already starts a new page. A spacer
+            # carrying direct line spacing can also contain a manual page break.
+            allowed = formatting
+            style = paragraph.find('w:pPr/w:pStyle', NS)
+            page_break = paragraph.find('w:pPr/w:pageBreakBefore', NS)
+            if (style is not None and style.get(W+'val') == 'Heading1'
+                    and (page_break is None or page_break.get(W+'val', '1') in {'1', 'true', 'on'})):
+                allowed = formatting | {W+'spacing'}
             node = paragraph.getprevious()
             while node is not None:
                 previous = node.getprevious()
@@ -251,7 +259,7 @@ def trim_chapter_spacing(body):
                     node = previous
                     continue
                 if (node.tag != W+'p' or text_of(node).strip()
-                        or any(e.tag not in formatting for e in node.iter())
+                        or any(e.tag not in allowed for e in node.iter())
                         or any(e.get(W+'type') != 'page' for e in node.iter(W+'br'))):
                     break
                 body.remove(node)
@@ -333,7 +341,7 @@ def rebuild_generated_index(body, clones):
         body.insert(position + offset, row)
 
 
-def measure_generated_pages(parts):
+def measure_generated_pages(parts, *, required=False):
     """Use the existing optional UNO measurement tool before atomic publication."""
     import json
     import os
@@ -343,24 +351,36 @@ def measure_generated_pages(parts):
 
     python = os.environ.get('VIYADOCSAS_PAGINATION_PYTHON')
     if not python:
-        return {}
+        if not required:
+            return {}
+        python = '/usr/bin/python3'
     tool = Path(__file__).resolve().parents[3] / 'scripts/render_sas94_pagination.py'
     with TemporaryDirectory(prefix='sas94-pagination-') as directory:
         stage = Path(directory)
-        source = stage / 'source.docx'
-        mapping = stage / 'pages.json'
-        write_docx(parts, source)
-        subprocess.run([python, str(tool), str(source), str(stage / 'report.pdf'), str(mapping)],
-                       check=True, timeout=180, stdout=subprocess.DEVNULL)
-        measurement = json.loads(mapping.read_text())
-        if (measurement.get('source_sha256') != hashlib.sha256(source.read_bytes()).hexdigest()
-                or measurement.get('status') != 'passed' or not measurement.get('source_unchanged')):
-            raise ValueError('Pagination does not describe this generated source.')
+        def measure(name):
+            source = stage / (name + '.docx')
+            mapping = stage / (name + '.json')
+            write_docx(parts, source)
+            subprocess.run([python, str(tool), str(source), str(stage / (name + '.pdf')), str(mapping)],
+                           check=True, timeout=180, stdout=subprocess.DEVNULL)
+            measurement = json.loads(mapping.read_text())
+            if (measurement.get('source_sha256') != hashlib.sha256(source.read_bytes()).hexdigest()
+                    or measurement.get('status') != 'passed' or not measurement.get('source_unchanged')):
+                raise ValueError('Pagination does not describe this generated source.')
+            return measurement
+
+        measurement = measure('source')
         root = etree.fromstring(parts['word/document.xml'])
         changes = refresh_pages(root, measurement)
+        if not changes:
+            raise ValueError('Measured document contains no clickable TOC entries.')
         parts['word/document.xml'] = etree.tostring(root, encoding='UTF-8', xml_declaration=True, standalone=True)
         from .word_review import refresh_page_totals
         refresh_page_totals(parts, measurement['pages'])
+        final = measure('final')
+        if (measurement['pages'] != final['pages']
+                or any(final['bookmark_pages'].get(row['anchor']) != row['page'] for row in changes)):
+            raise ValueError('Final Writer layout differs from the generated TOC page caches.')
         return {'cached_page_numbers_verified': True, 'measured_toc_entries': len(changes),
                 'pages': measurement['pages'], 'scope': 'Read-only Writer bookmark pagination.'}
 

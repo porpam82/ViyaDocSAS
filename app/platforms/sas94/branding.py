@@ -1,5 +1,4 @@
 """Import a sourced logo at the report workstation; never fetch on SAS hosts."""
-from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
@@ -19,7 +18,7 @@ def prepare_branding(bundle, *, website=None, logo_manifest=None):
     """Return an enriched copy and validated image; preserve field provenance."""
     from .evidence import _Output, _hash, _identifier, _now, _json
     from .report import Resolver, _source_record
-    result = deepcopy(bundle)
+    result = {**bundle, **{key: list(bundle[key]) for key in ('facts', 'sources', 'events')}}
     if website:
         website_url(website)
         raw = _json({'identity.customer_website': website}).encode()
@@ -77,7 +76,8 @@ def prepare_branding(bundle, *, website=None, logo_manifest=None):
                  and f['source']['source_id'] == source['id'] and f['value'] == manifest['name']), None)
     if fact is None:
         fact = _Output(result, source).fact('customer.logo', manifest['name'], locator=manifest['locator'],
-                                            evidence_class='official_website_asset')
+                                            evidence_class=('operator_assertion' if manifest.get('origin') == 'operator_assertion'
+                                                            else 'official_website_asset'))
     if not fact:
         raise ValueError('The logo provenance contains an unsupported value.')
     return result, {'bytes': image, 'record': _source_record(manifest['name'], fact), 'manifest': manifest}

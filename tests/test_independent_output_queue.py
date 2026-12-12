@@ -180,10 +180,26 @@ def test_timeout_preserves_original_and_previous_report(queued_job, monkeypatch)
     worker._run_child(ident, token)
     result = db.get(ident)
     assert result['state'] == 'error' and result['stage'] == 'timeout'
+    assert '0 segundos (JOB_TIMEOUT_SECONDS)' in result['error']
     assert result['generation'] == 1 and len(result['versions']) == 1
     assert result['job_token'] is None and worker.child is None
     assert historical.read_bytes() == b'synthetic historical bytes remain unchanged'
     assert (data / ident / 'input' / 'archive.tgz').read_bytes() == original
+
+
+def test_cpu_timeout_reports_configured_limit(queued_job, monkeypatch):
+    _, ident, token = queued_job
+    popen = subprocess.Popen
+
+    def exhausted_child(_argv, **kwargs):
+        return popen([sys.executable, '-c', 'import signal; signal.raise_signal(signal.SIGXCPU)'], **kwargs)
+
+    monkeypatch.setattr(jobs.subprocess, 'Popen', exhausted_child)
+    monkeypatch.setenv('JOB_TIMEOUT_SECONDS', '45')
+    jobs.Worker()._run_child(ident, token)
+    result = db.get(ident)
+    assert result['stage'] == 'timeout'
+    assert '45 segundos (JOB_TIMEOUT_SECONDS)' in result['error']
 
 
 def test_recovery_rejects_tampered_finalized_report(queued_job, monkeypatch):

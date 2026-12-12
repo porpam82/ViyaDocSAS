@@ -162,6 +162,6 @@ def generate(bundle, target, *, answers=None, source_paths=(), template_path=Non
               if not isinstance(value, dict) or not value.get('scope_review_required')}
     effective = manual_topology(bundle, manual)
     rendered = generate_report(effective, target, manual_answers=manual, template_path=template_path,
-        logo=logo, identity_manifest=identity['manifest'], identity_environment=bundle.get('environment'))
+        logo=logo, require_pagination=True, identity_manifest=identity['manifest'], identity_environment=bundle.get('environment'))
     rendered['identity_preparation'] = identity
     return rendered

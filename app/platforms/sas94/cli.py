@@ -279,6 +279,9 @@ def publish(bundle, output, *, generate=True, answers=None, template=None, websi
     if not checks['passed']:
         raise ValueError('The evidence bundle failed validation; no report was generated.')
     output.mkdir(parents=True, exist_ok=False)
+    if generate and logo is None:
+        from .logo_acquisition import publication_branding
+        bundle, logo = publication_branding(bundle, output / 'branding')
     _json(output / 'collection.json', bundle)
     _json(output / 'Evidence_Validation.json', checks)
     _json(output / 'Template_Structure.json', load_contract())

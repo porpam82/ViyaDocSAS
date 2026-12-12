@@ -743,7 +743,7 @@ def _prepare_page_field_updates(tree, parts, *stories):
 
 
 def generate_report(bundle, output_docx, *, manual_answers=None, template_path=None, logo=None,
-                    identity_manifest=None, identity_environment=None):
+                    identity_manifest=None, identity_environment=None, require_pagination=False):
     """Write an exclusive new DOCX and return traceability/coverage/validation."""
     output = Path(output_docx)
     if output.exists():
@@ -1294,7 +1294,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     output.parent.mkdir(parents=True, exist_ok=True)
     from ...documents.integrity import staged_docx
     from .toc import measure_generated_pages
-    page_fields.update(measure_generated_pages(parts))
+    page_fields.update(measure_generated_pages(parts, required=require_pagination))
     with staged_docx(parts, output) as staged:
         confidentiality['validation'] = validate_docx_confidentiality(staged)
         artifacts = write_diagram_artifacts(architecture_mapping, output)

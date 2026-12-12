@@ -20,7 +20,7 @@ jobs:
           cache: pip
           cache-dependency-path: requirements/dev.lock
       - name: Install local processing and isolation tools
-        run: sudo apt-get update && sudo apt-get install -y bubblewrap graphviz gawk busybox p7zip-full
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap graphviz gawk busybox p7zip-full libreoffice-writer python3-uno fonts-crosextra-carlito librsvg2-bin
       - name: Install development dependencies
         run: python -m pip install -r requirements/dev.lock
       - name: Validate the recovered specification and complete synthetic suite

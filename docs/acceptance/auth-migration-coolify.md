@@ -57,7 +57,7 @@ command arguments or an expanded Compose/environment dump.
 | `MAX_UPLOAD_FILES` | Files per form request, default `64` | Default sufficient | No | Optional app setting; not mapped by supplied Compose; not a server-count limit. |
 | `MAX_FORM_FIELDS` | Form field limit, default `10000` | Default sufficient | No | Optional app setting; not mapped by supplied Compose. |
 | `MAX_QUEUED_JOBS` | Queue admission, default `20` | Review capacity | No | Compose mapped; retain. |
-| `JOB_TIMEOUT_SECONDS` | Per-job timeout, default `600` | Review capacity | No | Compose mapped; retain. |
+| `JOB_TIMEOUT_SECONDS` | Per-job timeout, default `1800` | Review capacity | No | Compose mapped; retain. |
 | `MIN_FREE_SPACE_MB` | Free-space reserve, default `256` | Review capacity | No | Compose mapped; retain. |
 | `MAX_STORAGE_MB` | Application storage admission limit, default `20480` | Review capacity | No | Compose mapped; does not provision disk. |
 | `MAX_JOB_DISK_MB` | Per-job attempt storage bound, default `512` | Review capacity | No | Compose mapped; retain. |

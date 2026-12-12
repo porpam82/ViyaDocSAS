@@ -130,3 +130,33 @@ def test_shell_stores_website_for_later_lookup_with_manual_provenance(tmp_path):
     fact = next(f for f in bundle['facts'] if f['key'] == 'identity.customer_website')
     assert fact['value'] == 'https://www.example.com/' and fact['scope']['host'] is None
     assert fact['method'] == 'manual' and fact['source']['path'] == 'operator_prompt'
+
+
+def test_publication_logo_snapshot_is_validated_and_reused_offline(tmp_path, monkeypatch):
+    from app.platforms.sas94 import logo_acquisition as acquisition
+    bundle, _ = model(tmp_path/'inputs')
+    site = 'https://www.example.com/'
+    bundle, _ = prepare_branding(bundle, website=site)
+    logo = (ASSETS/'customer-logo-missing-en.png').read_bytes()
+    def download(url, _site):
+        if url == site:
+            return b'<header><img alt="Logo" src="/brand.png"></header>'
+        assert url == site + 'brand.png'
+        return logo
+    monkeypatch.setattr(acquisition, '_download', download)
+    _, first = acquisition.publication_branding(bundle, tmp_path/'saved')
+    assert first['manifest']['original_asset_sha256'] == hashlib.sha256(logo).hexdigest()
+    monkeypatch.setattr(acquisition, '_download', lambda *_: pytest.fail('Cache replay made a network request'))
+    _, replay = acquisition.publication_branding(bundle, tmp_path/'saved')
+    assert first == replay
+
+
+def test_logo_download_blocks_private_addresses_and_offsite_assets(monkeypatch):
+    from types import SimpleNamespace
+    from app.platforms.sas94 import logo_acquisition as acquisition
+    monkeypatch.setattr(acquisition.subprocess, 'run', lambda *a, **k: SimpleNamespace(stdout=b'127.0.0.1 STREAM example'))
+    site = 'https://www.example.com/'
+    with pytest.raises(acquisition.LogoUnavailable, match='public address'):
+        acquisition._download(site, site)
+    with pytest.raises(acquisition.LogoUnavailable, match='official website'):
+        acquisition._download('https://different.example.com/image.png', site)
