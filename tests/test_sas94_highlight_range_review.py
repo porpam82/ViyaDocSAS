@@ -51,7 +51,8 @@ def test_generated_jvm_review_cell_stays_yellow_when_another_heap_value_is_missi
     record, = [record for record in result['coverage']['fields']
         if record['field'].endswith('.custom_configuration.item.change_text')]
     paragraph, = tree.xpath(record['paragraph_xpath'], namespaces=NS)
-    assert 'To be confirmed' in text_of(paragraph)
+    missing_option = 'xms' if options.startswith('-Xmx') else 'xmx'
+    assert missing_option + ' not established by this collection' in text_of(paragraph)
     assert options[1:].lower() in text_of(paragraph).replace(' ', '').lower()
     marked, black = _yellow_mask(paragraph)
     assert all(marked) and all(black)
@@ -60,7 +61,7 @@ def test_generated_jvm_review_cell_stays_yellow_when_another_heap_value_is_missi
 
     # Removing only the known sizing highlight reproduces the real defect.
     for run in paragraph.findall('w:r', NS):
-        if text_of(run) != 'To be confirmed':
+        if options[1:].lower() in text_of(run).replace(' ', '').lower():
             for marker in run.findall('w:rPr/w:highlight', NS):
                 marker.getparent().remove(marker)
     mutated = write_mutation(tmp_path / 'missing-review.docx', tree, parts)

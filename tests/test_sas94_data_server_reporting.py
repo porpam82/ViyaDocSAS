@@ -96,8 +96,10 @@ def test_postgresql_logs_keep_instance_ownership_and_relative_runtime_limitation
     assert not model.mapping()['unassigned_locations']
     # Relative settings remain inspectable above, but the amended Word contract
     # only accepts an established absolute directory or a based filename.
-    assert {r['path']['value'] for r in model.report_rows('node-a')} == {
-        '/var/log/analytics', '/var/log/analytics/analytics-%Y-%m.log'}
+    projected, omitted = model.report_projection('node-a')
+    assert [r['path']['value'] for r in projected] == ['/var/log/analytics/analytics-%Y-%m.log']
+    assert [(r['row']['path']['value'], r['reason']) for r in omitted] == [
+        ('/var/log/analytics', 'directory_covered_by_configured_file')]
     nodes, origins, rendered_rows = render_logs(model, 'node-b')
     assert origins == [358, 359, 360]
     text = ''.join(text_of(n) for n in nodes)

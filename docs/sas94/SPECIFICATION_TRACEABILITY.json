@@ -4057,7 +4057,7 @@
         "docx.review_highlight_preservation"
       ],
       "tests": [
-        "tests/test_sas94_custom_configuration.py::test_observed_heap_lines_use_normal_text",
+        "tests/test_sas94_custom_configuration.py::test_observed_heap_lines_are_highlighted",
         "tests/test_sas94_custom_configuration.py::test_banner_removal_never_discards_inline_options_or_quoted_markers",
         "tests/test_sas94_custom_configuration.py::test_binding_requires_matching_snapshot_and_host",
         "tests/test_sas94_custom_configuration.py::test_environment_expressions_keep_order_without_becoming_resolved_paths",
@@ -4087,7 +4087,7 @@
         "tests/test_sas94_highlight_range_review.py::test_missing_marker_pass_preserves_deliberate_review_without_changing_initial_template_rule"
       ],
       "must_execute_without_skip": [
-        "tests/test_sas94_custom_configuration.py::test_observed_heap_lines_use_normal_text",
+        "tests/test_sas94_custom_configuration.py::test_observed_heap_lines_are_highlighted",
         "tests/test_sas94_custom_configuration.py::test_banner_removal_never_discards_inline_options_or_quoted_markers",
         "tests/test_sas94_custom_configuration.py::test_binding_requires_matching_snapshot_and_host",
         "tests/test_sas94_custom_configuration.py::test_environment_expressions_keep_order_without_becoming_resolved_paths",

@@ -186,20 +186,22 @@ def test_observed_heap_units_and_explicit_change_review(tmp_path):
     c['current_settings']['-Xmx']['value']='8192m';c['current_settings']['-Xms']['value']='2048m'
     row=custom_row(c)
     assert row['change']['value']=='xmx 8192m\nxms 2048m'
-    assert not row['change'].get('highlight')
+    assert row['change']['highlight']
     b=add_manual_answers(m.r.bundle,{'report.custom_changes':{'host':'node-a','value':' | /srv/bin | setenv.sh | xmx 8192m | '}})
     row,=RemainingData(Resolver(b,{})).custom('node-a')
     assert row['type']['value']=='Modification' and row['reason']['value']=='Performance'
     assert row['change']['highlight']
 
 
-def test_observed_heap_lines_use_normal_text(tmp_path):
+def test_observed_heap_lines_are_highlighted(tmp_path):
     from app.platforms.sas94.remaining_sections import render
     from app.platforms.sas94.report import NS
     nodes,_=render('custom',model(tmp_path),'node-a')
     table=next(n for n in nodes if n.tag.endswith('}tbl'))
     cell=table.findall('w:tr',NS)[1].findall('w:tc',NS)[3]
-    assert not cell.xpath('.//w:highlight[@w:val="yellow"]',namespaces=NS)
+    from app.platforms.sas94.document_validation import _yellow_mask
+    marked, black = _yellow_mask(cell)
+    assert marked and all(marked) and all(black)
     assert ''.join((n.text or '') if n.tag.endswith('}t') else '\n' for n in cell.xpath('.//w:t | .//w:br',namespaces=NS))=='xmx 6G\nxms 2G'
 
 
@@ -236,4 +238,4 @@ def test_initial_heap_absence_requires_complete_same_file_evidence(tmp_path, mon
     candidate['xms_absence'] = []
     row = custom_row(candidate)
     assert 'xms not established by this collection' in row['change']['value']
-    assert not row['change'].get('highlight')
+    assert row['change']['highlight']

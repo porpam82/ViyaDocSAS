@@ -81,18 +81,22 @@ def test_war_mapping_uses_full_instance_name_and_does_not_mix_hosts(tmp_path):
             root='/site/'+h+'/Web/WebAppServer/'+instance
             sources.append((h,f'CATALINA_BASE={root}\nJAVA_OPTS="-Dconfig.lev.web.appserver.logs.dir=/logs/{h}/{instance}"\n'))
     b=model(tmp_path,sources,True).r.bundle
-    b=consolidate([b,inventory('/site/node-a/Web/WebAppServer/SASServer12_1/sas_webapps/custom.war/WEB-INF/web.xml\n')])
+    root='/site/node-a/Web/WebAppServer/SASServer12_1/sas_webapps'
+    b=consolidate([b,inventory(f'{root}/custom.war/WEB-INF/web.xml\n{root}/sas.biws.war/WEB-INF/web.xml\n')])
     m=LogData(Resolver(b,{}))
-    row,=m.web_application_rows('node-a')
-    assert row['path']['value']=='/logs/node-a/SASServer12_1'
+    rows=m.web_application_rows('node-a')
+    assert {r['application'] for r in rows} == {'custom.war','sas.biws.war'}
+    assert all(r['path']['value']=='/logs/node-a/SASServer12_1' and
+               not r['path']['individual_log_file_verified'] for r in rows)
     assert not m.web_application_rows('node-b')
-    assert row['application']=='custom.war' and not row['path']['individual_log_file_verified']
+    _, omitted = m.report_projection('node-a')
+    assert [r['row']['application'] for r in omitted if r['reason']=='unmapped_deployment_artifact'] == ['custom.war']
     nodes, _, _ = render(m, 'node-a')
+    assert all('custom.war' not in text_of(n) for n in nodes)
     application_rows = [tr for n in nodes for tr in n.findall('w:tr', NS)
-                        # Unknown applications keep the literal sourced name;
-                        # generic title-casing is no longer a naming rule.
-                        if text_of(tr.findall('w:tc', NS)[0]) == 'custom.war']
+                        if text_of(tr.findall('w:tc', NS)[0]) == 'SAS BI Web Services for Java']
     assert len(application_rows) == 1
+    assert text_of(application_rows[0].findall('w:tc', NS)[1]) == '/logs/node-a/SASServer12_1'
     assert application_rows[0].find('w:trPr/w:cantSplit', NS) is not None
 
 

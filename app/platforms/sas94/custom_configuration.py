@@ -155,6 +155,7 @@ def custom_row(candidate):
                 texts.append(option[1:].lower() + ' not established by this collection')
         change=rec('\n'.join(texts), evidence,
                    'File-level heap options, not a runtime measurement or a confirmed change.')
+        change.update(highlight=True, review_required=True)
         return {'type':rec('Current setting', evidence, 'Observed JVM configuration.'),
                 'directory':candidate['directory'], 'filename':candidate['filename'],
                 'change':change, 'reason':rec('Change not established', evidence,
