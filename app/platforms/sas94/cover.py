@@ -477,12 +477,11 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
                         or not (source.get('locator') or source.get('line') or source.get('command'))):
                     raise ValueError('Invalid source for a populated cover field.')
     parts['word/document.xml'] = result_xml
-    # Update all page fields on opening while retaining the body XML byte for
-    # byte. Full generated reports already carry this setting/dirty fields.
+    # Preserve the reviewed body and its field caches in a cover-only revision.
     from .report import _prepare_page_field_updates
     before_settings = parts['word/settings.xml']
     page_fields = _prepare_page_field_updates(etree.Element(f'{{{W}}}document'), parts)
-    page_fields['scope'] = 'Automatic page-field update setting; existing body field XML/caches retained byte for byte, not certified.'
+    page_fields['scope'] = 'Existing body field XML and caches retained; the cover revision does not measure pagination.'
     changed_page_parts = ['word/settings.xml'] if parts['word/settings.xml'] != before_settings else []
     from .word_integrity import paragraph_id_issues
     if paragraph_id_issues(parts):

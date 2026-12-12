@@ -127,7 +127,7 @@ def test_relative_postgresql_filename_uses_its_explicit_absolute_log_directory()
               kind='postgresql_data_server', root=root, contexts=False)
     values = {row['path']['value'] for row in m.report_rows(HOST)}
     assert '/site/postgres/logs/postgresql-%Y-%m-%d.log' in values
-    assert '/site/postgres/logs' in values
+    assert '/site/postgres/logs' not in values
 
 
 def test_relative_path_has_no_source_directory_fallback():
@@ -194,3 +194,25 @@ def test_non_file_routes_stay_internal_and_real_docx_contains_clean_values(tmp_p
     data = [[text_of(cell) for cell in row.findall('w:tc', NS)] for row in tables[0].findall('w:tr', NS)[1:]]
     assert data == [['SAS Workspace Server', '/site/logs/session_%d.log']]
     assert not tables[0].xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)
+
+
+def test_log_projection_groups_instances_and_preserves_a_separate_console_log():
+    from app.platforms.sas94.log_locations import WEB_APPLICATION_LOG_PROPERTY
+    from tests.test_sas94_observed_log_directories import inventory
+    data = model([destination(ROOT+'/Logs/server_%d.log'), inventory(ROOT+'/Logs/server_console.log')])
+    paths = {r['path']['value'] for r in data.report_rows(HOST)}
+    assert ROOT+'/Logs/server_console.log' in paths
+    assert ROOT+'/Logs' not in paths
+    def app(product, instance, prop):
+        path = '/opt/Web/Logs/'+instance
+        owner = '/opt/Web/WebAppServer/'+instance
+        return {'product':product, 'component_id':owner, 'instance':instance,
+                'property':prop, 'path':{'value':path, 'status':'confirmed'},
+                'evidence':[{'source':{'path':owner+'/setenv.sh'}, 'status':'confirmed'}]}
+    prop = 'war_inventory_application_directory'
+    rows = [app('Z','SASServer2_1',prop),app('A','SASServer11_1',prop),
+            app('B','SASServer2_1',prop),app('unknown.war','SASServer2_1',prop),
+            app('SAS Web Application Server','SASServer2_1',WEB_APPLICATION_LOG_PROPERTY)]
+    result, omitted = data.report_projection(HOST,rows=rows)
+    assert [r['product'] for r in result] == ['B','Z','A']
+    assert {r['reason'] for r in omitted} == {'unmapped_deployment_artifact','shared_directory_covered_by_applications'}

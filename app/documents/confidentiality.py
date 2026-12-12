@@ -93,7 +93,13 @@ def _project_xml(root, name, removed_parts):
                 node.getparent().remove(node)
                 changed = True
             continue
-        if name.startswith('docProps/') and local in {'creator', 'lastModifiedBy', 'lastPrinted', 'revision'}:
+        if name == 'docProps/core.xml' and local in {'revision', 'lastPrinted'}:
+            # Word interprets these optional properties as a revision number
+            # and timestamp. Omitting them avoids publishing empty typed values.
+            root.remove(node)
+            changed = True
+            continue
+        if name.startswith('docProps/') and local in {'creator', 'lastModifiedBy'}:
             if node.text:
                 node.text = ''
                 changed = True

@@ -162,13 +162,31 @@ def test_normal_generation_contains_no_postprocessing_dependency_for_property_or
     document, rendered, _ = generated
     assert rendered['validation']['property_order_repairs']['word/document.xml'] > 0
     pages = rendered['validation']['page_fields']
-    assert pages['automatic_update_on_open'] and pages['page_fields_marked_dirty'] > 10
+    assert not pages['automatic_update_on_open'] and pages['page_fields_marked_dirty'] == 0
     assert pages['cached_page_numbers_verified'] is False
     with ZipFile(document) as archive:
         settings = etree.fromstring(archive.read('word/settings.xml'))
         body = etree.fromstring(archive.read('word/document.xml'))
-    assert settings.find('w:updateFields', NS).get('{'+W+'}val') == 'true'
-    assert body.xpath('.//w:fldChar[@w:dirty="true"]', namespaces=NS)
+    assert settings.find('w:updateFields', NS).get('{'+W+'}val') == 'false'
+    assert not body.xpath('.//w:fldChar[@w:dirty="true"]', namespaces=NS)
+    from app.platforms.sas94.toc import entries, label_cache
+    from app.platforms.sas94.word_review import inspect_fields
+    with ZipFile(document) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    for name, data in parts.items():
+        if name.startswith(('word/header', 'word/footer')) and name.endswith('.xml'):
+            assert not etree.fromstring(data).xpath('.//w:fldChar[@w:dirty="true"]', namespaces=NS)
+    field_audit = inspect_fields(parts)
+    assert not field_audit['errors']
+    assert {row['instruction'].split()[0] for row in field_audit['fields']} == {'PAGE', 'NUMPAGES', 'PAGEREF', 'TOC'}
+    assert all(row['type'] == 'hyperlink' for row in field_audit['external_relationships'])
+    assert all(value.text not in {'?'} for _, link, _ in entries(body) for value in link.iter('{'+W+'}t'))
+    cache = [label_cache(link)[1] for _, link, _ in entries(body)]
+    assert 'SAS Visual Analytics' in cache and 'SAS Training' in cache
+    assert not body.xpath('.//w:p[w:pPr/w:pStyle[@w:val="Heading2"] and not(.//w:t)]', namespaces=NS)
+    chapter = next(n for n in body.find('w:body', NS) if text_of(n).strip() == 'SAS Solution Configuration Information')
+    assert chapter.getprevious().tag in {'{'+W+'}tbl', '{'+W+'}bookmarkEnd'}
+    assert not etree.fromstring(parts['docProps/core.xml']).xpath('//*[local-name()="revision" or local-name()="lastPrinted"]')
 
 
 @pytest.mark.parametrize('header', ['Installation Folder', 'Repository Location', 'Log File Location'])

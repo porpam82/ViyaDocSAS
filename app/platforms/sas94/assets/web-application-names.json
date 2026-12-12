@@ -3,6 +3,12 @@
   "language": "en",
   "policy": "Shared deterministic presentation aliases only. WAR-to-Metadata associations are catalogue mappings, not observed deployment relationships. Preserve unknown and custom names literally, original identifiers, evidence status and distinct components. Never use labels to infer licensed/installed products, service dependencies, destinations or endpoint validity.",
   "applications": {
+    "sas.bidashboard.war": {"name": "SAS BI Dashboard"},
+    "sas.dcm.midtier.war": {"name": "SAS Decision Manager Common Mid-Tier"},
+    "sas.dcm.shell.war": {"name": "SAS Decision Manager"},
+    "sas.forecasting.war": {"name": "SAS Forecast Server Mid-Tier"},
+    "sas.timeseries.war": {"name": "SAS Time Series Studio Mid-Tier"},
+    "sas.webreportstudio.war": {"name": "SAS Web Report Studio"},
     "sas.authorization.services.war": {
       "name": "SAS Authorization Services",
       "metadata_stem": null

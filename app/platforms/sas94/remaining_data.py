@@ -244,6 +244,16 @@ class RemainingData:
                 if not relevant(category,path,row):continue
                 if row.get('status') not in self.scope.accepted or not self.scope.belongs(row.get('scope',{}).get('host'),host):continue
                 groups[(path,source.get('sha256'))].append(row)
+        absence = defaultdict(list)
+        for fact in self.r.facts:
+            if (fact.get('key') != 'sas.jvm.xms_absence' or fact.get('status') not in self.scope.accepted
+                    or fact.get('evidence_class') != 'file_configuration'
+                    or fact.get('value') != 'no_explicit_xms_in_file'
+                    or not self.scope.belongs(fact.get('scope', {}).get('host'), host)):
+                continue
+            src = fact.get('source') or {}
+            if src.get('sha256'):
+                absence[src.get('path'), src['sha256']].append(fact)
         result=[]
         for (path,digest),observations in groups.items():
             # A renamed workstation file must not supply an installed directory.
@@ -312,7 +322,7 @@ class RemainingData:
             result.append({'directory':directory,'filename':filename,'source_path':path,'source_sha256':digest,
                            'selection':source_selection([path,original.get('value') if original else None],
                                                        components,self.scope.accepted),
-                           'setting_lines':setting_lines(observations),
+                           'setting_lines':setting_lines(observations), 'xms_absence':absence.get((path,digest), []),
                            'source_text':self.m.record(snapshots,[r.get('value') for r in snapshots],
                                'Complete original file text with whitespace and quotes preserved; not executed.'),
                            'current_settings':{k:self.m.record(v,[r.get('value') for r in v],

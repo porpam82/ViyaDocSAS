@@ -47,6 +47,13 @@ KINDS = {'metadata_context': 'SAS Metadata Server Configuration', 'metadata_serv
          'information_retrieval_studio': 'SAS Information Retrieval Studio for SAS'}
 
 
+def log_sort_key(product, path):
+    web = re.search(r'/(?:Web/Logs|Web/WebAppServer)/SASServer(\d+)_(\d+)(?:/|$)', path, re.I)
+    if web:
+        return (1, int(web[1]), int(web[2]), path.casefold(), product.casefold())
+    return (0, product.casefold(), path)
+
+
 def property_owner(key):
     return next((c for c, (_, _, keys) in OWNERS.items() if key in keys), None)
 
@@ -496,6 +503,8 @@ class LogData:
                               json.dumps(r.get('configured_parameters') or {}, sort_keys=True))
             if r.get('component_kind') == POSTGRESQL_DATA_SERVER:
                 signature += (r['component_id'], r.get('property'))
+            if r.get('property') in {WEB_APPLICATION_LOG_PROPERTY, 'application_assignment+' + WEB_APPLICATION_LOG_PROPERTY}:
+                signature += (r.get('component_id'),)
             if r.get('property') == 'war_inventory_application_directory':
                 signature += (r['application'], r['component_id'])
             if signature in unique and r['path'].get('value'):
@@ -937,7 +946,14 @@ class LogData:
         from .product_names import normalize_product_row
         for row in included:
             row = normalize_product_row(row)
-            signature = row['product'], row['path']['value']
+            if row['product'].casefold().endswith('.war'):
+                omitted.append({'answer_key': row.get('answer_key'), 'product': row['product'],
+                                'reason': 'unmapped_deployment_artifact', 'row': row})
+                continue
+            web_instance = row.get('instance')
+            if row.get('property') in {WEB_APPLICATION_LOG_PROPERTY, 'application_assignment+' + WEB_APPLICATION_LOG_PROPERTY}:
+                web_instance = PurePosixPath(row.get('component_id') or '').name
+            signature = row['product'], row['path']['value'], web_instance
             if signature not in unique:
                 unique[signature] = row
                 row['presentation_members'] = []
@@ -949,7 +965,58 @@ class LogData:
                     target['path'].setdefault(key, []).extend(item for item in row['path'].get(key, [])
                         if item not in target['path'].get(key, []))
                 target['path']['highlight'] = bool(target['path'].get('highlight') or row['path'].get('highlight'))
-        return sorted(unique.values(), key=lambda r: (r['product'].casefold(), r['path']['value'])), omitted
+        files = defaultdict(list)
+        applications = set()
+        for row in unique.values():
+            path = PurePosixPath(row['path']['value'])
+            if (row.get('property') or '').casefold() in {'filenamepattern', 'log_filename', 'file', 'wrapper.logfile'}:
+                files[row['product'], str(path.parent)].append(row)
+            if row.get('property') in {'war_inventory_application_directory',
+                                       'application_assignment+' + WEB_APPLICATION_LOG_PROPERTY}:
+                applications.add((str(path), row.get('component_id')))
+
+        visible = []
+        for row in unique.values():
+            path = row['path']['value']
+            component = PurePosixPath(row.get('component_id') or '/')
+            candidates = files.get((row['product'], path), [])
+            # A different instance can write to the same physical directory.
+            same_component = any(component == origin or component in origin.parents
+                                 for other in candidates
+                                 if (origin := PurePosixPath(other.get('component_id') or '/')).is_absolute()
+                                 and component.is_absolute() and component != PurePosixPath('/'))
+            prop = row.get('property')
+            reason = None
+            if row['path'].get('method') != 'manual':
+                if prop in {'log_directory', 'observed_inventory_directory'} and same_component:
+                    reason = 'directory_covered_by_configured_file'
+                    # An inventoried console or wrapper output is a separate
+                    # destination from the configured rolling application log.
+                    for member in row.get('inventory_members', []):
+                        name = member['path']['value']
+                        if (re.search(r'(?:^|[_.-])(?:console|wrapper)(?:[_.-]|$)', PurePosixPath(name).name, re.I)
+                                and all(other['path']['value'] != name for other in candidates)):
+                            visible.append(deepcopy(member))
+                elif prop == WEB_APPLICATION_LOG_PROPERTY and (path, row.get('component_id')) in applications:
+                    reason = 'shared_directory_covered_by_applications'
+                elif prop == 'observed_inventory_directory' and PurePosixPath(path).name.casefold() == 'bin':
+                    reason = 'executable_directory_with_only_filename_inventory'
+            if reason:
+                omitted.append({'answer_key': row.get('answer_key'), 'product': row['product'],
+                                'reason': reason, 'row': row})
+            else:
+                visible.append(row)
+
+        by_destination = defaultdict(list)
+        for row in visible:
+            by_destination[row['product'], row['path']['value']].append(row)
+        for shared in by_destination.values():
+            if len(shared) > 1:
+                for row in shared:
+                    instance = row.get('instance') or PurePosixPath(row.get('component_id') or '').name
+                    if instance:
+                        row['product'] += ' (' + instance + ')'
+        return sorted(visible, key=lambda row: log_sort_key(row['product'], row['path']['value'])), omitted
 
     def report_rows(self, host):
         return self.report_projection(host)[0]

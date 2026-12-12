@@ -148,3 +148,14 @@ def test_runtime_observation_is_not_merged_into_supplied_entitlement():
     assert not observed.get('order_number')
     assert model.internal_reference(observed)['dynamic_fields']['sas.release']['value'] is None
     assert model.products(observed)[0]['value'] is None
+    from lxml import etree
+    from zipfile import ZipFile
+    from app.platforms.sas94.template import DEFAULT_TEMPLATE
+    from app.platforms.sas94.report import NS
+    with ZipFile(DEFAULT_TEMPLATE) as template:
+        body = etree.fromstring(template.read('word/document.xml')).find('w:body',NS)
+    model.describe_block(body[165],observed)
+    model.describe_block(body[166],observed)
+    assert 'PROC SETINIT' in ''.join(body[165].itertext())
+    assert 'Site Name:' not in ''.join(body[166].itertext())
+    assert 'Product(s):' in ''.join(body[166].itertext())

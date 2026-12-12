@@ -37,9 +37,8 @@ def test_original_names_and_directories_are_mapped_without_claiming_changes(tmp_
     m=model(tmp_path);row,=m.custom('node-a')
     assert row['filename']['value']=='setenv.sh'
     assert row['directory']['value']=='/customer/Web/WebAppServer/Payments14/bin'
-    assert row['type']['value']=='Modification'
-    assert row['type']['method']=='report_default'
-    assert row['reason']['value']=='Performance'
+    assert row['type']['value']=='Current setting'
+    assert row['reason']['value']=='Change not established'
     assert row['change']['value']=='xmx 6G\nxms 2G'
     observed,=m.custom_candidates('node-a')
     assert observed['current_settings']['-Xmx']['value']=='6G'
@@ -150,7 +149,7 @@ def test_setenv_reason_default_is_not_applied_to_other_jvm_configuration(tmp_pat
     from app.platforms.sas94.custom_configuration import custom_row
     m=model(tmp_path);candidate=m.custom_candidates('node-a')[0]
     candidate['filename']={**candidate['filename'],'value':'wrapper.conf'}
-    assert custom_row(candidate)['reason']['value']=='Configuration'
+    assert custom_row(candidate)['reason']['value']=='Change not established'
 
 
 def test_new_pam_projection_replaces_only_compatible_old_argument_omissions():
@@ -181,26 +180,26 @@ def test_metadata_display_omits_banner_but_preserves_options_and_full_evidence(m
     assert row['reason']['value']=='Configuration'
 
 
-def test_setenv_values_retain_original_units_and_require_review(tmp_path):
+def test_observed_heap_units_and_explicit_change_review(tmp_path):
     m=model(tmp_path);c=m.custom_candidates('node-a')[0]
     from app.platforms.sas94.custom_configuration import custom_row
     c['current_settings']['-Xmx']['value']='8192m';c['current_settings']['-Xms']['value']='2048m'
     row=custom_row(c)
     assert row['change']['value']=='xmx 8192m\nxms 2048m'
-    assert row['change']['highlight'] and row['change']['review_required']
+    assert not row['change'].get('highlight')
     b=add_manual_answers(m.r.bundle,{'report.custom_changes':{'host':'node-a','value':' | /srv/bin | setenv.sh | xmx 8192m | '}})
     row,=RemainingData(Resolver(b,{})).custom('node-a')
     assert row['type']['value']=='Modification' and row['reason']['value']=='Performance'
     assert row['change']['highlight']
 
 
-def test_actual_word_cell_highlights_both_heap_lines_without_changing_text(tmp_path):
+def test_observed_heap_lines_use_normal_text(tmp_path):
     from app.platforms.sas94.remaining_sections import render
     from app.platforms.sas94.report import NS
     nodes,_=render('custom',model(tmp_path),'node-a')
     table=next(n for n in nodes if n.tag.endswith('}tbl'))
     cell=table.findall('w:tr',NS)[1].findall('w:tc',NS)[3]
-    assert cell.xpath('.//w:highlight[@w:val="yellow"]',namespaces=NS)
+    assert not cell.xpath('.//w:highlight[@w:val="yellow"]',namespaces=NS)
     assert ''.join((n.text or '') if n.tag.endswith('}t') else '\n' for n in cell.xpath('.//w:t | .//w:br',namespaces=NS))=='xmx 6G\nxms 2G'
 
 
@@ -223,3 +222,18 @@ def test_width_exception_is_limited_to_custom_configuration_table():
     assert _format_audit([before],[after])['status']=='passed'
     after.find('w:tr/w:tc/w:p/w:r/w:t',NS).text='Different table'
     with pytest.raises(ValueError,match='formatting differs'):_format_audit([before],[after])
+
+def test_initial_heap_absence_requires_complete_same_file_evidence(tmp_path, monkeypatch):
+    from app.platforms.sas94.custom_configuration import custom_row
+    source = '/srv/agent/conf/wrapper.conf'
+    content = 'wrapper.java.additional.1=-Xmx128m\n#wrapper.java.initmemory=3\n'
+    monkeypatch.setenv('S94_SOURCE_BYTES', str(len(content.encode())))
+    facts,_ = parse(content,'java_wrapper',host='node-a',source=source)
+    b = _adapt_collection({'schema':'sas94-collection-v1','client':'Example',
+                           'environment':'TEST','facts':facts}, {'path':'capture.json','sha256':'a'*64})
+    candidate, = RemainingData(Resolver(b,{})).custom_candidates('node-a')
+    assert custom_row(candidate)['change']['value'] == 'xmx 128m\nxms not explicitly set in this file'
+    candidate['xms_absence'] = []
+    row = custom_row(candidate)
+    assert 'xms not established by this collection' in row['change']['value']
+    assert not row['change'].get('highlight')

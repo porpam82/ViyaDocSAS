@@ -30,6 +30,13 @@ def source_selection(paths,components,accepted):
     Ordinary backup/current/date-only folder names are not lifecycle evidence.
     """
     from .component_scope import metadata_snapshot_root, current_component_source, runtime_binding
+    # Environment Manager retains full configuration trees on agent upgrades.
+    archived = [path for path in paths if path and re.search(
+        r'/SASEnvironmentManager/(?:agent|server)-backup_\d{4}-\d{2}-\d{2}-\d{1,2}-\d{1,2}-\d{1,2}(?:/|$)', path, re.I)]
+    if archived:
+        return {'included_in_current_configuration':False, 'status':'archived_environment_manager',
+                'reason':'Timestamped Environment Manager upgrade backup.',
+                'unqualified_paths':archived, 'snapshot_roots':[], 'runtime_bindings':[]}
     snapshots={path:metadata_snapshot_root(path) for path in paths if path}
     snapshots={path:root for path,root in snapshots.items() if root}
     bindings=[];unqualified=[]
@@ -136,11 +143,22 @@ def custom_row(candidate):
     lines=candidate['setting_lines']
     if jvm:
         selected=[settings.get(k) for k in ('-Xmx','-Xms')]
-        texts=[heap_text(k,v['value']) if v and v.get('value') else k.lstrip('-').lower()+' To be confirmed'
-               for k,v in zip(('-Xmx','-Xms'),selected)]
-        change=rec('\n'.join(texts),[v for v in selected if v and v.get('value')],
-                   'Only Xmx and Xms from the source; original value spelling and units preserved.')
-        if any(not v or not v.get('value') for v in selected):change['highlight']=True
+        evidence = [v for v in selected if v and v.get('value')]
+        texts = []
+        for option, setting in zip(('-Xmx','-Xms'), selected):
+            if setting and setting.get('value'):
+                texts.append(heap_text(option, setting['value']))
+            elif option == '-Xms' and candidate.get('xms_absence'):
+                evidence.extend(candidate['xms_absence'])
+                texts.append('xms not explicitly set in this file')
+            else:
+                texts.append(option[1:].lower() + ' not established by this collection')
+        change=rec('\n'.join(texts), evidence,
+                   'File-level heap options, not a runtime measurement or a confirmed change.')
+        return {'type':rec('Current setting', evidence, 'Observed JVM configuration.'),
+                'directory':candidate['directory'], 'filename':candidate['filename'],
+                'change':change, 'reason':rec('Change not established', evidence,
+                                               'No baseline or attributed change record.')}
     elif name.lower()=='sasv9_usermods.cfg' and candidate.get('source_text',{}).get('value') is not None:
         change=usermods_display(candidate['source_text'])
     elif lines:

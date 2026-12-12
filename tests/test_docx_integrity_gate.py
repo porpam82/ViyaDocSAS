@@ -42,7 +42,7 @@ def test_existing_out_of_order_update_fields_reproduces_actual_template_defect()
     _prepare_page_field_updates(etree.fromstring(parts['word/document.xml']), parts)
     settings = etree.fromstring(parts['word/settings.xml'])
     assert [etree.QName(node).localname for node in settings] == ['zoom', 'updateFields', 'compat']
-    assert settings.find(W + 'updateFields').get(W + 'val') == 'true'
+    assert settings.find(W + 'updateFields').get(W + 'val') == 'false'
     assert validate_docx_integrity(parts)['passed']
     assert {k: v for k, v in parts.items() if k != 'word/settings.xml'} == {
         k: v for k, v in before.items() if k != 'word/settings.xml'}

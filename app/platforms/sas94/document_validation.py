@@ -405,7 +405,12 @@ def _check_technical_tables(root, fields, expected_hosts, finding, checks):
             if family == 'logs' and value == MISSING:
                 finding('UNRESOLVED_OPTIONAL_LOG_ROW', table=number, row=index)
         products = [text_of(row.find('w:tc', NS)).casefold() for row in rows[1:] if row.find('w:tc', NS) is not None]
-        if products != sorted(products):
+        sort_keys = products
+        if family == 'logs':
+            from .log_locations import log_sort_key
+            sort_keys = [log_sort_key(text_of(cells[0]), text_of(cells[1])) for row in rows[1:]
+                         if len(cells := row.findall('w:tc', NS)) == 2]
+        if sort_keys != sorted(sort_keys):
             finding('TECHNICAL_ROWS_NOT_SORTED', table=number)
     if expected_hosts is not None:
         for family in HEADERS.values():

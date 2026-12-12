@@ -180,3 +180,11 @@ def test_vault_timestamp_process_does_not_activate_a_different_snapshot():
     row, = data.custom('node-a')
     assert row['directory']['value'] == first
     assert data.issues[0]['candidate']['source_path'] == second + '/sasv9.cfg'
+
+
+def test_environment_manager_upgrade_backup_is_not_an_active_configuration():
+    parent = '/srv/Lev1/Web/SASEnvironmentManager'
+    paths = [parent + '/' + root + '/agent/conf/sasv9.cfg'
+             for root in ('agent-backup_2026-07-02-7-36-16', 'agent-5.8.0-EE')]
+    rows = model(paths).custom('node-a')
+    assert [row['directory']['value'] for row in rows] == [paths[1].rsplit('/',1)[0]]

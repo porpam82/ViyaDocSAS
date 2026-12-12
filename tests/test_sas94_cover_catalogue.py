@@ -59,7 +59,7 @@ def test_every_supplied_name_reaches_actual_cover_and_licence_section(tmp_path, 
         found = tree.xpath(row['paragraph_xpath'], namespaces=NS)
         assert len(found) == 1 and text_of(found[0]) == row['value']
     assert result['validation']['bookmarks_balanced']
-    assert result['validation']['page_fields']['automatic_update_on_open']
+    assert not result['validation']['page_fields']['automatic_update_on_open']
     assert result['validation']['document_validation']['status'] == 'passed'
 
 
@@ -125,7 +125,7 @@ def test_targeted_cover_can_grow_shrink_and_grow_without_changing_body_tail(tmp_
         assert result['validation']['non_cover_document_xml_byte_identical']
         assert result['validation']['static_cover_elements_unchanged']
         assert result['validation']['cover_products']['status'] == 'passed'
-        assert result['validation']['page_fields']['automatic_update_on_open']
+        assert not result['validation']['page_fields']['automatic_update_on_open']
         assert result['validation']['page_fields']['page_fields_marked_dirty'] == 0
         previous = output
 
@@ -154,7 +154,7 @@ def test_legacy_targeted_settings_change_is_explicit_and_body_fields_unchanged(t
     generate_report(bundle, original)
     parts = cover_contents(original)[4]
     settings = etree.fromstring(parts['word/settings.xml'])
-    settings.find('w:updateFields', NS).set('{'+NS['w']+'}val', 'false')
+    settings.find('w:updateFields', NS).set('{'+NS['w']+'}val', 'true')
     parts['word/settings.xml'] = etree.tostring(settings, encoding='UTF-8', xml_declaration=True, standalone=True)
     legacy = tmp_path / 'legacy.docx'
     with ZipFile(legacy, 'x', ZIP_DEFLATED) as archive:
@@ -165,7 +165,7 @@ def test_legacy_targeted_settings_change_is_explicit_and_body_fields_unchanged(t
     result = revise_cover(expanded, legacy, output)
     after = cover_contents(output)[4]
     assert after['word/document.xml'].split(b'<w:tbl>', 1)[1] == parts['word/document.xml'].split(b'<w:tbl>', 1)[1]
-    assert etree.fromstring(after['word/settings.xml']).find('w:updateFields', NS).get('{'+NS['w']+'}val') == 'true'
+    assert etree.fromstring(after['word/settings.xml']).find('w:updateFields', NS).get('{'+NS['w']+'}val') == 'false'
     assert result['validation']['page_update_parts'] == ['word/settings.xml']
     assert result['validation']['non_cover_zip_members_byte_identical'] is False
     assert result['validation']['page_fields']['page_fields_marked_dirty'] == 0

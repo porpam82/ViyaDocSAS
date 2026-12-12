@@ -69,6 +69,13 @@ def _public_operands(model, host, label, records):
             model.issues.append({'section': 'services', 'host': host, 'service': label,
                                  'kind': 'public_usage_conflict',
                                  'reason': 'Conflicting public usage lists; only recognized dispatch arguments are displayed.'})
+    # The 9.4 Deployment Agent uses a two-argument status operation. Require its
+    # installed administration entry point and the actual stat dispatcher.
+    if (label == 'SAS Deployment Agent' and 'stat' in declared and not signatures
+            and all(item.get('source', {}).get('path', '').endswith(
+                '/SASDeploymentAgent/9.4/agentadmin.sh') for item in dispatch)):
+        selected.add('stat up')
+        reason += ' SAS Deployment Agent 9.4 documents stat up for its stat dispatcher.'
     ordered = ordered_operands(selected)
     if not ordered:
         return None
@@ -172,6 +179,18 @@ def enrich(model, host, rows):
                                     if list(declared_evidence.capture(fact) or ()) == expected.get('declaration_capture')
                                     and fact.get('source', {}).get('sha256') == expected.get('observed_script_sha256')]
         if account_declarations:
+            # SERVERUSER is the script's configured startup account. A root
+            # caller can switch to it. Do not label it as an observed process.
+            accounts = {fact['value'].get('name') for fact in account_declarations
+                        if isinstance(fact.get('value'), dict) and fact['value'].get('variable') == 'SERVERUSER'}
+            if (not row['run_as'].get('value') and row['run_as'].get('status') != 'conflict'
+                    and len(accounts) == 1 and len({fact.get('source', {}).get('sha256') for fact in account_declarations}) == 1):
+                from .service_runtime import ACCOUNT
+                account = next(iter(accounts))
+                if isinstance(account, str) and ACCOUNT.fullmatch(account):
+                    row['run_as'] = rec(account + ' (script SERVERUSER)', account_declarations,
+                        'Configured service script account. Effective process ownership was not observed.')
+                    row['run_as'].update(mapping_basis='script_account_declaration', runtime_tested=False)
             row['run_as']['configuration_declarations'] = account_declarations
         if (defaults or confirmed) and not row['run_as'].get('value'):
             accounts = {f['value'] for f in installers if isinstance(f.get('value'), str)}

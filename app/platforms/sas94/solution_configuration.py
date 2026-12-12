@@ -81,4 +81,13 @@ def monitor_host(model):
             valid=valid and not re.search(r'\s',url.netloc) and (url.port is None or 0<url.port<65536)
         except ValueError:valid=False
         if valid:return rec(url.hostname,endpoint,'Hostname in the explicit High-Performance Monitor URL bihpgrdc.hpmc.url; not the LASR host or a worker count.')
+    else:
+        workers=worker_hosts(model)
+        storage=model.property('bihpgrdc','bihpgrdc.lasrserver.dataserver.type')
+        if workers.get('applicability')=='not_applicable' and storage.get('value')=='None':
+            result=rec('Not applicable (non-distributed LASR)',[workers,storage],
+                'All captured LASR servers use SMPMODE=1 with no distributed data server. '
+                'The distributed high-performance monitor does not apply to this configuration.')
+            result['applicability']='not_applicable'
+            return result
     return missing('No valid High-Performance Monitor endpoint is supplied (bihpgrdc.hpmc.url). Obtain its configured URL/host or owner-confirmed non-applicability; an empty URL alone does not establish absence.')

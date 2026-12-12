@@ -493,6 +493,33 @@ def review(source, output, *, reuse_lasr_host=False, library_review=False, archi
         'bookmarks_balanced':True,'microsoft_word_desktop_tested':False}
 
 
+def refresh_page_totals(parts, pages):
+    xml=lambda x:etree.tostring(x,encoding='UTF-8',xml_declaration=True,standalone=True)
+    for name in list(parts):
+        if not re.fullmatch(r'word/(?:document|header\d+|footer\d+)\.xml',name):continue
+        tree=etree.fromstring(parts[name]);stack=[]
+        for node in tree.iter():
+            if node.tag==W+'fldChar':
+                kind=node.get(W+'fldCharType')
+                if kind=='begin':stack.append({'instruction':'','nodes':[],'cache':False})
+                elif kind=='separate' and stack:stack[-1]['cache']=True
+                elif kind=='end' and stack:
+                    field=stack.pop();instruction=field['instruction'].strip()
+                    value=str(pages) if instruction=='NUMPAGES' else '1' if instruction=='PAGE' else None
+                    if value is not None:
+                        if not field['nodes']:raise ValueError('Missing page-number cache')
+                        field['nodes'][0].text=value
+                        for n in field['nodes'][1:]:n.text=''
+            elif node.tag==W+'instrText' and stack:stack[-1]['instruction']+=node.text or ''
+            elif node.tag==W+'t' and stack and stack[-1]['cache']:stack[-1]['nodes'].append(node)
+        parts[name]=xml(tree)
+    if 'docProps/app.xml' in parts:
+        app=etree.fromstring(parts['docProps/app.xml'])
+        for node in app:
+            if etree.QName(node).localname=='Pages':node.text=str(pages)
+        parts['docProps/app.xml']=xml(app)
+
+
 def paginate(source, output, pagination):
     """Refresh internal page caches without re-enabling open-time field updates."""
     from .toc import refresh_pages
@@ -505,29 +532,7 @@ def paginate(source, output, pagination):
     changes=refresh_pages(root,pagination)
     xml=lambda x:etree.tostring(x,encoding='UTF-8',xml_declaration=True,standalone=True)
     parts['word/document.xml']=xml(root)
-    for name in list(parts):
-        if not re.fullmatch(r'word/(?:document|header\d+|footer\d+)\.xml',name):continue
-        tree=etree.fromstring(parts[name]);stack=[]
-        for node in tree.iter():
-            if node.tag==W+'fldChar':
-                kind=node.get(W+'fldCharType')
-                if kind=='begin':stack.append({'instruction':'','nodes':[],'cache':False})
-                elif kind=='separate' and stack:stack[-1]['cache']=True
-                elif kind=='end' and stack:
-                    field=stack.pop();instruction=field['instruction'].strip()
-                    value=str(pagination['pages']) if instruction=='NUMPAGES' else '1' if instruction=='PAGE' else None
-                    if value is not None:
-                        if not field['nodes']:raise ValueError('Missing page-number cache')
-                        field['nodes'][0].text=value
-                        for n in field['nodes'][1:]:n.text=''
-            elif node.tag==W+'instrText' and stack:stack[-1]['instruction']+=node.text or ''
-            elif node.tag==W+'t' and stack and stack[-1]['cache']:stack[-1]['nodes'].append(node)
-        parts[name]=xml(tree)
-    if 'docProps/app.xml' in parts:
-        app=etree.fromstring(parts['docProps/app.xml'])
-        for node in app:
-            if etree.QName(node).localname=='Pages':node.text=str(pagination['pages'])
-        parts['docProps/app.xml']=xml(app)
+    refresh_page_totals(parts, pagination['pages'])
     update=etree.fromstring(parts['word/settings.xml']).find(W+'updateFields')
     assert update is None or update.get(W+'val') in {'false','0','off'}
     from ...documents.confidentiality import validate_docx_confidentiality

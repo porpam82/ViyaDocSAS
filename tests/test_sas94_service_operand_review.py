@@ -71,3 +71,18 @@ def test_collector_reads_both_agent_scripts_prioritizes_controls_and_never_execu
     agents=[r for r in rows if r['type']['value']=='SAS Deployment Agent']
     assert len(agents)==1 and agents[0]['script']['value']==str(paths[1])
     assert agents[0]['operands']['value']=='start, stop, restart, status'
+
+
+def test_deployment_agent_status_requires_the_installed_94_admin_stat_dispatch():
+    from app.platforms.sas94.service_details import _public_operands
+    m = model([])
+    record = {'record_scope':'declared_argument_case_labels', 'actions':['start','stop','stat'],
+              'source':{'path':'/example/SASDeploymentAgent/9.4/agentadmin.sh', 'line':6}}
+    def supported():
+        return _public_operands(m, 'node-a', 'SAS Deployment Agent', [record])['value']
+    assert supported() == 'start, stop, stat up'
+    record['source']['path'] = '/example/SASDeploymentAgent/9.4/agent.sh'
+    assert supported() == 'start, stop'
+    record['source']['path'] = '/example/SASDeploymentAgent/9.4/agentadmin.sh'
+    record['actions'] = ['start','stop']
+    assert supported() == 'start, stop'

@@ -35,16 +35,17 @@ def test_legacy_filename_heuristic_is_retained_as_evidence_but_omitted_from_repo
 def test_ambiguous_member_cannot_taint_a_directory_established_by_actual_log_names():
     data = studio_model([inventory(ROOT + '/bin/replay_instruction_log.py'),
                          inventory(ROOT + '/bin/console.out')])
-    row, = data.report_rows('node-a')
-    assert row['path']['value'] == ROOT + '/bin'
-    assert any(source['path'].endswith('/console.out') for source in row['path']['sources'])
+    rows, omitted = data.report_projection('node-a')
+    assert not rows
+    assert any(item['reason'] == 'executable_directory_with_only_filename_inventory' for item in omitted)
 
 
 @pytest.mark.parametrize('filename', ['console.out', 'server.log', 'request_log',
                                      'server.log.2.gz', 'request_log.2026-12-11'])
 def test_genuine_log_inventory_in_executable_directory_is_preserved(filename):
-    row, = studio_model([inventory(ROOT + '/bin/' + filename)]).report_rows('node-a')
-    assert row['path']['value'] == ROOT + '/bin'
+    rows, omitted = studio_model([inventory(ROOT + '/bin/' + filename)]).report_projection('node-a')
+    assert not rows
+    assert any(item['row']['path']['value'] == ROOT + '/bin' for item in omitted)
 
 
 def test_explicit_logging_destination_is_not_rejected_by_filename_heuristic():

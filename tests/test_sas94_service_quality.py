@@ -79,7 +79,8 @@ def test_account_declaration_is_preserved_without_inventing_effective_identity()
                'host': 'node-a', 'status': 'confirmed', 'evidence_class': 'literal_source_not_executed',
                'source': {'file': WEB, 'sha256': 'b' * 64, 'collected_utc': WHEN, 'line': 7}}
     row = service_row(service_model(account))
-    assert row['run_as']['value'] is None
+    assert row['run_as']['value'] == 'configured-user (script SERVERUSER)'
+    assert row['run_as']['runtime_tested'] is False
     assert row['run_as']['configuration_declarations'][0]['value']['name'] == 'configured-user'
     assert row['depends_on']['value'] is None
     for change in ('host', 'sha256'):

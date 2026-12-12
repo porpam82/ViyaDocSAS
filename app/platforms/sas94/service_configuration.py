@@ -218,4 +218,7 @@ def startup_rows(model, host):
                 result[key]=rec(candidates[0][0],[r for _,r in candidates],
                                 'Exact same-host executable match; systemd requirement/wish/order labels retained.')
     from .service_order import exclude, order
-    return order(model, host, exclude(model, host, unique(rows)))
+    from .service_dependencies import apply_documented_dependencies
+    retained = order(model, host, exclude(model, host, unique(rows)))
+    apply_documented_dependencies(model, host, retained)
+    return retained

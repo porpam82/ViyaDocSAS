@@ -206,3 +206,15 @@ def test_portable_successful_empty_property_preserves_absence_only_for_its_owner
         assert row['sources'] and not row.get('highlight')
     else:
         assert row['value'] is None and row.get('highlight')
+
+
+def test_chapter_ten_displays_the_configured_local_vault_for_each_host():
+    from app.platforms.sas94.remaining_sections import render
+    bundle = local_bundle(('node-a','/one/Backup/BackupServer.ini','backupserver.vault.dir=/local/a\n'),
+                          ('node-b','/two/Backup/BackupServer.ini','backupserver.vault.dir=/local/b\n'))
+    nodes, mapping = render('backup', RemainingData(Resolver(bundle,{})))
+    table = next(node for node in nodes if node.tag.endswith('}tbl'))
+    text = ''.join(table.itertext())
+    assert 'Local Vault Location (configured) — node-a/local/a' in text
+    assert 'Local Vault Location (configured) — node-b/local/b' in text
+    assert not any(c['existence_verified'] for c in mapping['cells'] if c.get('vault_type')=='local')

@@ -36,10 +36,38 @@ class LicenseData:
         grouped = {}
         for row in resolver.rows('licenses'):
             key = tuple(row.get(k) for k in ('order_number', 'site_number', 'platform'))
+            if row.get('evidence_class') == 'sas_session':
+                key += ('runtime', row.get('scope', {}).get('host'), row.get('source', {}).get('source_id'))
             if not all(key):
                 key += (row.get('source', {}).get('source_id'),)
             grouped.setdefault(key, []).append(row)
         self.groups = [dict(rows[0], _license_rows=rows) for rows in grouped.values()]
+
+    def describe_block(self, node, row):
+        """Keep SID entitlements and SETINIT observations visibly source-specific."""
+        from .report import NS
+        kind = row.get('evidence_class')
+        if kind not in {'sas_session', 'supplied_license'}:
+            return
+        runtime = kind == 'sas_session'
+        if node.tag.endswith('}p'):
+            prefix = 'Information for Tech Support site - '
+            if text_of(node).startswith(prefix):
+                label = 'Runtime products (PROC SETINIT)' if runtime else 'Supplied entitlement (SID)'
+                replace_range(node, 0, len(prefix), label + ' — Tech Support site ')
+            return
+        # A session cannot supply the commercial order or contract reference.
+        # Suppress common details only for a unique matching supplied group.
+        if runtime:
+            attributes = ('site_name', 'site_number', 'platform', 'expiry_date')
+            identity = [self.value(row, k).get('value') for k in attributes]
+            matching = [group for group in self.groups if group.get('evidence_class') == 'supplied_license'
+                        and all(identity) and [self.value(group,k).get('value') for k in attributes] == identity]
+            for tr in node.findall('w:tr', NS):
+                label = text_of(tr.find('w:tc', NS)).strip().rstrip(':')
+                if (len(matching) == 1 and label in {'Site Name', 'Tech Support Site Number', 'Expiration Date', 'Operating System'}
+                        or label in {'Contracts Site Number','Internal Reference'}):
+                    node.remove(tr)
 
     def group(self, row):
         if row.get('_license_rows'):
@@ -347,6 +375,8 @@ def revise_licenses(bundle, base_docx, output_docx, *, manual_answers=None):
         fill(node,{})
     for index,row in enumerate(model.groups or [{}]):
         title,table = deepcopy(reference[heading]),deepcopy(reference[heading+1])
+        for node in (title,table):
+            model.describe_block(node,row)
         if index:
             for node in (title,table):
                 for mark in list(node.xpath('.//w:bookmarkStart | .//w:bookmarkEnd',namespaces=NS)):

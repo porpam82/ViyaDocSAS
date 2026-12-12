@@ -26,6 +26,17 @@ def test_non_distributed_servers_have_no_workers_but_do_not_identify_monitor(tmp
     assert m.va()[0]['value'] is None
 
 
+def test_monitor_is_inapplicable_for_smp_without_distributed_data_server(tmp_path):
+    from tests.test_sas94_account_rules import component
+    topology = server('L1','1') + component('VA','bihpgrdc',[('bihpgrdc.lasrserver.dataserver.type','None')])
+    result = model(tmp_path,topology).va()[0]
+    assert result['value'] == 'Not applicable (non-distributed LASR)'
+    assert result['applicability'] == 'not_applicable' and not result.get('highlight')
+    monitor = component('MON','bihpgrdc',[('bihpgrdc.hpmc.url','https://monitor.example:7980/')])
+    assert model(tmp_path,topology+monitor).va()[0]['value'] == 'monitor.example'
+    assert model(tmp_path,topology+server('L2','0')).va()[0]['value'] is None
+
+
 @pytest.mark.parametrize('url,expected',[('https://monitor.example:7980/','monitor.example'),('not-an-endpoint',None)])
 def test_monitor_requires_its_own_explicit_endpoint(tmp_path,url,expected):
     from tests.test_sas94_account_rules import component

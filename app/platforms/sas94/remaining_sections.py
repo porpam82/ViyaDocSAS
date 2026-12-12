@@ -85,7 +85,7 @@ def fill_cell(cell,record,*,missing_text=MISSING,clear_highlight=False):
 def custom_column_widths(table):
     """User-approved 4.1.9 proportions; retain total width and existing styles."""
     from .report import NS
-    percentages=(12,20,15,40,13)
+    percentages=(11,36,13,27,13)
     columns=table.findall('w:tblGrid/w:gridCol',NS)
     if len(columns)!=5:raise ValueError('Custom configuration must retain its five columns.')
     total=sum(int(c.get('{'+NS['w']+'}w')) for c in columns)
@@ -97,7 +97,7 @@ def custom_column_widths(table):
             width=cell.find('w:tcPr/w:tcW',NS)
             width.set('{'+NS['w']+'}type','pct');width.set('{'+NS['w']+'}w',str(percentage*50))
     return {'column_percentages':dict(zip(('type','directory','filename','change','reason'),percentages)),
-            'total_width_twips':total,'basis':'User requested more Change Text space; other table and text styles preserved.'}
+            'total_width_twips':total,'basis':'User requested more File Directory space; other table and text styles preserved.'}
 
 
 def service_column_widths(table):
@@ -234,6 +234,22 @@ def render(key,model,host=None):
         for index,(cell,record) in enumerate(zip(cells,rows)):
             record=mapped_record(model,key,index,index,record,host)
             fill_cell(cell,record);mapping['cells'].append(record)
+        if key == 'backup':
+            local_rows = rows[0].get('local_vaults', [])
+            hosts = {entry['host'] for entry in local_rows}
+            for offset, vault in enumerate(local_rows):
+                label = 'Local Vault Location (configured)'
+                if len(hosts) > 1 or len(model.r.hosts) > 1:
+                    label += ' — ' + vault['host']
+                prototype = table.findall('w:tr', NS)[1]
+                extra = deepcopy(prototype)
+                first, second = extra.findall('w:tc', NS)
+                fill_cell(first, {'value':label}, clear_highlight=True)
+                field = 'backup.local_vault[' + vault['host'] + '|' + vault['configuration_file'] + ']'
+                record = {'field':field, 'answer_key':field, **vault}
+                fill_cell(second, record, clear_highlight=True)
+                table.insert(table.index(prototype) + 1 + offset, extra)
+                mapping['cells'].insert(1 + offset, record)
     else:
         columns=spec['columns'];prototype=table.findall('w:tr',NS)[1];table.remove(prototype)
         if not rows and key!='services':

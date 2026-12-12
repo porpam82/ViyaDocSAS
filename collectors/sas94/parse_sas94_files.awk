@@ -76,6 +76,20 @@ END {
         else f_error = "unsupported_parser_mode"
     }
     if (mode == "cfg" && tolower(source) ~ /\/sasv9_usermods[.]cfg$/) f_configuration_text()
+    # Scope the observation to literal settings in this exact bounded file.
+    # Includes, process arguments and inherited JVM defaults remain independent.
+    if (!f_error && (mode == "java_wrapper" || mode == "shell_env") && f_heap_seen) {
+        size = ENVIRON["S94_SOURCE_BYTES"]
+        if (size ~ /^[0-9]+$/ && (size+0 == length(f_original_text) || size+0 == length(f_original_text)-1)) {
+            explicit_minimum = 0
+            count = split(f_text, heap_lines, "\n")
+            for (i=1; i<=count; i++)
+                if (heap_lines[i] !~ /^[[:space:]]*#/ && heap_lines[i] ~ /-Xms|wrapper[.]java[.]initmemory|-XX:InitialHeapSize/)
+                    explicit_minimum = 1
+            if (!explicit_minimum)
+                f_emit("sas.jvm.xms_absence", jquote("no_explicit_xms_in_file"), "file_configuration", "Complete file: no explicit initial heap setting", 1)
+        }
+    }
     f_state = f_error ? "not_available" : f_partial ? "partial" : f_records ? "completed" : "not_available"
     f_reason = f_error ? f_error : f_partial ? "unsupported_or_limited_items_recorded" : f_records ? "selected_fields_only" : "no_supported_fields"
     if (mode == "suggestions") {
@@ -563,6 +577,7 @@ function f_shell_jvm(k, value, line,    n,i,t,opt,v,p,ok,obj) {
         }
         if (!ok || !safe(v)) { f_shell_omit(k, "unsupported_or_sensitive_JVM_option_omitted", line); continue }
         obj = "{\"variable\":" jquote(k) ",\"option\":" jquote(opt) ",\"value\":" jquote(v) ",\"scope\":\"literal_source_not_executed\",\"effective_state_verified\":false}"
+        if (opt == "-Xmx" || opt == "-Xms") f_heap_seen=1
         f_emit("sas.jvm.options", obj, "literal_source_not_executed", "Shell assignment:" k ";selected JVM option:" opt, line)
         if (opt == "-Dconfig.lev.web.appserver.logs.dir" || opt == "-Dcom.sas.log.config.url")
             f_emit("sas.configuration", "{" f_pair("key", substr(opt, 3)) "," f_pair("value", v) "}", "literal_source_not_executed", "Shell assignment:" k ";selected JVM option:" opt, line)

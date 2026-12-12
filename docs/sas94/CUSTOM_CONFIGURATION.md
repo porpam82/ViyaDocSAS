@@ -1,23 +1,27 @@
 # 4.1.9 — Custom Configuration
 
 Preserve the original introduction, five columns, fonts, borders and colours.
-The user-approved widths are 12% Type, 20% File Directory, 15% Filename,
-40% Change Text and 13% Reason, with total table width unchanged. Revise this
+The user-approved widths are 11% Type, 36% File Directory, 13% Filename,
+27% Change Text and 13% Reason, with total table width unchanged. Revise this
 section only; a larger table may flow to additional pages without changing the
 XML/content of other sections.
+
+Automatically observed JVM options are labelled “Current setting”. An explicit
+modification requires an attributed change record. A missing heap option is
+qualified by the completeness of its source. Confirmed options are unmarked.
+Timestamped Environment Manager upgrade backups are excluded.
 
 ## User-authorized defaults — 2026-11-12
 
 These reporting rules supersede the earlier request for change attribution.
 They are authorized defaults, not observations or proof of a before/after change.
 Explicit nonempty `report.custom_changes` fields take precedence. Missing Type
-and Reason use these defaults; setenv Change Text is always yellow, including
-manual declarations. Xmx/Xms stay in original units, for example `xmx 8192m`.
+and Reason use these defaults; manual setenv change declarations retain their review highlight. Xmx/Xms stay in original units, for example `xmx 8192m`.
 
 | Column/file | Rule | Provenance |
 |---|---|---|
-| Type, all rows | Modification | User reporting rule: defaults.type |
-| setenv.sh Change Text | Only xmx then xms, one per line; original source value spelling/units; always yellow for review | Individual JVM options and their source lines |
+| Type, except automatically observed JVM settings | Modification | User reporting rule: defaults.type |
+| setenv.sh Change Text | Only xmx then xms, one per line; original source value spelling/units; highlight manual changes for review | Individual JVM options and their source lines |
 | setenv.sh Reason | Performance | User reporting rule: defaults.setenv.reason |
 | sasv9_local.cfg Change Text | Selected actual file options, retaining order | Source key/value and line |
 | sasv9_local.cfg Reason | Configuration | User reporting rule: defaults.sasv9_local.reason |

@@ -638,7 +638,7 @@ def _format_audit(before, after):
                     missing_styles.add(signature(e, True))
     empty = etree.Element(f'{{{W}}}rPr', nsmap={'w': W})
     missing_styles.add(signature(empty, True))
-    # The owner explicitly approved wider Change Text in Custom Configuration.
+    # The owner explicitly approved wider file directories in Custom Configuration.
     # Admit only its adjusted grid/cell widths, scoped to that five-column table.
     from .remaining_sections import custom_column_widths, service_column_widths, library_column_widths, service_pagination
     custom_headers=['Type','File Directory','Filename','Change Text','Reason for Change']
@@ -721,41 +721,25 @@ def _format_audit(before, after):
             counts[kind] += 1
     return {'status': 'passed', 'checked_property_counts': dict(counts),
             'allowed_changes': ['Missing-only yellow highlighting and black text; dynamic row/block repetition.',
-                                'User-approved Custom Configuration widths: 12/20/15/40/13 percent; same total table width.',
+                                'User-approved Custom Configuration widths: 11/36/13/27/13 percent; same total table width.',
                                 'User-approved Service Created widths: 22/35/13/8/22 percent; same total table width.',
                                 'Service Created repeats its header and keeps each compact row together; no fixed height.',
                                 'User-approved SAS Library widths: 32/14/54 percent; same total table width.',
                                 'Page break before the Deployed Physical Architecture heading keeps its floating image inside the page.']}
 
 
-def _prepare_page_field_updates(tree, parts):
-    """Let Word recalculate page fields after variable-length report generation.
-
-    Cached template page numbers are not new pagination evidence. Preserve the
-    fields and request automatic recalculation; no external renderer is needed
-    to produce the Word document and no technical values are changed here.
-    """
+def _prepare_page_field_updates(tree, parts, *stories):
+    """Keep Word fields manually editable without requesting updates on open."""
     settings = etree.fromstring(parts['word/settings.xml'])
     from ...documents.integrity import set_update_fields
-    set_update_fields(settings, True)
-    count, stack = 0, []
-    for node in tree.iter():
-        if node.tag == '{'+W+'}fldChar':
-            kind = node.get('{'+W+'}fldCharType')
-            if kind == 'begin':
-                stack.append([node, ''])
-            elif kind == 'end' and stack:
-                begin, instruction = stack.pop()
-                if re.match(r'\s*(?:PAGEREF|PAGE|NUMPAGES|TOC)\b', instruction, re.I):
-                    begin.set('{'+W+'}dirty', 'true')
-                    begin.set('{'+W+'}fldLock', 'false')
-                    count += 1
-        elif node.tag == '{'+W+'}instrText' and stack:
-            stack[-1][1] += node.text or ''
+    set_update_fields(settings, False)
+    for story in (tree, *stories):
+        for field in story.iter(f'{{{W}}}fldChar'):
+            field.attrib.pop(f'{{{W}}}dirty', None)
     parts['word/settings.xml'] = _xml(settings)
-    return {'automatic_update_on_open': True, 'page_fields_marked_dirty': count,
+    return {'automatic_update_on_open': False, 'page_fields_marked_dirty': 0,
             'cached_page_numbers_verified': False,
-            'scope': 'Word pagination fields; technical values and template geometry preserved.'}
+            'scope': 'Clickable heading index; page caches require a pagination measurement.'}
 
 
 def generate_report(bundle, output_docx, *, manual_answers=None, template_path=None, logo=None,
@@ -811,7 +795,8 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
             existing.update(normalize_field(k) for k in fields)
     hosts = resolver.hosts or [{'hostname': 'unidentified', 'fqdn': None}]
     from .licensing import LicenseData
-    licenses = LicenseData(resolver).groups or [{}]
+    licence_model = LicenseData(resolver)
+    licenses = licence_model.groups or [{}]
     output_nodes, contexts, origin_rules, bookmarks = [], {}, {}, {}
     emitted, expansions, instances, emitted_paragraphs = [], [], [], []
     empty_inventory_sections = set()
@@ -988,6 +973,8 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                             emitted.append(entry)
                     continue
                 clone = deepcopy(proto)
+                if kind=='license':
+                    licence_model.describe_block(clone, context['license'])
                 if kind=='server' and origin==373:
                     text=text_of(clone)
                     replace_range(clone,0,len(text),'Service Created '+text[text.index('('):])
@@ -1182,52 +1169,9 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                         'location': 'drawing:'+rid, 'required': True, 'rendered': image_missing, **rec})
     from .cover import translate_missing_logo
     translate_missing_logo(parts, tree, logo)
-    # Rebuild TOC cached entries from surviving/cloned bookmark headings.
-    toc_prototypes, toc_nodes = {}, []
-    for node in original_nodes:
-        if node.tag != f'{{{W}}}p':
-            continue
-        style = node.find('w:pPr/w:pStyle', NS)
-        if style is not None and style.get(f'{{{W}}}val', '').startswith('TOC'):
-            toc_nodes.append(node)
-            for link in node.findall('w:hyperlink', NS):
-                if link.get(f'{{{W}}}anchor'):
-                    toc_prototypes[link.get(f'{{{W}}}anchor')] = deepcopy(node)
-    if toc_nodes:
-        position = body.index(toc_nodes[0])
-        for node in toc_nodes:
-            if node.getparent() is body:
-                body.remove(node)
-        entries = []
-        for mark in tree.findall('.//w:bookmarkStart', NS):
-            target = mark.get(f'{{{W}}}name')
-            original = bookmarks.get(target, target)
-            if original not in toc_prototypes:
-                continue
-            heading = next((p for p in mark.iterancestors() if p.tag == f'{{{W}}}p'), None)
-            if heading is None:
-                continue
-            clone = deepcopy(toc_prototypes[original])
-            for link in clone.findall('w:hyperlink', NS):
-                link.set(f'{{{W}}}anchor', target)
-                texts = []
-                for e in link.iter():
-                    if e.tag == f'{{{W}}}fldChar':
-                        break
-                    if e.tag == f'{{{W}}}t':
-                        texts.append(e)
-                if texts:
-                    texts[0].text = text_of(heading).strip()
-                    for t in texts[1:]:
-                        t.text = ''
-                for instruction in link.findall('.//w:instrText', NS):
-                    if instruction.text:
-                        instruction.text = instruction.text.replace(original, target)
-            for mark2 in list(clone.xpath('.//w:bookmarkStart | .//w:bookmarkEnd', namespaces=NS)):
-                mark2.getparent().remove(mark2)
-            entries.append(clone)
-        for offset, node in enumerate(entries):
-            body.insert(position+offset, node)
+    from .toc import rebuild_generated_index, trim_chapter_spacing
+    trim_chapter_spacing(body)
+    rebuild_generated_index(body, bookmarks)
     # Assign unique paired bookmark IDs in document order after cloning.
     open_ids, next_id = defaultdict(list), 0
     for e in tree.iter():
@@ -1277,7 +1221,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     apply_architecture(parts, tree, architecture_mapping)
     from .toc import refresh_labels
     toc_mapping = refresh_labels(tree)
-    page_fields = _prepare_page_field_updates(tree, parts)
+    page_fields = _prepare_page_field_updates(tree, parts, *(root for root in roots.values() if root is not tree))
     parts['word/document.xml'] = _xml(tree)
     format_audit = _format_audit([etree.fromstring(original_parts[name]) for name in roots], list(roots.values()))
     format_audit['allowed_changes'].append('Section 3.4 uses source-backed overview and inline host panels; controlled styles and template binary unchanged.')
@@ -1349,6 +1293,8 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
             raise ValueError('Final confidentiality projection changed an immutable template resource: ' + name)
     output.parent.mkdir(parents=True, exist_ok=True)
     from ...documents.integrity import staged_docx
+    from .toc import measure_generated_pages
+    page_fields.update(measure_generated_pages(parts))
     with staged_docx(parts, output) as staged:
         confidentiality['validation'] = validate_docx_confidentiality(staged)
         artifacts = write_diagram_artifacts(architecture_mapping, output)
@@ -1412,7 +1358,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                       'formatting': format_audit, 'populated_source_references_checked': source_checks,
                       'generic_paragraphs_or_mixed_fragments_preserved': generic_count,
                       'private_example_fallbacks': 0, 'master_saved_by_libreoffice': False,
-                      'limits': ['Pagination/TOC page caches require Word update or independent PDF rendering.',
+                      'limits': ['Exact desktop pagination depends on the Word layout engine and installed fonts.',
                                  'Preserved reference cover spacing can move the date to a second page in LibreOffice; visually review pagination in the target Word environment.',
                                  'Server and license repetitions follow actual contexts; the example table count is not a fixed output count.',
                                  'Installed products without an explicit source-host binding remain in the evidence inventory, not assigned to a guessed server.',

@@ -6,7 +6,7 @@ physical paths or that a setting was created during this engagement.
 
 | Template row | Source and mapping | Limits / collection |
 |---|---|---|
-| Host name of SAS LASR monitor | Hostname of an explicit valid bihpgrdc.hpmc.url | Existing Metadata query. Empty/invalid URL leaves a gap; never substitute the LASR host. Ask for the actual monitor URL/host or an explicit non-applicability confirmation if inaccessible. |
+| Host name of SAS LASR monitor | Hostname of an explicit valid bihpgrdc.hpmc.url | Existing Metadata query. When all recorded SASIOLA servers have SMPMODE=1, data server type is None and no endpoint is configured, the distributed monitor is inapplicable. An invalid URL remains unresolved. Ask for the actual monitor URL/host or an explicit non-applicability confirmation if inaccessible. |
 | Host name of SAS LASR root node | bihpgrdc.lasrserver.host | Retains the configured LASR host reference in the original row; does not assert a separate distributed root role in SMP mode. |
 | Host name of SAS LASR worker node | Every collected SASIOLA ServerComponent must have explicit SMPMODE=1 before displaying Not applicable (non-distributed LASR) | Collector 5.2.33 requests SMPMODE via Properties. Missing, conflicting, distributed or mixed modes require topology/worker-host evidence. The global Single Machine answer is not enough. |
 | LASR data server type | bihpgrdc.lasrserver.dataserver.type | Preserve literal None when actually recorded; no inferred absence. |
@@ -40,7 +40,7 @@ of scope. Additional paths must be supplied to bounded discovery when inaccessib
 or outside the confirmed roots. Configuration path values alone do not prove that
 the collector inspected those directories.
 
-If the monitor URL is absent, obtain it or explicit owner confirmation. The
+For distributed or unresolved LASR topology, obtain the monitor URL or explicit owner confirmation. The
 existing targeted report answer mechanism supports
 visual_analytics.monitor_host and visual_analytics.worker_hosts[].name; any answer
 must retain attribution. The current collector does not add a mandatory monitor
