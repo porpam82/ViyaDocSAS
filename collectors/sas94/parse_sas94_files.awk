@@ -366,9 +366,9 @@ function f_strip_comments(s, is_sas,    out,i,c,p,q,block,stmt,start) {
         c = substr(s, i, 1); p = substr(s, i, 2)
         if (block) {
             if (p == "*/") { out = out "  "; block = 0; i++ }
-            else out = out (c == "\n" ? "\n" : " ")
+            else out = (out) (c == "\n" ? "\n" : " ")
         } else if (stmt) {
-            out = out (c == "\n" ? "\n" : " ")
+            out = (out) (c == "\n" ? "\n" : " ")
             if (c == ";") { stmt = 0; start = 1 }
         } else if (q != "") {
             out = out c
@@ -713,7 +713,7 @@ function f_library_startup(    base,n,i,s,k,rhs,v,a,b,test,ok,kind,j,tail,line,e
         # side effect before exec. Match the entire ordered tail, not keywords.
         if (base=="WorkspaceServer.sh" && s=="Quoteme() {") {
             tail=""
-            for (j=i;j<=n;j++) {v=f_lib_code[j];gsub(/[[:space:]]+/," ",v);tail=tail (j==i?"":"\n") v}
+            for (j=i;j<=n;j++) {v=f_lib_code[j];gsub(/[[:space:]]+/," ",v);tail=(tail) (j==i?"":"\n") v}
             if (tail != "Quoteme() {\nif [ $# -gt 1 ]; then\nquoteme=\"\\\"$*\\\"\"\nelse\nquoteme=$1\nfi\n}\ncmd=\"$SAS_COMMAND $USERMODS_OPTIONS \"\nfor arg in \"$@\" ; do\nQuoteme $arg\ntmp=\"$quoteme\"\ncmd=\"$cmd $tmp\"\ndone\neval exec $cmd") ok=0
             break
         }
@@ -970,7 +970,7 @@ function f_service_usage(s,line,    v,script,head,tail,format,n,a,i,j,m,words,ac
         m=split(action,words," ");if(m<1 || m>4) return
         for(j=1;j<=m;j++) if(!f_service_action(words[j])) return
         if(action=="") return
-        if(!seen[action]++)actions=actions (actions!=""?",":"") jquote(action)
+        if(!seen[action]++)actions=(actions) (actions!=""?",":"") jquote(action)
     }
     if(actions!="")f_emit("sas.service.actions","{\"actions\":[" actions "],\"scope\":\"documented_public_usage\",\"complete\":false,\"runtime_tested\":false}",
         "literal_source_not_executed","Literal public Usage alternatives; script not executed",line)
@@ -1126,8 +1126,8 @@ function f_service_multiline_help(start,end,    i,s,n,rows,row,action,suffix,see
         if(suffix!="" && suffix !~ /^\(or (\[[-A-Za-z0-9_]+\])?[-A-Za-z0-9_]+\)$/)return 0
         if(!f_service_action(action) || seen[action]++ || ++f_service_help_count>32)return 0
         if(suffix!="")f_service_help_omitted=1
-        f_service_help_actions=f_service_help_actions (f_service_help_count>1?",":"") jquote(action)
-        f_service_help_lines=f_service_help_lines (f_service_help_count>1?",":"") (start+i-1)
+        f_service_help_actions=(f_service_help_actions) (f_service_help_count>1?",":"") jquote(action)
+        f_service_help_lines=(f_service_help_lines) (f_service_help_count>1?",":"") (start+i-1)
     }
     return f_service_help_count>0
 }
@@ -1179,7 +1179,7 @@ function f_service_help(start,n,    i,s,state,script,v,action,description,action
         sub(/^[ \t]+/,"",v);action=v;sub(/[ \t].*$/,"",action)
         description=f_trim(substr(v,length(action)+1))
         if(!f_service_action(action) || length(description)>256 || description ~ /[$`]/ || seen[action]++ || ++count>32)return
-        actions=actions (count>1?",":"") jquote(action);lines=lines (count>1?",":"") i;state=3
+        actions=(actions) (count>1?",":"") jquote(action);lines=(lines) (count>1?",":"") i;state=3
     }
 }
 
@@ -1233,7 +1233,7 @@ function f_service_control(    n,i,s,k,rhs,v,level,expression,labels,m,j,a,actio
         m=split(labels,a,"|");actions=""
         for(j=1;j<=m;j++) {
             if(!f_service_action(a[j])) {actions="";break}
-            actions=actions (j>1?",":"") jquote(a[j])
+            actions=(actions) (j>1?",":"") jquote(a[j])
         }
         if(actions!="")f_emit("sas.service.actions","{\"actions\":[" actions "],\"dispatcher_expression\":" jquote(f_service_expr[level]) ",\"dispatcher_line\":" f_service_case[level] ",\"argument_alias_line\":" f_service_alias_line[level] ",\"scope\":\"declared_argument_case_labels\",\"complete\":false,\"runtime_tested\":false}",
             "literal_source_not_executed","Literal service argument-dispatch labels; body omitted",i)
@@ -1321,7 +1321,7 @@ function f_startup_command_binding(k,rhs,line,context,platform,anchor,    v,a,n,
     if(k=="GREP" && v !~ /^(\/(usr\/)?bin\/)?grep( -a)?$/)return
     if(k=="TAIL" && v !~ /^(\/(usr\/)?bin\/|\/usr\/xpg4\/bin\/)?tail -n[ ]+$/)return
     types="";n=split(platform,a,"|")
-    for(i=1;i<=n;i++)if(a[i]!="")types=types (types!=""?",":"") jquote(a[i])
+    for(i=1;i<=n;i++)if(a[i]!="")types=(types) (types!=""?",":"") jquote(a[i])
     f_startup_statement("readonly_command_binding","",line,context,",\"name\":" jquote(k) ",\"command\":" jquote(tolower(k)) ",\"platform_types\":[" types "],\"platform_guard_line\":" (anchor?anchor:"null") ",\"runtime_executed\":false")
 }
 
@@ -1586,7 +1586,7 @@ function f_startup_platform_block(first,total,    j,s,k,rhs,a,n,q,patterns,arm,n
                 n=split(arm,a,"|")
                 for(q=1;q<=n;q++) {
                     if(a[q]!~/^[A-Za-z0-9_-]+$/)return 0
-                    patterns=patterns (patterns!=""?",":"") jquote(a[q])
+                    patterns=(patterns) (patterns!=""?",":"") jquote(a[q])
                 }
             }
             continue
@@ -1700,7 +1700,7 @@ function f_startup_resolve(value,    step,token,name,line) {
         token=substr(value,RSTART,RLENGTH);name=token;sub(/^\$\{?/,"",name);sub(/\}$/, "",name)
         if (!(name in f_startup_vars) || f_startup_conflict[name]) return ""
         line=f_startup_var_lines[name]
-        f_startup_definition_lines=f_startup_definition_lines (f_startup_definition_lines!=""?",":"") line
+        f_startup_definition_lines=(f_startup_definition_lines) (f_startup_definition_lines!=""?",":"") line
         value=substr(value,1,RSTART-1) f_startup_vars[name] substr(value,RSTART+RLENGTH)
     }
     return value !~ /[$}{]/ ? value : ""
@@ -1983,7 +1983,7 @@ function f_startup(    n,i,s,name,k,rhs,value,context,depth,pending,global_contr
     if(source ~ /\/sas[.]servers$/ && seen_start==1 && closed && invoked && !bad && !external && start_count) {
         for(j=1;j<=start_count;j++) {
             path=f_startup_resolve(f_startup_paths[j]);refs=f_startup_definition_lines
-            action=f_startup_resolve(f_startup_actions[j]);if(f_startup_definition_lines!="")refs=refs (refs!=""?",":"") f_startup_definition_lines
+            action=f_startup_resolve(f_startup_actions[j]);if(f_startup_definition_lines!="")refs=(refs) (refs!=""?",":"") f_startup_definition_lines
             if(path !~ /^\// || path ~ /\/\.\.?($|\/)/ || action!="start" || !safe(path)) {f_partial=1;continue}
             if(path ~ /\/sas[.]servers([.](pre|mid))?$/) {f_partial=1;continue}
             obj="{\"script\":" jquote(path) ",\"operands\":\"start\",\"controller\":" jquote(source) ",\"membership\":\"direct_start_servers\",\"definition_lines\":[" refs "],\"runtime_tested\":false}"
@@ -2117,7 +2117,7 @@ function f_pam(    n,i,s,a,m,c,j,control,module,args,complete,t) {
             if (a[j] ~ /^#/) break
             if ((a[j] !~ /^(try_first_pass|use_first_pass|forward_pass|isregular|issystem|use_authtok|quiet|debug|silent|nodelay|delay=[0-9]+)$/ &&
                  !(module ~ /(^|\/)pam_faillock[.]so$/ && a[j] ~ /^(preauth|authfail|authsucc)$/)) || !safe(a[j])) { complete=0; f_omitted++; f_partial=1; continue }
-            args=args (args!=""?" ":"") a[j]
+            args=(args) (args!=""?" ":"") a[j]
         }
         f_emit("security.authentication", "{\"pam_type\":" jquote(a[1]) ",\"control\":" jquote(control) ",\"module\":" jquote(module) ",\"arguments\":" jquote(args) ",\"arguments_exported\":" (complete?"true":"false") "}", "file_configuration", "PAM rule; allowlisted arguments only", i)
     }
@@ -2293,7 +2293,7 @@ function f_nsswitch(    n,i,s,p,k,v,a,m,j,obj,order,valid) {
         m = f_tokens(v, a); valid = m > 0; order = ""
         for (j = 1; j <= m; j++) {
             if (a[j] !~ /^[][A-Za-z0-9_!=.-]+$/ || !safe(a[j])) valid = 0
-            order = order (j > 1 ? " " : "") a[j]
+            order = (order) (j > 1 ? " " : "") a[j]
         }
         if (!valid) { f_partial = 1; f_omitted++; continue }
         obj = "{\"format\":\"nsswitch\",\"database\":" jquote(k) ",\"configured_order\":" f_q(order) ",\"resolution_tested\":false}"

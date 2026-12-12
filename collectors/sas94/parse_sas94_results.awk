@@ -88,7 +88,7 @@ FNR == 1 {
     if (!rs_header_done) {
         rs_header = ""
         for (rs_i = 1; rs_i <= rs_n; rs_i++)
-            rs_header = rs_header (rs_i == 1 ? "" : " ") rs_cell[rs_i]
+            rs_header = (rs_header) (rs_i == 1 ? "" : " ") rs_cell[rs_i]
         if (rs_header != rs_expected[rs_base]) {
             rs_problem("unsupported_csv_header", rs_start)
             rs_file_bad = 1
@@ -450,7 +450,7 @@ function rs_record(n, line,    i,column,value,json,key,status,oldhost,valid,uri,
     json = "{"
     for (i = 1; i <= n; i++) {
         column = rs_col[i]
-        json = json (i == 1 ? "" : ",") jquote(column) ":" (rs_redacted[column] ? "null" : jquote(rs_row[column]))
+        json = (json) (i == 1 ? "" : ",") jquote(column) ":" (rs_redacted[column] ? "null" : jquote(rs_row[column]))
     }
     json = json "}"
     key = rs_family == "runtime" ? "sas.runtime" : "sas.metadata"
@@ -623,7 +623,7 @@ function rs_setinit_json(    complete,i,result,projection) {
     if (!complete && !rs_setinit_bad) rs_setinit_problem("setinit_product_projection_incomplete",rs_setinit_header ? rs_setinit_header : rs_setinit_start)
     result=",\"products\":["
     if (complete) for (i=1;i<=rs_setinit_count;i++) {
-        result=result (i>1 ? "," : "") "{\"name\":" jquote(rs_setinit_name[i]) ",\"expiry_date\":" jquote(rs_setinit_expiry[i]) ",\"cpu\":" jquote(rs_setinit_cpu[i]) ",\"site_number\":" jquote(rs_setinit_site) ",\"lines\":[" rs_setinit_lines[i] "],\"section_header_line\":" rs_setinit_header "}"
+        result=(result) (i>1 ? "," : "") "{\"name\":" jquote(rs_setinit_name[i]) ",\"expiry_date\":" jquote(rs_setinit_expiry[i]) ",\"cpu\":" jquote(rs_setinit_cpu[i]) ",\"site_number\":" jquote(rs_setinit_site) ",\"lines\":[" rs_setinit_lines[i] "],\"section_header_line\":" rs_setinit_header "}"
     }
     projection="{\"kind\":\"setinit_product_expiration_v1\",\"complete\":" (complete ? "true" : "false") ",\"section_start_line\":" (rs_setinit_start+0) ",\"header_line\":" (rs_setinit_header+0) ",\"site_line\":" (rs_setinit_site_line+0) ",\"end_line\":" (rs_setinit_lastline+0) ",\"site_number\":" jquote(rs_setinit_site) ",\"closure\":\"end_of_file_and_successful_proc_status_required\"}"
     return result "],\"runtime_product_projection\":" projection
@@ -646,7 +646,7 @@ function rs_emit_logs(    oldhost,oldsource,oldsha,i,j,names,field,k,json,lines,
                 json = json "," jquote(names[j]) ":" (rs_product_conflict[field] ? "null" : jquote(rs_product_value[field]))
                 lines = lines "," jquote(names[j]) ":" rs_product_fieldline[field]
                 k++
-                if (rs_product_conflict[field]) conflicts = conflicts (conflicts == "" ? "" : ",") jquote(names[j])
+                if (rs_product_conflict[field]) conflicts = (conflicts) (conflicts == "" ? "" : ",") jquote(names[j])
             }
         }
         if (!k) continue
@@ -663,9 +663,9 @@ function rs_emit_logs(    oldhost,oldsource,oldsha,i,j,names,field,k,json,lines,
     for (i = 1; i <= n; i++) {
         field = names[i]
         if (!(field in rs_license)) continue
-        json = json (k ? "," : "") jquote(field) ":" (rs_license_conflict[field] ? "null" : jquote(rs_license[field]))
-        lines = lines (k ? "," : "") jquote(field) ":" rs_license_line[field]
-        if (rs_license_conflict[field]) conflicts = conflicts (conflicts == "" ? "" : ",") jquote(field)
+        json = (json) (k ? "," : "") jquote(field) ":" (rs_license_conflict[field] ? "null" : jquote(rs_license[field]))
+        lines = (lines) (k ? "," : "") jquote(field) ":" rs_license_line[field]
+        if (rs_license_conflict[field]) conflicts = (conflicts) (conflicts == "" ? "" : ",") jquote(field)
         k++
     }
     if (k) {
@@ -751,10 +751,10 @@ function rs_contexts(uri,    queue,depth,visited,parent,parentedge,adj,head,tail
             walk = 0
             while (current != uri && current in parent && walk++ < 4) {
                 e = parentedge[current]
-                path = path (path == "" ? "" : ",") rs_edge_json(e)
+                path = (path) (path == "" ? "" : ",") rs_edge_json(e)
                 current = parent[current]
             }
-            json = json (items++ ? "," : "") "{\"uri\":" jquote(node) ",\"name\":" s94_string(rs_get(node,"Name")) ",\"relationship_path\":[" path "]}"
+            json = (json) (items++ ? "," : "") "{\"uri\":" jquote(node) ",\"name\":" s94_string(rs_get(node,"Name")) ",\"relationship_path\":[" path "]}"
             if (items >= 32) { rs_context_complete = 0; break }
         }
         n = split(rs_adj[node], adj, " ")
@@ -787,8 +787,8 @@ function rs_emit_endpoints(    i,uri,n,names,j,name,k,refs,conflicts,hostvalue,p
         for (j = 1; j <= n; j++) {
             name = names[j]
             if (uri SUBSEP name in rs_attr_source) {
-                refs = refs (k++ ? "," : "") jquote(name) ":" rs_attr_source[uri SUBSEP name]
-                if (rs_attr_conflict[uri SUBSEP name]) conflicts = conflicts (conflicts == "" ? "" : ",") jquote(name)
+                refs = (refs) (k++ ? "," : "") jquote(name) ":" rs_attr_source[uri SUBSEP name]
+                if (rs_attr_conflict[uri SUBSEP name]) conflicts = (conflicts) (conflicts == "" ? "" : ",") jquote(name)
             }
         }
         refs = refs "}"
@@ -811,7 +811,7 @@ function rs_emit_endpoints(    i,uri,n,names,j,name,k,refs,conflicts,hostvalue,p
             e = edges[edgeindex]
             if (e == "") continue
             if (k >= 200) { rs_context_complete = 0; break }
-            relations = relations (k++ ? "," : "") rs_edge_json(e)
+            relations = (relations) (k++ ? "," : "") rs_edge_json(e)
         }
         json = "{\"uri\":" jquote(uri) ",\"query_type\":" jquote(rs_type[uri]) ",\"name\":" s94_string(rs_get(uri,"Name")) \
                ",\"query_session_host\":" s94_string(rs_object_host[uri]) \
@@ -914,9 +914,9 @@ function rs_component_machines(uri,    edges,n,i,e,target,seen,items,json,dns,sh
         for (j = 1; j <= 3; j++) {
             name = names[j]
             if (target SUBSEP name in rs_attr_source)
-                refs = refs (k++ ? "," : "") jquote(name) ":" rs_attr_source[target SUBSEP name]
+                refs = (refs) (k++ ? "," : "") jquote(name) ":" rs_attr_source[target SUBSEP name]
         }
-        json = json (items++ ? "," : "") "{\"uri\":" jquote(target) ",\"name\":" s94_string(rs_get(target,"Name")) \
+        json = (json) (items++ ? "," : "") "{\"uri\":" jquote(target) ",\"name\":" s94_string(rs_get(target,"Name")) \
                ",\"dns_name\":" (dns != "" ? jquote(dns) : "null") ",\"host_name\":" (shortname != "" ? jquote(shortname) : "null") \
                ",\"host\":" (hostvalue != "" ? jquote(hostvalue) : "null") ",\"locality\":" jquote(locality) \
                ",\"relationship\":" rs_edge_json(e) ",\"field_sources\":" refs "}}"
@@ -944,7 +944,7 @@ function rs_component_relations(uri,    edges,n,i,e,json,items) {
     items = 0
     for (i = 1; i <= n && i <= 200; i++) {
         e = edges[i]
-        if (e != "") json = json (items++ ? "," : "") rs_edge_json(e)
+        if (e != "") json = (json) (items++ ? "," : "") rs_edge_json(e)
     }
     return json "]"
 }
@@ -976,7 +976,7 @@ function rs_component_paths(uri,    edges,n,i,e,target,name,normalized,attribute
         if (rs_attr_conflict[target SUBSEP attribute]) rs_component_complete = 0
         value = rs_get(target, attribute)
         if (value == "") continue
-        json = json (items++ ? "," : "") "{\"uri\":" jquote(target) ",\"property\":" jquote(name) \
+        json = (json) (items++ ? "," : "") "{\"uri\":" jquote(target) ",\"property\":" jquote(name) \
                ",\"attribute\":" jquote(attribute) ",\"value\":" jquote(value) \
                ",\"source\":" rs_attr_source[target SUBSEP attribute] ",\"relationship\":" rs_edge_json(e) "}"
     }
@@ -994,8 +994,8 @@ function rs_component_endpoint(uri,path,    hostvalue,port,protocol,refs,names,n
     for (i = 1; i <= n; i++) {
         name = names[i]
         if (uri SUBSEP name in rs_attr_source)
-            refs = refs (k++ ? "," : "") jquote(name) ":" rs_attr_source[uri SUBSEP name]
-        if (rs_attr_conflict[uri SUBSEP name]) conflicts = conflicts (conflicts != "" ? "," : "") jquote(name)
+            refs = (refs) (k++ ? "," : "") jquote(name) ":" rs_attr_source[uri SUBSEP name]
+        if (rs_attr_conflict[uri SUBSEP name]) conflicts = (conflicts) (conflicts != "" ? "," : "") jquote(name)
     }
     if (conflicts != "" || rs_type_conflict[uri]) rs_component_complete = 0
     return "{\"uri\":" jquote(uri) ",\"query_type\":" jquote(rs_type[uri]) ",\"name\":" s94_string(rs_get(uri,"Name")) \
@@ -1022,7 +1022,7 @@ function rs_component_endpoints(uri,    queue,depth,visited,parent,parentedge,ed
                 path = rs_edge_json(e) (path != "" ? "," path : "")
                 current = parent[current]
             }
-            json = json (items++ ? "," : "") rs_component_endpoint(node,path)
+            json = (json) (items++ ? "," : "") rs_component_endpoint(node,path)
             if (items >= 200) { rs_component_complete = 0; break }
             continue
         }
@@ -1075,9 +1075,9 @@ function rs_emit_components(    oldhost,oldsource,querycomplete,i,uri,type,machi
         for (j = 1; j <= n; j++) {
             name = names[j]
             if (uri SUBSEP name in rs_attr_source)
-                refs = refs (k++ ? "," : "") jquote(name) ":" rs_attr_source[uri SUBSEP name]
+                refs = (refs) (k++ ? "," : "") jquote(name) ":" rs_attr_source[uri SUBSEP name]
             if (rs_attr_conflict[uri SUBSEP name]) {
-                conflicts = conflicts (conflicts != "" ? "," : "") jquote(name)
+                conflicts = (conflicts) (conflicts != "" ? "," : "") jquote(name)
                 rs_component_conflict = 1
             }
         }

@@ -2,7 +2,7 @@
 function sval(s) { return safe(s) ? jquote(s) : "null" }
 function fact(k,v,loc,n,st) { emit(k,v,st ? st : "confirmed","live_system",loc,n) }
 function scalar(k,v,loc,n) { fact(k,sval(v),loc,n,safe(v) && v!="" ? "confirmed" : "not_found") }
-function addrow(row) { rows=rows (rows!="" ? "," : "") row; count++ }
+function addrow(row) { rows=(rows) (rows!="" ? "," : "") row; count++ }
 function trim(s) { sub(/^[ \t]+/,"",s); sub(/[ \t\r]+$/,"",s); return s }
 BEGIN {
   if((mode=="ip" || mode=="interfaces") && ENVIRON["S94_LINKS_FILE"]!="") {
@@ -83,7 +83,7 @@ mode=="account_groups" {
       if(ids[i]!~/^[0-9]+$/) { os_invalid=1; continue }
       if(!(ids[i] in os_ids)) {
         os_ids[ids[i]]=1
-        if(os_count++<256) os_groups=os_groups (os_groups!=""?",":"") (ids[i]+0)
+        if(os_count++<256) os_groups=(os_groups) (os_groups!=""?",":"") (ids[i]+0)
         else os_invalid=1
       }
     }
@@ -91,13 +91,13 @@ mode=="account_groups" {
 }
 mode=="service" && /^[A-Za-z]+=/ {
   k=$0; sub(/=.*/,"",k); v=substr($0,length(k)+2)
-  if (k~/^(Id|ActiveState|SubState|UnitFileState|User|Group|FragmentPath|Requires|Wants|After)$/) service=service (service!=""?",":"") jquote(k) ":" sval(v)
-  if (k=="ExecStart" && v~/path=/) { sub(/^.*path=/,"",v); sub(/;.*/,"",v); service=service (service!=""?",":"") "\"executable\":" sval(trim(v)) }
+  if (k~/^(Id|ActiveState|SubState|UnitFileState|User|Group|FragmentPath|Requires|Wants|After)$/) service=(service) (service!=""?",":"") jquote(k) ":" sval(v)
+  if (k=="ExecStart" && v~/path=/) { sub(/^.*path=/,"",v); sub(/;.*/,"",v); service=(service) (service!=""?",":"") "\"executable\":" sval(trim(v)) }
 }
 mode=="dependencies" && NF==3 { addrow("{\"package\":" sval($1) ",\"version\":" sval($2) ",\"architecture\":" sval($3) "}") }
 mode=="certificate" && /=/ {
   k=$0; sub(/=.*/,"",k); v=substr($0,length(k)+2)
-  if (tolower(k)~/^(subject|issuer|serial|notbefore|notafter|sha256 fingerprint|sha256 fingerprint)$/) cert=cert (cert!=""?",":"") jquote(k) ":" sval(v)
+  if (tolower(k)~/^(subject|issuer|serial|notbefore|notafter|sha256 fingerprint|sha256 fingerprint)$/) cert=(cert) (cert!=""?",":"") jquote(k) ":" sval(v)
 }
 mode=="lsid" {
   if ($0~/^My (cluster name|master name) is /) { k=$0; sub(/^My /,"",k); sub(/ is .*/,"",k); v=$0; sub(/^.* is /,"",v); addrow("{\"key\":" jquote(k) ",\"value\":" sval(v) "}") }
@@ -109,7 +109,7 @@ mode=="lsid" {
 (mode=="bhosts" || mode=="bqueues") && NR==1 { columns=NF; for(i=1;i<=NF;i++) headers[i]=$i; next }
 (mode=="bhosts" || mode=="bqueues") && NR>1 && NR<=1001 && NF==columns {
   row=""; valid=1
-  for(i=1;i<=NF;i++) { if(headers[i]!~/^[A-Z_][A-Z0-9_\/.]*$/) valid=0; row=row (row!=""?",":"") jquote(headers[i]) ":" sval($i) }
+  for(i=1;i<=NF;i++) { if(headers[i]!~/^[A-Z_][A-Z0-9_\/.]*$/) valid=0; row=(row) (row!=""?",":"") jquote(headers[i]) ":" sval($i) }
   if(valid) addrow("{" row "}")
 }
 END {
@@ -124,7 +124,7 @@ END {
     fact("system.cores",nc && physical_complete?nc:"null","physical id/core id",0,nc && physical_complete?"confirmed":"not_found")
     fact("system.logical_cpus",logical?logical:"null","processor records",0,logical?"confirmed":"not_found")
     scalar("system.processor_model",model,"model name",0); scalar("system.processor_mhz",mhz,"cpu MHz observed sample",0)
-    row=""; for(s in per_socket) row=row (row!=""?",":"") jquote(s) ":" per_socket[s]
+    row=""; for(s in per_socket) row=(row) (row!=""?",":"") jquote(s) ":" per_socket[s]
     fact("system.cores_per_socket",row!="" && physical_complete?"{" row "}":"null","physical id/core id unique pairs",0,row!="" && physical_complete?"confirmed":"not_found")
   }
   if(mode=="memory" && !memory_seen) fact("system.memory_bytes","null","MemTotal",0,"not_found")

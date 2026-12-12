@@ -52,7 +52,7 @@ function s94_shell_quote(value,    result,i,ch,quote) {
     quote=sprintf("%c",39);result=quote
     for(i=1;i<=length(value);i++) {
         ch=substr(value,i,1)
-        result=result (ch==quote ? quote "\\" quote quote : ch)
+        result=(result) (ch==quote ? quote "\\" quote quote : ch)
     }
     return result quote
 }

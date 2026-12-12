@@ -2123,8 +2123,8 @@ write_identity() {
   S94_ID=$COLLECTION_ID S94_VERSION=$VERSION S94_HASH_TOOL=$HASH_TOOL S94_OFFLINE=$OFFLINE S94_ARCHIVE_KIND=$ARCHIVE_KIND S94_FILE_CONTENT=$FILE_CONTENT \
   awk -f "$JSON_AWK" -f - > "$OUT/collection.json" <<'AWK'
 BEGIN {
-  n=split(ENVIRON["S94_ROLES"],roles,","); r=""; for(i=1;i<=n;i++) r=r (r!=""?",":"") jquote(roles[i])
-  n=split(ENVIRON["S94_SELECTED_ROLES"],roles,","); selected=""; for(i=1;i<=n;i++) selected=selected (selected!=""?",":"") jquote(roles[i])
+  n=split(ENVIRON["S94_ROLES"],roles,","); r=""; for(i=1;i<=n;i++) r=(r) (r!=""?",":"") jquote(roles[i])
+  n=split(ENVIRON["S94_SELECTED_ROLES"],roles,","); selected=""; for(i=1;i<=n;i++) selected=(selected) (selected!=""?",":"") jquote(roles[i])
   identity_scope=",\"selected_roles\":[" selected "],\"tier_identifier\":" jquote(ENVIRON["S94_TIER_ID"]) ",\"report_identity_applicable\":" (ENVIRON["S94_REPORT_IDENTITY"]=="yes"?"true":"false")
   hashed=ENVIRON["S94_HASH_TOOL"]!=""
   print "{\"schema\":\"sas94-shell-collection-v1\",\"file_content\":" jquote(ENVIRON["S94_FILE_CONTENT"]) ",\"collector_version\":" jquote(ENVIRON["S94_VERSION"]) ",\"collection_id\":" jquote(ENVIRON["S94_ID"]) ",\"client\":" (ENVIRON["S94_CLIENT"]!=""?s94_string(ENVIRON["S94_CLIENT"]):"null") identity_scope ",\"environment\":" s94_string(ENVIRON["S94_ENVIRONMENT"]) ",\"hostname\":" s94_string(host) ",\"server_label\":" s94_string(ENVIRON["S94_SERVER_LABEL"]) ",\"roles\":[" r "],\"collected_utc\":" jquote(collected_at) ",\"mode\":" jquote(ENVIRON["S94_OFFLINE"]=="yes"?"offline_files_only":"live_linux_host") ",\"hash_algorithm\":" (hashed?"\"sha256\"":"null") ",\"hash_status\":" jquote(hashed?"completed":"not_available") ",\"archive_format\":" jquote(ENVIRON["S94_ARCHIVE_KIND"]) "}"

@@ -114,9 +114,9 @@ mode=="status_summary" {
 }
 function summary_json(    names,n,i,k,counts,bad,diagnostics) {
   n=split("SUCCESS NOT_APPLICABLE SKIPPED WARNING FAILED",names," ");counts=""
-  for(i=1;i<=n;i++) {k=names[i];counts=counts (i>1?",":"") "\"" k "\":" (operation_counts[k]+0)}
+  for(i=1;i<=n;i++) {k=names[i];counts=(counts) (i>1?",":"") "\"" k "\":" (operation_counts[k]+0)}
   n=split("failure significant_warning optional_omission expected_exclusion operator_skip not_applicable success",names," ");diagnostics=""
-  for(i=1;i<=n;i++) {k=names[i];diagnostics=diagnostics (i>1?",":"") "\"" k "\":" (diagnostic_counts[k]+0)}
+  for(i=1;i<=n;i++) {k=names[i];diagnostics=(diagnostics) (i>1?",":"") "\"" k "\":" (diagnostic_counts[k]+0)}
   bad=operation_counts["FAILED"]+operation_counts["WARNING"]+evidence_errors+evidence_conflicts+evidence_warnings
   print "{\"status\":\"" (bad?"partial":"completed") "\",\"outcome\":\"" (operation_counts["FAILED"]+evidence_errors?"FAILED":bad?"WARNING":"SUCCESS") "\",\"outcomes\":{" counts "},\"diagnostic_classes\":{" diagnostics "},\"informational_operations\":" (diagnostic_counts["optional_omission"]+diagnostic_counts["expected_exclusion"]) ",\"operations\":" (operations+0) ",\"effective_failures\":" (operation_counts["FAILED"]+0) ",\"evidence_findings\":{\"errors\":" (evidence_errors+0) ",\"conflicts\":" (evidence_conflicts+0) ",\"warnings\":" (evidence_warnings+0) "},\"status_markers\":{\"completed\":" (legacy_counts["completed"]+0) ",\"partial\":" (legacy_counts["partial"]+0) ",\"failed\":" (operation_counts["FAILED"]+0) ",\"not_available\":" (legacy_counts["not_available"]+0) ",\"not_applicable\":" (legacy_counts["not_applicable"]+0) "},\"scope\":\"One top-level event or file inventory record per count; nested projections excluded. Evidence findings separate. Raw exit codes retained. No operational acceptance performed.\"}"
 }
@@ -214,7 +214,7 @@ function pretty(raw,prefix,dest,depth,    p,k,v,t,idx) {
       while(substr(raw,p,1)~/[ \t\r\n:]/ && p<=length(raw))p++
     } else k="[" ++idx "]"
     token(raw,p);v=jr;p=jp
-    pretty(v,prefix (prefix!=""?" / ":"") k,dest,depth+1)
+    pretty(v,(prefix) (prefix!=""?" / ":"") k,dest,depth+1)
     while(substr(raw,p,1)~/[ \t\r\n,]/ && p<=length(raw))p++
     if(index("}]",substr(raw,p,1))>0)break
   }
