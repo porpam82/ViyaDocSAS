@@ -153,6 +153,8 @@ def _summary_conflict_candidates(bundle, row):
         if observed.get('status')=='conflict':
             candidates = observed.get('candidates', [])
     candidates = sanitize_value(deepcopy(candidates))
+    # SAS 9.4 records can contain plain alternatives or values with provenance.
+    candidates = [item if isinstance(item, dict) else {'value': item} for item in candidates]
     for candidate in candidates:
         value = candidate.get('value')
         if (normalized=='servers[].summary.memory_ram'

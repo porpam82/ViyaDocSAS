@@ -43,6 +43,17 @@ def sas_packages(tmp_path, count):
     return packages
 
 
+def test_sas94_saved_conflict_with_plain_and_sourced_alternatives():
+    sourced = {'value': '/logs/b', 'source': {'path': 'logconfig.xml'}}
+    row = {'field': 'logs.path', 'status': 'conflict', 'candidates': ['/logs/a', sourced]}
+    job = {'platform': 'sas94', 'extracted': {'_web_coverage': {'fields': [row]}}}
+    _, records = fields_and_records(job)
+    record = records['logs.path']
+    assert record['alternatives'] == [{'value': '/logs/a'}, sourced]
+    assert record['source'] == [sourced['source']]
+    assert row['candidates'][0] == '/logs/a'
+
+
 def test_stale_tab_notes_unknown_metadata_and_name_are_preserved(isolated_data):
     with TestClient(app) as client:
         authenticate(client); token=csrf(client.get('/'))
