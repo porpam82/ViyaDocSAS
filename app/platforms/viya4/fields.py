@@ -50,6 +50,11 @@ FIELDS = [
     Field('deployment.directory', 'Diretório de deployment', 'Deployment'),
     Field('deployment.custom_configurations', 'Configurações adicionais e respetiva justificação', 'Deployment', optional=True, multiline=True),
 ]
+WEB_CONTEXT_FIELDS = [
+    Field('software.deployed_components', 'Componentes SAS no Kubernetes', 'Instalação', optional=True, multiline=True),
+    Field('customer.website', 'Site oficial do cliente', 'Instalação', optional=True),
+    Field('deployment.environment', 'Ambiente', 'Instalação', optional=True),
+]
 BY_KEY = {f.key: f for f in FIELDS}
 # The template order differs from the form grouping.
 CLUSTER_KEYS = ['cluster.tenancy','cluster.infrastructure_as_code','cluster.infrastructure_as_code_owner',

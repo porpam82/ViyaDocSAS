@@ -12,6 +12,7 @@ from cryptography import x509
 
 from ... import config
 from .fields import FIELDS
+from .. import CollectionScopeError
 from ...source_files import PackageError
 from .archive import Archive
 from ...redaction import redact
@@ -31,6 +32,78 @@ def extract(path):
         return result
     finally:
         archive.close()
+
+
+def extract_collections(paths):
+    """Combine compatible cluster captures, retaining each fact's archive identity."""
+    from urllib.parse import urlsplit
+    from .web_sources import _merge_fact
+
+    if len(paths) == 1:
+        return extract(paths[0])
+    result = {'schema_version': 1, 'facts': {}, 'warnings': [], 'source_records': [],
+              'collected_licenses': [], 'nodes': [], 'service_accounts': [], 'additional_urls': [], 'url_candidates': []}
+    snapshots = []
+    seen = set()
+    expanded = 0
+    for path in paths:
+        capture = extract(path)
+        source = capture['source_records'][0]
+        if source['sha256'] in seen:
+            continue
+        seen.add(source['sha256'])
+        expanded += capture['summary']['expanded_bytes']
+        if expanded > config.MAX_EXPANDED_BYTES:
+            raise PackageError('As recolhas excedem o limite de expansão permitido.')
+        snapshots.append(capture)
+    if len(snapshots) == 1:
+        return snapshots[0]
+    summaries = [capture['summary'] for capture in snapshots]
+    namespaces = {s['namespace'] for s in summaries}
+    uids = {s['namespace_uid'] for s in summaries if s.get('namespace_uid')}
+    common_hosts = set.intersection(*(
+        {urlsplit(c['url']).hostname for c in capture['url_candidates']
+         if c['status'] == 'observed' and not c.get('exclusion_reason')}
+        for capture in snapshots)) - {None}
+    same_uid = bool(uids) and all(s.get('namespace_uid') for s in summaries)
+    if len(namespaces) != 1 or len(uids) > 1 or not (same_uid or common_hosts):
+        raise CollectionScopeError('As recolhas Viya precisam de um namespace comum e de uma identidade de instalação compatível.')
+    conflicts = []
+    unique = defaultdict(set)
+    for capture in snapshots:
+        source = capture['source_records'][0]
+        result['source_records'].append({**source, 'summary': capture['summary']})
+        for key, record in capture['facts'].items():
+            for item in record.get('alternatives') or [record]:
+                candidate = {**item, 'source': source['source_id'] + ' / ' + item['source']}
+                _merge_fact(result, key, candidate, conflicts, normalize=str.strip)
+        for key in ('collected_licenses', 'nodes', 'service_accounts', 'additional_urls', 'url_candidates', 'warnings'):
+            for item in capture[key]:
+                if key == 'collected_licenses':
+                    item = {**item, 'source_id': source['source_id']}
+                marker = json.dumps(item, sort_keys=True)
+                if marker not in unique[key]:
+                    unique[key].add(marker)
+                    result[key].append(item)
+    summary = dict(summaries[0])
+    for key in ('platform', 'kubernetes', 'openshift', 'pods', 'collected_at'):
+        values = {s[key] for s in summaries if s[key] not in ('', None)}
+        summary[key] = next(iter(values)) if len(values) == 1 else None
+        if len(values) > 1:
+            result['warnings'].append(f'As recolhas divergem em {key}: ' + ', '.join(sorted(map(str, values))))
+    summary.update(nodes=len({n['name'] for n in result['nodes']}), files=sum(s['files'] for s in summaries),
+                   expanded_bytes=sum(s['expanded_bytes'] for s in summaries),
+                   contains_private_keys=any(s['contains_private_keys'] for s in summaries))
+    result['summary'] = summary
+    assets = [s['kustomization'] for s in snapshots if s['kustomization']['text']]
+    if len({a['text'] for a in assets}) > 1:
+        result['warnings'].append('As recolhas contêm kustomization.yaml diferentes. Reveja as fontes.')
+        result['kustomization'] = {'text': '', 'status': 'review', 'context_conflict': True,
+                                   'source': 'assets/kustomization.yaml', 'note': result['warnings'][-1]}
+    else:
+        result['kustomization'] = next((a for a in assets if a['context_conflict']),
+                                       assets[0] if assets else snapshots[0]['kustomization'])
+    return result
 
 
 def _extract(a):
@@ -67,11 +140,22 @@ def _extract(a):
         raise PackageError('A recolha contém várias instalações Viya. Exporte um pacote por namespace para evitar misturar instalações.')
     base = f'kubernetes/{ns}/json/'
     report_path = f'reports/kviya-report_{ns}.txt'
+    from .web_sources import _merge_fact
+    report_fields = {'customer': 'customer.name', 'customer name': 'customer.name',
+                     'report author': 'document.author', 'document author': 'document.author',
+                     'customer website': 'customer.website', 'environment': 'deployment.environment'}
     kv = {}
     for line in a.read(report_path).splitlines():
         key, sep, value = line.partition(':')
         if sep:
             kv[key.strip()] = value.strip()
+            field = report_fields.get(key.strip().casefold())
+            if field and value.strip():
+                _merge_fact({'facts': facts}, field, {'value': redact(value.strip()),
+                    'source': report_path + ' / ' + key.strip(), 'status': 'observed', 'note': ''}, [])
+    namespace_uid = next((item.get('metadata', {}).get('uid') for item in
+                          objects('kubernetes/clusterwide/json/namespaces.json')
+                          if item.get('metadata', {}).get('name') == ns), None)
     fact('deployment.namespace', ns, f'versions/{ns}_cadence.txt')
     cadence = a.read(f'versions/{ns}_cadence.txt').strip()
     fact('software.version', re.sub(r'^VERSION\s+', '', cadence), f'versions/{ns}_cadence.txt')
@@ -103,7 +187,9 @@ def _extract(a):
         if zone:
             zones.add(zone)
         ready = next((c.get('status') for c in node.get('status', {}).get('conditions', []) if c.get('type') == 'Ready'), 'Unknown')
-        nodes_summary.append({'name': meta.get('name',''), 'ready': ready})
+        roles = sorted(key.split('/', 1)[1] for key in labels if key.startswith('node-role.kubernetes.io/'))
+        nodes_summary.append({'name': meta.get('name',''), 'ready': ready,
+                              'roles': roles, 'workload_class': labels.get('workload.sas.com/class', '')})
         if ready != 'True':
             warnings.append(f"Nó {meta.get('name','')}: Ready={ready} na data da recolha.")
     if zones:
@@ -210,6 +296,16 @@ def _extract(a):
     url_result = {'facts': facts}
     merge_urls(url_result, resource_urls([{**r, 'kind': 'Route'} for r in routes], base + 'routes.json'))
     merge_urls(url_result, resource_urls([{**r, 'kind': 'Ingress'} for r in ingresses], base + 'ingresses.json'))
+    deployments_path = base + 'deployments.json'
+    components = set()
+    for deployment in objects(deployments_path):
+        metadata = deployment.get('metadata', {})
+        labels = metadata.get('labels', {})
+        component = labels.get('sas.com/component-name') or metadata.get('annotations', {}).get('sas.com/component-name')
+        if isinstance(component, str) and component.strip() and metadata.get('namespace', ns) == ns:
+            components.add(component.strip())
+    fact('software.deployed_components', '\n'.join(sorted(components)), deployments_path,
+         'SAS components identified in collected Kubernetes Deployment resources.')
     accounts = [{'username': i.get('metadata',{}).get('name',''), 'description': 'Observed Kubernetes service account'} for i in objects(base+'serviceaccounts.json')]
     deploy_log = a.read('.get-k8s-info/get-k8s-info.log')
     match = re.search(r'^DEPLOYPATH:\s*(.+)$', deploy_log, re.M)
@@ -232,13 +328,25 @@ def _extract(a):
     error_lines = sum(sum(bool(line.strip()) for line in a.read(n).splitlines()) for n in error_paths)
     if error_lines:
         warnings.append(f'A recolha contém {error_lines} linhas no registo de erros kubectl. A conclusão do coletor não garante cobertura completa.')
+    from .source_facts import MAX_LICENSE_BYTES, license_facts
+    licenses = []
+    for name in sorted(a.members):
+        if name.startswith('assets/') and (PurePosixPath(name).name == 'license.jwt' or name.endswith('_license.jwt')):
+            try:
+                license = license_facts(a.read(name, MAX_LICENSE_BYTES).encode(), name)
+            except PackageError:
+                raise
+            except ValueError:
+                warnings.append('Não foi possível validar a licença recolhida: ' + name)
+                continue
+            licenses.append(license)
     member_dates = [m.mtime for m in a.members.values() if m.mtime > 0]
     collected_at = datetime.fromtimestamp(max(member_dates), timezone.utc).isoformat() if member_dates else None
     sensitive = any(r.get('spec',{}).get('tls',{}).get('key') for r in routes)
     return {'schema_version': 1, 'facts': facts, 'warnings': warnings,
-            'summary': {'platform': platform, 'namespace': ns, 'kubernetes': versions.get('serverVersion',{}).get('gitVersion',''),
+            'summary': {'platform': platform, 'namespace': ns, 'namespace_uid': namespace_uid, 'kubernetes': versions.get('serverVersion',{}).get('gitVersion',''),
                         'openshift': versions.get('openshiftVersion',''), 'collected_at': collected_at, 'nodes': len(nodes), 'pods': len(pods),
                         'files': len(a.members), 'expanded_bytes': a.total, 'contains_private_keys': sensitive},
-            'nodes': nodes_summary, 'service_accounts': accounts, 'additional_urls': url_result.get('additional_urls', []),
+            'collected_licenses': licenses, 'nodes': nodes_summary, 'service_accounts': accounts, 'additional_urls': url_result.get('additional_urls', []),
             'url_candidates': url_result.get('url_candidates', []),
             'kustomization': {'context_conflict': bool(kustomization and asset_ns and asset_ns != ns), 'text': redact(kustomization), 'source':'assets/kustomization.yaml','status':asset_status,'note':asset_note}}

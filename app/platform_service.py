@@ -12,7 +12,7 @@ from pathlib import Path
 from .questionnaire import Field
 
 PLATFORMS = {'viya4': 'SAS Viya 4', 'sas94': 'SAS 9.4 Linux'}
-TOPOLOGIES = {'single': 'Single Machine', 'multi-tier': 'Multi-Tier', 'grid': 'Grid'}
+TOPOLOGIES = {'multi-machine': 'Multi-Machine (tiers por confirmar)', 'single': 'Single Machine', 'multi-tier': 'Multi-Tier', 'grid': 'Grid'}
 
 
 def digest(path):
@@ -48,11 +48,10 @@ def extract_installation(job, folder):
             raise ValueError('A integridade de uma recolha não corresponde ao registo guardado.')
         paths.append(path)
     if platform == 'viya4':
-        from .platforms.viya4.collector import extract
+        from .platforms.viya4.collector import extract_collections
         from .workflows import prepare_deployment
         # Earlier Viya collections remain immutable in source/report history.
-        archive = paths[-1] if paths else Path(folder) / 'input' / 'archive.tgz'
-        extracted = extract(archive)
+        extracted = extract_collections(paths or [Path(folder) / 'input' / 'archive.tgz'])
         attachments = job.get('attachments', {})
         for attachment in attachments.values():
             path = contained(Path(folder) / 'input', attachment['stored'])
@@ -70,7 +69,7 @@ def extract_installation(job, folder):
                        if kind in {'project_zip','license','procsetinit'}]
         extracted = apply_web_sources(extracted, supplements, job.get('answers'),
             selected_project=attachments.get('project_zip', {}).get('selected_project'),
-            installation_customer=job.get('customer'))
+            installation_customer=None if automatic_catalogue(job) else job.get('customer'))
         return extracted
     if platform != 'sas94' or not paths:
         raise ValueError('Selecione uma plataforma suportada e pelo menos uma recolha.')
@@ -80,12 +79,59 @@ def extract_installation(job, folder):
     bundle = load_collections(paths, temp_parent=attempt)
     # Operator labels organize the web catalogue; they must not override
     # contradictory source customer/environment identities.
+    if automatic_catalogue(job):
+        return bundle
     for field, source_field in [('customer', 'client'), ('environment', 'environment')]:
         expected, observed = str(job.get(field, '')).strip(), str(bundle.get(source_field) or '').strip()
         if expected and observed and expected.casefold() != observed.casefold():
             raise ValueError('A identificação de cliente/ambiente não coincide com as recolhas. '
                              'Confirme o conjunto antes de gerar documentação.')
     return bundle
+
+
+def automatic_catalogue(job):
+    versions = job.get('versions') or []
+    if versions and versions[0].get('manifest', {}).get('automatic_catalogue'):
+        return True
+    return not any(job.get(key) for key in ('customer', 'environment', 'topology'))
+
+
+def catalogue_labels(platform, extracted, answers):
+    if platform == 'viya4':
+        from .platforms.viya4.resolution import resolve
+        from .platforms.viya4.fields import FIELDS, WEB_CONTEXT_FIELDS
+        fields = resolve(extracted, answers, fields=[*FIELDS, *WEB_CONTEXT_FIELDS])
+        return (fields['customer.name']['value'], fields['deployment.environment']['value'], '')
+    from .platforms.sas94.report import ACCEPTED
+    fields = {}
+    for record in extracted.get('_web_coverage', {}).get('fields', []):
+        if record.get('field') in {'customer.name', 'deployment.environment'}:
+            fields.setdefault(record['field'], record)
+    architecture = extracted.get('_web_architecture', {})
+    deployment = architecture.get('deployment', {})
+    topology = ''
+    deployment_type = deployment.get('value') if deployment.get('status') in ACCEPTED else None
+    roles_by_host = [{role['value'] for role in host.get('roles', [])
+                      if role.get('value') and role.get('status') in ACCEPTED and role.get('sources')}
+                     for host in architecture.get('hosts', [])]
+    if deployment.get('status') != 'conflict':
+        if any(role.startswith('Grid') for roles in roles_by_host for role in roles):
+            topology = 'grid'
+        elif deployment_type == 'Single Machine Deployment':
+            topology = 'single'
+        elif deployment_type == 'Multi-Machine Deployment':
+            tier_roles = [{'Metadata'}, {'Compute', 'Workspace', 'Stored Process', 'Object Spawner'},
+                          {'Midtier', 'Web'}]
+            tier_hosts = [{i for i, roles in enumerate(roles_by_host) if roles & tier}
+                          for tier in tier_roles]
+            distributed = any(a and b and len(a | b) > 1 for i, a in enumerate(tier_hosts)
+                              for b in tier_hosts[i + 1:])
+            topology = 'multi-tier' if distributed else 'multi-machine'
+
+    def label(key):
+        record = fields.get(key, {})
+        return (record.get('value') or '') if record.get('status') in ACCEPTED else ''
+    return label('customer.name'), label('deployment.environment'), topology
 
 
 def _as_text(value):
@@ -164,12 +210,18 @@ def _summary_conflict_candidates(bundle, row):
     return candidates
 
 
+def _website_field(record):
+    return {**record, 'field': 'identity.customer_website', 'label': 'Site oficial do cliente',
+            'section': 'Instalação', 'required': False}
+
+
 def fields_and_records(job):
     """A complete editable catalogue, including already populated fields."""
     if job.get('platform', 'viya4') == 'viya4':
-        from .platforms.viya4.fields import FIELDS
+        from .platforms.viya4.fields import FIELDS, WEB_CONTEXT_FIELDS
         from .platforms.viya4.collector import resolve
-        return list(FIELDS), resolve(job.get('extracted'), job.get('answers') or {})
+        fields = [*FIELDS, *WEB_CONTEXT_FIELDS]
+        return fields, resolve(job.get('extracted'), job.get('answers') or {}, fields=fields)
     extracted = job.get('extracted') or {}
     coverage = extracted.get('_web_coverage', {})
     fields, records = [], {}
@@ -200,7 +252,9 @@ def fields_and_records(job):
         records[link_key] = {'value':'', 'status':'optional', 'source':[], 'note':'Não são criadas ligações automaticamente.'}
     from .web.field_labels import sas94_field_label, sas94_group_label
     ordinals = {}
-    for row in [*coverage.get('fields', []), *extracted.get('_web_review_fields', [])]:
+    from .platforms.sas94.branding import customer_website
+    website = _website_field(customer_website(extracted, job.get('answers')))
+    for row in [website, *coverage.get('fields', []), *extracted.get('_web_review_fields', [])]:
         if row.get('review_prompt') is False:
             continue
         key = row.get('answer_key') or row.get('field')
@@ -248,6 +302,9 @@ def validate_web_answer(platform, key, value, note, bundle=None):
     import re
     if platform != 'sas94':
         return
+    if key == 'identity.customer_website' and value:
+        from .platforms.sas94.branding import website_url
+        website_url(value)
     if key == 'document.version' and value and not re.fullmatch(r'v?[0-9]+[.][0-9]{1,2}', value):
         raise ValueError('A versão documental deve ter um formato como 1.01.')
     from .platforms.sas94.processing import validate_architecture_answer
@@ -305,7 +362,7 @@ def render_installation(job, extracted, target, number, *, source_folder=None):
     from .platforms.sas94.logo_acquisition import publication_branding
     fallback = job.get('attachments', {}).get('customer_logo')
     extracted, logo = publication_branding(extracted, (source_folder or target.parent) / 'branding',
-        contained(source_folder, fallback['stored']) if fallback else None)
+        contained(source_folder, fallback['stored']) if fallback else None, answers=job['answers'])
     rendered = generate(extracted, target, answers=job['answers'], source_paths=source_paths, logo=logo)
     identity = rendered['identity_preparation']
     # Only UI metadata is added. A deep copy of the immutable evidence can

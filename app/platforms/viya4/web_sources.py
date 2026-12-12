@@ -50,13 +50,13 @@ def _technical_fact(record, explanation):
             'note': explanation, 'note_parts': [{'text': explanation, 'origin': VALIDATION}]}
 
 
-def _merge_fact(result, key, candidate, conflicts):
+def _merge_fact(result, key, candidate, conflicts, *, normalize=_identity):
     """Keep both inputs on a disagreement; no last-upload-wins semantics."""
     facts = result.setdefault('facts', {})
     current = facts.get(key)
     if current and current.get('alternatives'):
         alternatives = deepcopy(current['alternatives'])
-        if not any(_identity(_value(item)) == _identity(_value(candidate)) and item.get('source') == candidate.get('source') for item in alternatives):
+        if not any(normalize(_value(item)) == normalize(_value(candidate)) and item.get('source') == candidate.get('source') for item in alternatives):
             alternatives.append(deepcopy(candidate))
         facts[key] = {**current, 'alternatives': alternatives}
         prior_conflict = next((item for item in conflicts if item['key'] == key), None)
@@ -66,7 +66,7 @@ def _merge_fact(result, key, candidate, conflicts):
             conflicts.append({'key': key, 'alternatives': deepcopy(alternatives)})
     elif not current or not _value(current):
         facts[key] = deepcopy(candidate)
-    elif _identity(_value(current)) == _identity(_value(candidate)):
+    elif normalize(_value(current)) == normalize(_value(candidate)):
         facts[key] = {**current, 'supporting_sources': [*current.get('supporting_sources', []),
                                                      deepcopy(candidate)]}
     else:
@@ -179,6 +179,10 @@ def apply_web_sources(extracted, attachments, answers=None, *, selected_project=
              'url_audit': {'scanned_text_members': [], 'candidates': []},
              'selected_project': None, 'warnings': [],
              'originals_embedded': False}
+    for licence in result.get('collected_licenses', []):
+        issues = _licence_compatibility(licence, order, customers)
+        state['licenses'].append({**licence, 'issues': issues, 'eligible': not issues})
+        state['warnings'].extend(issues)
     records = list(result.get('source_records', []))
     pending_proc = []
     seen_kinds = set()

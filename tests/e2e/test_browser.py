@@ -100,11 +100,6 @@ def test_native_report_workflow(pytestconfig):
                 page.locator('#name').fill('Browser synthetic Viya installation')
                 page.locator('#archive').set_input_files(
                     {'name': 'cluster.tgz', 'mimeType': 'application/gzip', 'buffer': package_bytes()})
-                html, ark_data = ark_files()
-                page.locator('#deployment').set_input_files([
-                    {'name': 'deployment.html', 'mimeType': 'text/html', 'buffer': html},
-                    {'name': 'data.json', 'mimeType': 'application/json', 'buffer': ark_data},
-                ])
                 page.get_by_role('button', name='Carregar e processar', exact=True).click()
                 first_download = page.get_by_role('link', name='Descarregar Word v1', exact=True)
                 expect(first_download).to_be_visible(timeout=60000)
@@ -115,13 +110,12 @@ def test_native_report_workflow(pytestconfig):
                 original_report = Path(download.value.path()).read_bytes()
                 assert _word_rows(original_report)
                 first_hash = hashlib.sha256(original_report).hexdigest()
-                page.get_by_role('tab', name='Fontes e servidores', exact=True).click()
-                for kind, original in [('deployment', html), ('deployment_data', ark_data)]:
-                    link = page.locator(f'a[href$="/attachments/{kind}"]')
-                    expect(link).to_be_visible()
-                    response = page.request.get(base + link.get_attribute('href'))
-                    assert response.status == 200 and response.body() == original
-                page.get_by_role('tab', name='Rever e completar', exact=True).click()
+                page.locator('details.question-group').filter(has=page.locator('#deployment')).locator(':scope > summary').click()
+                html, ark_data = ark_files()
+                page.locator('#deployment').set_input_files([
+                    {'name': 'deployment.html', 'mimeType': 'text/html', 'buffer': html},
+                    {'name': 'data.json', 'mimeType': 'application/json', 'buffer': ark_data},
+                ])
                 people_group = page.locator('details.question-group').filter(
                     has=page.locator('summary span', has_text='Intervenientes'))
                 people_group.locator(':scope > summary').click()
@@ -135,6 +129,13 @@ def test_native_report_workflow(pytestconfig):
                     second_download.click()
                 second_report = Path(download.value.path()).read_bytes()
                 assert ['Técnico de demonstração', 'Consultor'] in _word_rows(second_report)
+                page.get_by_role('tab', name='Fontes e servidores', exact=True).click()
+                for kind, original in [('deployment', html), ('deployment_data', ark_data)]:
+                    link = page.locator(f'a[href$="/attachments/{kind}"]')
+                    expect(link).to_be_visible()
+                    response = page.request.get(base + link.get_attribute('href'))
+                    assert response.status == 200 and response.body() == original
+                page.get_by_role('tab', name='Rever e completar', exact=True).click()
                 page.get_by_role('tab', name='Versões', exact=False).click()
                 versions = page.locator('#versions')
                 expect(versions.get_by_role('link', name='Word v1', exact=True)).to_be_visible()

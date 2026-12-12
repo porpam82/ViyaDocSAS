@@ -17,7 +17,7 @@ from urllib.parse import urljoin, urlsplit
 from lxml import etree, html
 from PIL import Image
 
-from .branding import prepare_branding, website_url
+from .branding import customer_website, prepare_branding, website_url
 
 
 class LogoUnavailable(ValueError):
@@ -101,12 +101,11 @@ def _png(raw):
         return png.getvalue()
 
 
-def publication_branding(bundle, directory, fallback=None):
+def publication_branding(bundle, directory, fallback=None, *, answers=None):
     """Reuse a validated site-specific snapshot; fetch only on a cache miss."""
-    from .report import Resolver
-    record = Resolver(bundle, {}).pick('identity.customer_website')
+    record = customer_website(bundle, answers)
     site = record.get('value')
-    if not site or record.get('status') == 'not_applicable':
+    if not site or record.get('status') in {'conflict', 'not_applicable'}:
         return bundle, None
     try:
         website_url(site)
@@ -115,7 +114,7 @@ def publication_branding(bundle, directory, fallback=None):
         cache = directory / hashlib.sha256(site.encode()).hexdigest()
         manifest = cache / 'manifest.json'
         if manifest.is_file():
-            return prepare_branding(bundle, logo_manifest=manifest)
+            return prepare_branding(bundle, logo_manifest=manifest, answers=answers)
         with TemporaryDirectory(dir=directory) as tmp:
             stage = Path(tmp) / 'asset'
             stage.mkdir(mode=0o700)
@@ -141,6 +140,6 @@ def publication_branding(bundle, directory, fallback=None):
             except OSError:
                 if not manifest.is_file():
                     raise
-        return prepare_branding(bundle, logo_manifest=manifest)
+        return prepare_branding(bundle, logo_manifest=manifest, answers=answers)
     except (ValueError, OSError, subprocess.SubprocessError, http.client.HTTPException, etree.LxmlError) as exc:
         raise LogoUnavailable('Customer logo acquisition or validation failed. Check the official site or supply a fallback image.') from exc

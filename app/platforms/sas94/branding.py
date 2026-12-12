@@ -14,10 +14,20 @@ def website_url(value):
     return value
 
 
-def prepare_branding(bundle, *, website=None, logo_manifest=None):
+def customer_website(bundle, answers=None):
+    from .report import Resolver
+    key = 'identity.customer_website'
+    answer = (answers or {}).get(key)
+    if isinstance(answer, dict) and answer.get('scope_review_required'):
+        answer = None
+    resolver = Resolver(bundle, {key: answer} if answer else {})
+    return resolver.manual_record(key, resolver.pick(key))
+
+
+def prepare_branding(bundle, *, website=None, logo_manifest=None, answers=None):
     """Return an enriched copy and validated image; preserve field provenance."""
     from .evidence import _Output, _hash, _identifier, _now, _json
-    from .report import Resolver, _source_record
+    from .report import _source_record
     result = {**bundle, **{key: list(bundle[key]) for key in ('facts', 'sources', 'events')}}
     if website:
         website_url(website)
@@ -39,8 +49,8 @@ def prepare_branding(bundle, *, website=None, logo_manifest=None):
     if manifest.get('schema') != 'sas94-customer-logo-v1':
         raise ValueError('Unsupported customer logo manifest.')
     site = website_url(manifest.get('website'))
-    expected = Resolver(result, {}).pick('identity.customer_website')
-    if not expected.get('value') or urlsplit(website_url(expected['value'])).hostname != urlsplit(site).hostname:
+    expected = customer_website(result, answers)
+    if expected.get('status') == 'conflict' or not expected.get('value') or urlsplit(website_url(expected['value'])).hostname != urlsplit(site).hostname:
         raise ValueError('The logo website must match the attributed customer website; resolve absent or conflicting identities first.')
     name = manifest.get('image')
     if not isinstance(name, str) or Path(name).name != name or not name.endswith('.png'):

@@ -73,14 +73,22 @@ def test_sevenzip_and_multiple_uploads_preserve_report_history_and_identity(isol
         assert evidence['validation']['architecture']['host_count'] == 4
 
 
-def test_viya_keeps_single_main_tgz_constraint(tmp_path):
+def test_viya_accepts_multiple_tgz_and_rejects_other_formats(tmp_path):
     form = FormData([('archive', UploadFile(BytesIO(b'not-viya'), filename='input.7z'))])
     with pytest.raises(HTTPException) as error:
         asyncio.run(collection_uploads(form, tmp_path / 'input', 'viya4'))
     assert error.value.status_code == 400
     form = FormData([('archive', UploadFile(BytesIO(b'one'), filename='one.tgz')),
                      ('archive', UploadFile(BytesIO(b'two'), filename='two.tgz'))])
-    with pytest.raises(HTTPException) as error:
-        asyncio.run(collection_uploads(form, tmp_path / 'input', 'viya4'))
-    assert error.value.status_code == 400
-    assert not (tmp_path / 'input').exists()
+    records, changed = asyncio.run(collection_uploads(form, tmp_path / 'input', 'viya4'))
+    assert changed and [r['name'] for r in records] == ['one.tgz', 'two.tgz']
+    assert all(r['active'] for r in records)
+
+    kept, changed = asyncio.run(collection_uploads(
+        FormData([('exclude_collection', records[0]['id'])]), tmp_path / 'input', 'viya4', records))
+    assert changed and [r['active'] for r in kept] == [False, True]
+    assert all(r['active'] for r in records)
+    assert (tmp_path / 'input' / kept[0]['stored']).read_bytes() == b'one'
+    with pytest.raises(HTTPException):
+        asyncio.run(collection_uploads(FormData([('exclude_collection', kept[1]['id'])]),
+                                       tmp_path / 'input', 'viya4', kept))

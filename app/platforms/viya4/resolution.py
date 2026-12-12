@@ -4,12 +4,12 @@ from ...redaction import redact
 from ...provenance import SOURCE, TECHNICIAN, VALIDATION, GENERATED, origin
 
 
-def resolve(extracted, answers):
+def resolve(extracted, answers, *, fields=FIELDS):
     from .fields import CHOICES
     result = {}
     translations = {'sim': 'Yes', 'não': 'No', 'nao': 'No', 'dedicado': 'Dedicated', 'partilhado': 'Shared', 'non-dedicated': 'Shared'}
     unknown = {'não sei', 'nao sei', "i don't know", 'unknown', 'desconhecido'}
-    for field in FIELDS:
+    for field in fields:
         observed = (extracted or {}).get('facts', {}).get(field.key)
         if observed:
             observed = {**observed, 'content_origin': origin(observed.get('content_origin'))}

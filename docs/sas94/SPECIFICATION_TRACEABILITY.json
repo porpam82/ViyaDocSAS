@@ -7614,7 +7614,7 @@
       ],
       "tests": [
         "tests/test_sas94_upload_archives.py::test_sevenzip_and_multiple_uploads_preserve_report_history_and_identity",
-        "tests/test_sas94_upload_archives.py::test_viya_keeps_single_main_tgz_constraint",
+        "tests/test_sas94_upload_archives.py::test_viya_accepts_multiple_tgz_and_rejects_other_formats",
         "tests/test_sas94_upload_archives.py::test_web_accepts_native_shell_collector_formats",
         "tests/test_web_platforms.py::test_collector_download_is_complete_authenticated_and_matches_checksum",
         "tests/test_web_platforms.py::test_replacement_of_invalid_main_source_preserves_original_bytes",
@@ -7623,7 +7623,7 @@
       ],
       "must_execute_without_skip": [
         "tests/test_sas94_upload_archives.py::test_sevenzip_and_multiple_uploads_preserve_report_history_and_identity",
-        "tests/test_sas94_upload_archives.py::test_viya_keeps_single_main_tgz_constraint",
+        "tests/test_sas94_upload_archives.py::test_viya_accepts_multiple_tgz_and_rejects_other_formats",
         "tests/test_sas94_upload_archives.py::test_web_accepts_native_shell_collector_formats",
         "tests/test_web_platforms.py::test_collector_download_is_complete_authenticated_and_matches_checksum",
         "tests/test_web_platforms.py::test_replacement_of_invalid_main_source_preserves_original_bytes",

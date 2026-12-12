@@ -75,9 +75,9 @@ def test_sas94_picker_drop_append_remove_and_viya_mode(isolated_data):
         with _browser(client) as (page, submissions):
             page.goto('http://viyadocsas.test/installations/new')
             archive = page.locator('#archive')
-            assert not archive.evaluate('(input) => input.multiple')
+            assert archive.evaluate('(input) => input.multiple')
             page.locator('#platform').select_option('sas94')
-            page.locator('[name=topology]').select_option('multi-tier')
+            page.locator('#name').fill('Synthetic installation')
             assert archive.evaluate('(input) => input.multiple')
             assert set(archive.get_attribute('accept').split(',')) == {
                 '.7z', '.tar', '.tar.gz', '.tgz', '.zip', '.json'}
@@ -95,16 +95,18 @@ def test_sas94_picker_drop_append_remove_and_viya_mode(isolated_data):
                                     ('archive', 'shared.zip')]]
             # Changing platform must not silently discard selected SAS files.
             page.locator('#platform').select_option('viya4')
-            assert not archive.evaluate('(input) => input.multiple')
+            assert archive.evaluate('(input) => input.multiple')
             expect(page.locator('[data-file-list] li')).to_have_count(3)
             expect(page.locator('[data-selection-error]')).to_be_visible()
             assert not archive.evaluate('(input) => input.checkValidity()')
+            for name in ('metadata.7z', 'midtier.tar.gz', 'shared.zip'):
+                page.get_by_role('button', name='Remover ' + name, exact=True).click()
             archive.set_input_files(_file('viya.tgz'))
             expect(page.locator('[data-file-list] li')).to_have_count(1)
             expect(page.locator('[data-selection-error]')).to_be_hidden()
             assert archive.get_attribute('accept') == '.tgz,.tar.gz'
             archive.set_input_files(_file('replacement.tar.gz'))
-            assert archive.evaluate('(input) => [...input.files].map(file => file.name)') == ['replacement.tar.gz']
+            assert archive.evaluate('(input) => [...input.files].map(file => file.name)') == ['viya.tgz', 'replacement.tar.gz']
 
 
 @pytest.mark.e2e

@@ -36,11 +36,9 @@ if (platform) {
     }));
     const archive = $('#archive');
     if (archive) {
-      archive.multiple = sas94;
       archive.accept = sas94 ? '.7z,.tar,.tar.gz,.tgz,.zip,.json' : '.tgz,.tar.gz';
       archive.dispatchEvent(new Event('collectionmodechange'));
     }
-    const topology = $('select[name="topology"]'); if (topology) topology.required = sas94;
   };
   platform.addEventListener('change', update); update();
 }
@@ -54,7 +52,9 @@ $$('[data-collection-picker]').forEach(picker => {
     const transfer = new DataTransfer();
     files.forEach(file => transfer.items.add(file));
     input.files = transfer.files;
-    const message = !input.multiple && files.length > 1 ? 'O Viya aceita uma recolha principal. Remova as restantes ou selecione uma nova recolha.' : '';
+    const extensions = input.accept.split(',');
+    const invalid = files.some(file => !extensions.some(ext => file.name.toLowerCase().endsWith(ext)));
+    const message = invalid ? 'Remova os ficheiros cujo formato não corresponde à plataforma.' : '';
     input.setCustomValidity(message);
     error.textContent = message; error.hidden = !message;
     $('[data-file-title]', zone).textContent = files.length > 1 ? `${files.length} recolhas selecionadas` : files[0]?.name || 'Selecionar recolhas';

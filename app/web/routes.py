@@ -166,9 +166,14 @@ async def supplementary(form, folder, answers, attachments):
 async def collection_uploads(form, folder, platform, existing=()):
     uploads = [item for key in ('archive','collections') for item in form.getlist(key)
                if isinstance(item, UploadFile) and item.filename]
-    if platform == 'viya4' and len(uploads) > 1:
-        raise HTTPException(400, 'Selecione uma recolha principal Viya por revisão; os complementos ARK são separados.')
     result = deepcopy(list(existing))
+    excluded = set(form.getlist('exclude_collection'))
+    active_ids = {row.get('id') for row in result if row.get('active', True)}
+    if excluded - active_ids or (excluded and excluded == active_ids and not uploads):
+        raise HTTPException(400, 'Conserve pelo menos uma recolha desta instalação ou carregue uma substituição.')
+    for row in result:
+        if row.get('id') in excluded:
+            row['active'] = False
     if uploads and (platform == 'viya4' or form.get('replace_sources') == '1'):
         for row in result:
             row['active'] = False
@@ -187,7 +192,7 @@ async def collection_uploads(form, folder, platform, existing=()):
         total += size
         result.append({'id': ident, 'stored': stored, 'name': name, 'size': size, 'active': True,
             'sha256': await run_in_threadpool(digest, folder/stored), 'uploaded_at': db.now(), 'platform': platform})
-    return result, bool(uploads)
+    return result, bool(uploads or excluded)
 
 
 def _catalog(request):
@@ -289,17 +294,13 @@ async def _upload(request):
     platform = str(form.get('platform','viya4'))
     if platform not in PLATFORMS:
         raise HTTPException(400, 'Selecione SAS Viya 4 ou SAS 9.4 Linux.')
-    topology = str(form.get('topology',''))
-    if platform == 'sas94' and topology not in TOPOLOGIES:
-        raise HTTPException(400, 'Identifique a topologia SAS94: Single Machine, Multi-Tier ou Grid.')
     incoming = sum(item.size or 0 for _,item in form.multi_items() if isinstance(item,UploadFile))
     await run_in_threadpool(_admit, incoming)
     uploads = [item for key in ('archive','collections') for item in form.getlist(key) if isinstance(item,UploadFile) and item.filename]
     if not uploads:
         raise HTTPException(400, 'Selecione pelo menos uma recolha.')
     ident = db.create(request.state.workspace, str(form.get('name','')).strip()[:160] or filename(uploads[0].filename),
-        filename(uploads[0].filename), owner_id=request.state.user['id'], platform=platform,
-        customer=str(form.get('customer','')).strip()[:160], environment=str(form.get('environment','')).strip()[:160], topology=topology)
+        filename(uploads[0].filename), owner_id=request.state.user['id'], platform=platform)
     folder = config.DATA_DIR/ident/'input'
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:

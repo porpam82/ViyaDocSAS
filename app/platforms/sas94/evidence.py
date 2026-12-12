@@ -20,6 +20,8 @@ from zipfile import ZipFile
 
 from lxml import etree
 
+from .. import CollectionScopeError
+
 from app import json_storage
 
 from .parsers import SECRET_KEY, safe_value, parse_source, _sas_date, sas_query_timestamp
@@ -1295,7 +1297,7 @@ def validate_consolidation_identities(bundles):
         physical = set().union(*(claim[1] for claim in claims))
         hints = {claim[0] for claim in claims if claim[0]}
         if len(physical) > 1 or (len(hints) > 1 and not all(len(claim[1]) == 1 for claim in claims)):
-            raise ValueError('Conflicting machine identities share one host scope; '
+            raise CollectionScopeError('Conflicting machine identities share one host scope; '
                              'resolve the original hostname/FQDN evidence before consolidation.')
 
 
@@ -1312,7 +1314,7 @@ def consolidate(packages, *, copy_inputs=True):
     clients = {str(b['client']).strip().casefold() for b in bundles if b.get('client')}
     if (len(environments) != 1 or not next(iter(environments)) or len(clients) > 1
             or any(not b.get('client') and b.get('report_identity_pending') is not True for b in bundles)):
-        raise ValueError('Cannot consolidate different or unspecified client/environment identities')
+        raise CollectionScopeError('Cannot consolidate different or unspecified client/environment identities')
     owner = next((b for b in bundles if b.get('client')), bundles[0])
     result = _blank_bundle(owner.get('client'), owner['environment'], allow_missing_client=not clients)
     if not clients:

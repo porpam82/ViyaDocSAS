@@ -163,3 +163,105 @@ def test_collector_download_is_complete_authenticated_and_matches_checksum(isola
         with tarfile.open(fileobj=BytesIO(package.content),mode='r:gz') as archive:
             names={Path(name).name for name in archive.getnames()}
         assert {'collect_sas94.sh','collect_sas94.py','Collect-SAS94.ps1','sas94_json.awk','README.md'}<=names
+
+
+def test_new_form_only_asks_for_name_platform_and_archives(isolated_data, tmp_path, monkeypatch):
+    from app.jobs import Worker
+    from app.platform_service import extract_installation
+    from lxml import html
+    monkeypatch.setattr(Worker, 'start', lambda self: None)
+    with TestClient(app) as client:
+        authenticate(client)
+        form = html.fromstring(client.get('/installations/new').content).xpath('//form[@data-upload-form]')[0]
+        assert set(form.xpath('.//*[@name]/@name')) == {'csrf', 'name', 'platform', 'archive'}
+        assert form.xpath('.//input[@name="archive" and @multiple]')
+        assert set(form.xpath('.//select[@name="platform"]/option/@value')) == {'sas94', 'viya4'}
+        packages = sas_packages(tmp_path, 2)
+        response = client.post('/installations', follow_redirects=False, data={
+            'csrf': form.xpath('.//input[@name="csrf"]/@value')[0], 'platform': 'sas94', 'name': 'Project'},
+            files=[('archive', package) for package in packages])
+        assert response.status_code == 303
+        ident = response.headers['location'].split('/')[-1]
+        job = db.get(ident)
+        assert job['state'] == 'queued' and job['answers'] == {}
+        bundle = extract_installation(job, isolated_data / ident)
+        assert len(bundle['hosts']) == 2 and bundle['client'] == 'Synthetic example'
+
+
+def test_viya_combines_verified_captures_and_exposes_conflicts(tmp_path):
+    from app.platform_service import extract_installation, catalogue_labels
+    from app.platforms import CollectionScopeError
+    folder = tmp_path / 'input'
+    folder.mkdir()
+    job = {'platform': 'viya4', 'collections': [], 'answers': {}}
+    for i, author in enumerate(['Alice', 'Bob']):
+        name = f'cluster-{i}.tgz'
+        path = folder / name
+        path.write_bytes(package_bytes(extra={'reports/kviya-report_viya-test.txt':
+            f'Customer Name: Example\nEnvironment: QA\nDocument Author: {author}\nCustomer Website: https://example.test/'}))
+        job['collections'].append({'stored': name, 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()})
+    extracted = extract_installation(job, tmp_path)
+    _, records = fields_and_records({**job, 'extracted': extracted})
+    assert catalogue_labels('viya4', extracted, {}) == ('Example', 'QA', '')
+    assert len(extracted['source_records']) == 2
+    assert records['customer.website']['value'] == 'https://example.test/'
+    assert records['document.author']['value'] == ''
+    candidates = records['document.author']['alternatives']
+    assert {r['value'] for r in candidates} == {'Alice', 'Bob'}
+    assert len({r['source'] for r in candidates}) == 2
+    path.write_bytes(package_bytes(namespace='different'))
+    job['collections'][1]['sha256'] = hashlib.sha256(path.read_bytes()).hexdigest()
+    with pytest.raises(CollectionScopeError):
+        extract_installation(job, tmp_path)
+
+
+@pytest.mark.parametrize('count,grid,expected', [(1, False, 'single'), (3, False, 'multi-tier'), (3, True, 'grid')])
+def test_sas_catalogue_uses_resolved_architecture(tmp_path, count, grid, expected):
+    from app.platform_service import catalogue_labels
+    from app.platforms.sas94.architecture import ArchitectureData
+    from app.platforms.sas94.cover import CoverData
+    from app.platforms.sas94.report import Resolver
+    from .test_sas94_multihost_word import installation
+    bundle, _ = installation(tmp_path, count)
+    if not grid:
+        for fact in bundle['facts']:
+            if fact['key'] == 'collection.roles':
+                fact['value'] = [role for role in fact['value'] if not role.startswith('grid')]
+    resolver = Resolver(bundle, {})
+    cover = CoverData(resolver)
+    bundle['_web_coverage'] = {'fields': [{'field': k, **cover.resolve(k, None)}
+        for k in ('customer.name', 'deployment.environment')]}
+    bundle['_web_architecture'] = ArchitectureData(resolver).mapping()
+    assert catalogue_labels('sas94', bundle, {}) == ('Synthetic example', 'Test Environment', expected)
+    bundle['_web_architecture']['deployment']['status'] = 'conflict'
+    assert catalogue_labels('sas94', bundle, {})[-1] == ''
+
+
+def test_catalogue_publication_uses_collection_license_and_environment(isolated_data):
+    from app.platform_service import automatic_catalogue
+    from .test_viya_web_sources import jwt
+    main = package_bytes(extra={
+        'assets/license.jwt': jwt(),
+        'kubernetes/viya-test/json/deployments.json': json.dumps({'items': [
+            {'metadata': {'labels': {'sas.com/component-name': 'sas-studio'}}}]})})
+    other = package_bytes(extra={'reports/kviya-report_viya-test.txt': 'Environment: UAT'})
+    with TestClient(app) as client:
+        authenticate(client)
+        response = client.post('/installations', follow_redirects=False, data={
+            'csrf': csrf(client.get('/')), 'name': 'Viya project', 'platform': 'viya4'},
+            files=[('archive', ('cluster.tgz', main)), ('archive', ('capture.tgz', other))])
+        assert response.status_code == 303
+        url = response.headers['location']
+        ident = url.split('/')[-1]
+        wait_ready(client, ident)
+        current = db.get(ident)
+        assert current['customer'] == 'Example Customer' and current['environment'] == 'UAT'
+        assert automatic_catalogue(current)
+        assert not automatic_catalogue({'customer': 'Historic operator label', 'versions': []})
+        extracted = current['extracted']
+        assert 'SAS Visual Analytics' in extracted['facts']['software.products']['value']
+        assert extracted['facts']['software.deployed_components']['value'] == 'sas-studio'
+        assert 'JWT_PRIVATE_SENTINEL' not in json.dumps(extracted)
+        assert client.get(url + '/reports/1').content.startswith(b'PK')
+        for record, original in zip(current['collections'], (main, other), strict=True):
+            assert client.get(url + '/collections/' + record['id']).content == original

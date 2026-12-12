@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 from . import db, config
 from .config import DATA_DIR, ROOT
-from .platform_service import extract_installation, render_installation, digest
+from .platform_service import automatic_catalogue, catalogue_labels, extract_installation, render_installation, digest
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +34,9 @@ def _failure_details(error):
         return ('worker_disk_space',
                 'O armazenamento disponível ou a quota de disco não permitem concluir o relatório. '
                 'Verifique o espaço da aplicação antes de repetir.' + preserved)
+    from .platforms import CollectionScopeError
+    if isinstance(error, CollectionScopeError):
+        return ('collection_scope', 'Confirme que as recolhas pertencem à mesma instalação e substitua as fontes incompatíveis.' + preserved)
     from .platforms.sas94.logo_acquisition import LogoUnavailable
     if isinstance(error, LogoUnavailable):
         return ('customer_logo', 'Falha ao obter ou validar o logótipo do site oficial.' + preserved)
@@ -110,6 +113,9 @@ def _publish(ident, token, directory, manifest, *, provenance=None):
         conn.execute("UPDATE installations SET state='ready',stage='complete',error=NULL,generation=?,updated_at=?,expires_at=?,extracted=?,heartbeat=?,job_token=NULL WHERE id=? AND job_token=?",
             (manifest['number'], timestamp, db.expiry(timestamp), encode_database_json(provenance['extracted']),
              timestamp, ident, token))
+        if manifest.get('automatic_catalogue'):
+            labels = catalogue_labels(row['platform'], provenance['extracted'], provenance['answers'])
+            conn.execute('UPDATE installations SET customer=?,environment=?,topology=? WHERE id=?', (*labels, ident))
         db.audit('report.published', actor=row['owner_id'], installation_id=ident,
                  details={'version':manifest['number'],'revision':manifest['source_revision'],'policy':manifest.get('confidentiality_policy')},conn=conn)
     return True
@@ -156,6 +162,7 @@ def process(ident, token=None):
             _write_json(staging / ('engine-' + name + '.json'), value)
         manifest = {'schema': 'viyadocsas-publication-v1', 'installation_id': ident, 'number': number,
             'job_token': token, 'source_revision': job['revision'], 'created_at': db.now(),
+            'automatic_catalogue': automatic_catalogue(job),
             'platform': job['platform'], 'unresolved': rendered['unresolved'], 'confidentiality_policy': POLICY_VERSION,
             'document_integrity': integrity,
             'identity_ready': rendered.get('validation', {}).get('machine_identity', {}).get('delivery_ready')
