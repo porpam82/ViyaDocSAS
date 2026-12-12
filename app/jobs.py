@@ -19,7 +19,7 @@ from .platform_service import automatic_catalogue, catalogue_labels, extract_ins
 log = logging.getLogger(__name__)
 
 
-def _failure_details(error):
+def _failure_details(error, stage=None):
     """Bounded failure categories; never interpolate exception text or values."""
     preserved = ' As recolhas e as respostas foram conservadas.'
     # Check resource errors before importing report adapters: classification
@@ -55,6 +55,16 @@ def _failure_details(error):
         return ('document_validation',
                 'O documento foi bloqueado pela validação automática: ' + ', '.join(error.codes)
                 + '. Os originais e as respostas foram conservados; reveja as fontes e a validação.')
+    stage_errors = {
+        'starting': 'Falha ao preparar o processamento das recolhas.',
+        'validation': 'Falha ao ler ou extrair as recolhas. Confirme a plataforma e a integridade dos arquivos.',
+        'word': 'Falha ao gerar o documento Word.',
+        'verification': 'Falha ao verificar a confidencialidade ou a integridade do documento Word.',
+        'evidence': 'Falha ao guardar as evidências da versão.',
+        'publication': 'Falha ao publicar a nova versão do relatório.',
+    }
+    if stage in stage_errors:
+        return 'validation_or_generation', stage_errors[stage] + preserved
     return ('validation_or_generation',
             'A validação ou geração falhou. Os originais e as respostas foram conservados. '
             'Confirme a plataforma, a integridade e o cliente/ambiente das recolhas; pode corrigir as fontes e repetir.')
@@ -86,6 +96,15 @@ def _write_json(path, value, *, compress=True):
     """Stream complete evidence instead of allocating a second huge JSON string."""
     from .json_storage import write_json_artifact
     return write_json_artifact(path, value, compress=compress)
+
+
+def _claim(conn, ident, token):
+    started = db.now()
+    return conn.execute(
+        """UPDATE installations SET job_token=?, state='extracting', stage='starting',
+           progress=?, heartbeat=?, error=NULL WHERE id=? AND lifecycle='active'
+           AND job_token IS NULL AND state NOT IN ('receiving','editing')""",
+        (token, json.dumps({'started_at': started}), started, ident)).rowcount == 1
 
 
 def _stage(ident, token, stage):
@@ -129,8 +148,7 @@ def process(ident, token=None):
     if token is None:
         token = secrets.token_hex(16)
         with db.connect() as conn:
-            result = conn.execute("UPDATE installations SET job_token=? WHERE id=? AND lifecycle='active' AND state NOT IN ('receiving','editing')", (token, ident))
-            if not result.rowcount:
+            if not _claim(conn, ident, token):
                 return
         job = db.get(ident, include_extracted=False)
     if job.get('job_token') != token or job.get('lifecycle') != 'active':
@@ -149,10 +167,14 @@ def process(ident, token=None):
         final = folder / 'reports' / ('v' + str(number) + '-' + token)
         rendered = render_installation(job, extracted, staging / 'report.docx', number, source_folder=folder / 'input')
         rendered = _publication_paths(rendered, staging, final)
+        if not _stage(ident, token, 'verification'):
+            return
         from .documents.confidentiality import validate_docx_confidentiality, POLICY_VERSION
         confidentiality = validate_docx_confidentiality(staging / 'report.docx')
         from .documents.integrity import validate_docx_integrity
         integrity = validate_docx_integrity(staging / 'report.docx')
+        if not _stage(ident, token, 'evidence'):
+            return
         provenance = {'schema': 'viyadocsas-version-v1', 'platform': job['platform'],
             'source_revision': job['revision'], 'extracted': rendered['extracted'], 'answers': job['answers'],
             'collections': job['collections'], 'attachments': job['attachments'], 'validation': rendered['validation'],
@@ -172,7 +194,7 @@ def process(ident, token=None):
         # Close the interval between the parent's sampling and atomic rename.
         # No publication may exceed the capacity reserved during admission.
         if sum(p.stat().st_size for p in staging.rglob('*') if p.is_file()) > config.MAX_JOB_DISK_BYTES:
-            raise ValueError('Generated publication exceeds the configured disk allowance.')
+            raise OSError(errno.EDQUOT, 'Generated publication exceeds the configured disk allowance.')
         for path in staging.rglob('*'):
             if path.is_file():
                 path.chmod(0o600)
@@ -191,7 +213,12 @@ def process(ident, token=None):
     except Exception as exc:
         log.error('Installation %s failed (%s)', ident, type(exc).__name__)
         # Parser exceptions may contain raw confidential input. Persist no raw exception.
-        reason_code, message = _failure_details(exc)
+        with db.connect() as conn:
+            attempt = conn.execute('SELECT stage FROM installations WHERE id=? AND job_token=?',
+                                   (ident, token)).fetchone()
+        if not attempt:
+            return
+        reason_code, message = _failure_details(exc, attempt['stage'])
         if reason_code in {'document_validation', 'document_integrity'}:
             if staging.is_dir():
                 try:
@@ -317,7 +344,8 @@ class Worker:
                     self.child.wait(timeout=3)
                 recover_publications()
                 message = ('O processamento foi interrompido; as fontes e versões anteriores foram conservadas.'
-                           if stopped or storage_full else timeout_message)
+                           if stopped else 'O armazenamento disponível para o processamento é insuficiente.'
+                           if storage_full else timeout_message)
                 with db.connect() as conn:
                     changed = conn.execute("UPDATE installations SET state=?,stage=?,error=?,job_token=NULL WHERE id=? AND job_token=?",
                         ('queued' if self.stop.is_set() else 'error', 'queued' if self.stop.is_set() else ('resource_limit' if storage_full else 'timeout'),
@@ -350,11 +378,10 @@ class Worker:
             try:
                 with db.connect() as conn:
                     conn.execute('BEGIN IMMEDIATE')
-                    row = conn.execute("SELECT id FROM installations WHERE state IN ('queued','regenerate') AND lifecycle='active' ORDER BY updated_at LIMIT 1").fetchone()
+                    row = conn.execute("SELECT id FROM installations WHERE state IN ('queued','regenerate') AND job_token IS NULL AND lifecycle='active' ORDER BY updated_at LIMIT 1").fetchone()
                     token = secrets.token_hex(16)
-                    if row:
-                        conn.execute("UPDATE installations SET state='extracting',stage='validation',job_token=?,heartbeat=? WHERE id=?", (token, db.now(), row['id']))
-                if row:
+                    claimed = row is not None and _claim(conn, row['id'], token)
+                if claimed:
                     self._run_child(row['id'], token)
                 if time.monotonic() >= next_cleanup:
                     cleanup()

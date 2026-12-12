@@ -174,7 +174,7 @@ if (reapply) reapply.addEventListener('click', () => {
 
 const polling = $('[data-poll]');
 if (polling) {
-  const names = { queued: 'Na fila de processamento', regenerate: 'A preparar nova versão', extracting: 'A validar as recolhas', generating: 'A gerar o relatório Word', receiving: 'A receber ficheiros', editing: 'A guardar informação' };
+  const elapsed = $('[data-elapsed]', polling);
   let delay = 1500;
   async function poll() {
     try {
@@ -182,9 +182,17 @@ if (polling) {
       if (response.status === 401 || response.status === 403) { $('[data-poll-message]', polling).textContent = 'A sessão terminou. Inicie sessão novamente para acompanhar o processamento.'; return; }
       if (!response.ok) throw new Error('status');
       const result = await response.json();
-      if (['ready', 'error'].includes(result.state)) { if (!dirty) { window.location.reload(); return; } $('[data-poll-message]', polling).textContent = 'Processamento concluído. Atualize depois de conservar as alterações por guardar.'; return; }
-      $('[data-processing-title]', polling).textContent = names[result.state] || 'A processar';
-      $('[data-poll-message]', polling).textContent = result.heartbeat ? `Última atualização: ${result.heartbeat.slice(0, 19).replace('T', ' ')}` : 'A aguardar atualização do processamento.';
+      if (['ready', 'error'].includes(result.state)) {
+        if (!dirty) { window.location.reload(); return; }
+        elapsed.hidden = true;
+        $('[data-processing-title]', polling).textContent = result.state === 'error' ? 'O processamento precisa de atenção' : 'Processamento concluído';
+        $('[data-poll-message]', polling).textContent = result.error || 'Atualize depois de conservar as alterações por guardar.';
+        return;
+      }
+      $('[data-processing-title]', polling).textContent = result.stage_label;
+      elapsed.hidden = result.elapsed == null;
+      $('span', elapsed).textContent = result.elapsed || '';
+      $('[data-poll-message]', polling).textContent = '';
       delay = 1500;
     } catch (_) { $('[data-poll-message]', polling).textContent = 'A ligação está temporariamente indisponível. O trabalho continua no servidor; vamos tentar novamente.'; delay = Math.min(delay * 2, 10000); }
     setTimeout(poll, delay);

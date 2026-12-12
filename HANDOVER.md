@@ -2,8 +2,8 @@
 
 ## Production and working tree
 
-- GitHub `porpam82/ViyaDocSAS`, branch `main`, last verified deployment before this release at commit `65ce37a70d9a061fc3487d61507c1058f1005872`.
-- Coolify finished webhook deployment `1hujxrwbvfz7p0rsvcym1zep` for that commit. The production healthcheck returned HTTP 200 with `{"status":"ok"}`. [Production healthcheck](https://viyadocsas.porpamtech.com/health)
+- GitHub `porpam82/ViyaDocSAS`, branch `main`, deployed commit `2bfda4a9b1aa137b5c7b0248b6541dbb69b0467f`.
+- Coolify finished webhook deployment `mror1wnuxnftthx0qistu57x` for that commit. The production healthcheck returned HTTP 200 with `{"status":"ok"}`. [Production healthcheck](https://viyadocsas.porpamtech.com/health)
 - The repository and deployed Compose file default `JOB_TIMEOUT_SECONDS` to 1800. An explicit production override takes precedence. The available Coolify token could not read its value. Effective production timeout remains unverified.
 - Approved release commits on `main` are `c94d40a` (Collector), `e0ee5a3` (JVM highlighting and log tests), `49530d1` (logo fit) and `d9927f5` (installation intake). The untracked `collectors/sas94/SAS94-RESULTADOS_SingleMachine/` holds private collection data. Keep it local and out of staging.
 
@@ -13,7 +13,13 @@
 - The initial form asks for installation name, platform and collection archives. The existing editor retains supplementary uploads and source corrections. A failed multi-archive submission can be corrected by excluding incompatible saved archives while retaining their originals.
 - SAS 9.4 derives catalogue identity and topology from resolved report fields, machine evidence and host roles. Grid requires a sourced Grid role. Multiple machines with unverified tier distribution are labelled accordingly. A lone partial host capture leaves topology open. The editor also exposes the sourced customer website and accepts a justified correction.
 - Viya combines compatible captures for one namespace using a shared namespace UID or observed application host. Explicit report metadata, node roles, deployed component names and compatible collected licence facts populate the review. Conflicting field values retain their sources. Catalogue labels are saved with publication; historical versions and operator-labelled installations retain their existing context.
-- Focused validation covered browser controls, authenticated uploads, extraction, conflict review, catalogue labels, logo placement and an immutable synthetic Viya Word download. No Collector run or customer report regeneration. Native Word review of the new logo fit and production acceptance of the simplified form remain pending.
+- Focused validation covered browser controls, authenticated uploads, extraction, conflict review, catalogue labels, logo placement and an immutable synthetic Viya Word download. No Collector run or customer report regeneration. The owner completed manual production acceptance on `2bfda4a` and confirmed the simplified installation form, automatic metadata extraction, corrected logo proportions and Word output.
+
+## Processing progress
+
+- The installation detail page and its authenticated status endpoint show the current worker stage and elapsed minutes and seconds from the attempt's database claim. Retries start a fresh timer. Queue time is excluded. Reloading resumes the same timer.
+- The worker records collection processing, Word generation, document verification, evidence storage and publication. Polling shows the latest stage, so short stages can pass between updates. Errors identify the failed operation without exposing raw exceptions. Existing timeout limits and publication gates still apply.
+- Four focused tests passed using synthetic jobs, including stage order, retry timing, authenticated detail/status rendering, legacy records and sanitised failures. Browser and production acceptance of progress remain pending.
 
 ## Completed corrections and validation
 
@@ -27,8 +33,10 @@
 
 ## GitHub Actions and next tasks, in order
 
-1. **Hosted CI failed.** Commit `65ce37a` fixed the missing `argon2` dependency by installing both existing lock files and including both in the pip cache key. Clean Python 3.12 collection selected 4,600 tests with 3 deselected and zero collection errors. Hosted run `49025837249` completed with exit code 1 in the synthetic suite after dependency installation succeeded. Pytest reported 81 failed, 4,510 passed, 9 skipped and 3 deselected. Failures included BusyBox awk reporting “Call to undefined function”. The Microsoft Open XML build and validation were skipped. The conditional release of the local cover and form changes did not proceed. [GitHub Actions run](https://github.com/porpam82/ViyaDocSAS/actions/runs/49025837249)
-2. **Confirm production UAT.** Verify the effective timeout from the running service with read-only access. Only the corrected logo proportions and simplified installation form require new manual production acceptance after deployment.
+1. **Current hosted CI.** Run 49033657742 for `2bfda4a` succeeded in 32m 44s. Pytest reported 4,600 passed, 9 skipped, 3 deselected and 3 warnings. Microsoft Open XML SDK validation passed all 20 checks on the untouched SAS 9.4 and Viya DOCX outputs. Native Microsoft Word was outside the scope of this run. The Node.js deprecation warning is deferred to future maintenance. [Run 49033657742](https://github.com/porpam82/ViyaDocSAS/actions/runs/49033657742)
+
+   **Previous run.** Commit `65ce37a` fixed the missing `argon2` dependency by installing both existing lock files and including both in the pip cache key. Clean Python 3.12 collection selected 4,600 tests with 3 deselected and zero collection errors. Hosted run `49025837249` completed with exit code 1 in the synthetic suite after dependency installation succeeded. Pytest reported 81 failed, 4,510 passed, 9 skipped and 3 deselected. Failures included BusyBox awk reporting “Call to undefined function”. The Microsoft Open XML build and validation were skipped. The conditional release of the local cover and form changes did not proceed. [GitHub Actions run](https://github.com/porpam82/ViyaDocSAS/actions/runs/49025837249)
+2. **Production UAT complete.** The effective production timeout remains unverified.
 3. **Services Created, section 4.1.10.** Wait for the user's Word review and authorization before implementing the dependency and ordering refinements below.
 4. **Deferred collection scope.** A report-driven manifest was discussed only. Retain direct and indirect evidence dependencies. There is no authorization to redesign or optimise collection.
 - The older generic processing failure remains unresolved. If separately requested, read only the affected installation's stored error and scoped `report.failed` audit event. Runtime logs alone did not establish its cause.

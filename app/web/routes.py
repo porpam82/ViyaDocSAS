@@ -1,5 +1,6 @@
 """Authenticated installation, source, review and immutable report workflows."""
 from copy import deepcopy
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -322,10 +323,35 @@ async def _upload(request):
     return RedirectResponse('/installations/'+ident, status_code=303)
 
 
+def _processing_progress(job):
+    state = job['state']
+    titles = {
+        'queued': 'Na fila de processamento', 'regenerate': 'Na fila para gerar nova versão',
+        'receiving': 'A receber ficheiros', 'editing': 'A guardar informação',
+        'extracting': 'A validar e extrair as recolhas', 'generating': 'A gerar o relatório Word',
+    }
+    title = titles.get(state, '')
+    elapsed = None
+    if state in {'extracting', 'generating'}:
+        title = {
+            'starting': 'A iniciar o processamento das recolhas',
+            'verification': 'A verificar a confidencialidade e a integridade do Word',
+            'evidence': 'A guardar as evidências da versão',
+            'publication': 'A publicar o relatório Word',
+            'publication_recovery': 'A recuperar a publicação do relatório Word',
+        }.get(job.get('stage'), title)
+        started = (job.get('progress') or {}).get('started_at')
+        if started:
+            seconds = max(0, int((datetime.now(timezone.utc) - datetime.fromisoformat(started)).total_seconds()))
+            minutes, seconds = divmod(seconds, 60)
+            elapsed = f'{minutes}:{seconds:02d}'
+    return {'stage_label': title, 'elapsed': elapsed}
+
+
 def _detail(request, job, *, submitted=None, conflict=False, validation_error=None):
     groups, records, fields = field_groups(job)
     from ..platforms.sas94.web_editing import web_row_schemas
-    response = render(request, 'detail.html', job=job, groups=groups, records=records, fields=fields,
+    response = render(request, 'detail.html', job=job, progress=_processing_progress(job), groups=groups, records=records, fields=fields,
         summary=installation_summary(job), submitted=submitted or {}, conflict=conflict,
         validation_error=validation_error,
         row_schemas=web_row_schemas(job.get('extracted') or {}) if job['platform']=='sas94' else [],
@@ -345,7 +371,8 @@ def detail(request: Request, ident: str):
 @router.get('/installations/{ident}/status')
 def status(request: Request, ident: str):
     job = own_job(request, ident, include_extracted=False)
-    return {key: job.get(key) for key in ('state','generation','error','stage','heartbeat','revision')}
+    return {**{key: job.get(key) for key in ('state','generation','error','stage','heartbeat','revision')},
+            **_processing_progress(job)}
 
 
 async def _edit(request, ident, generate):
