@@ -160,3 +160,35 @@ def test_logo_download_blocks_private_addresses_and_offsite_assets(monkeypatch):
         acquisition._download(site, site)
     with pytest.raises(acquisition.LogoUnavailable, match='official website'):
         acquisition._download('https://different.example.com/image.png', site)
+
+
+@pytest.mark.parametrize('pixels', [(600, 150), (120, 480), (256, 256)])
+def test_cover_logo_fits_original_frame_without_changing_asset(pixels):
+    from io import BytesIO
+    from PIL import Image
+    from lxml import etree
+    from app.platforms.sas94.cover import translate_missing_logo
+    from app.platforms.sas94.template import DEFAULT_TEMPLATE
+
+    png = BytesIO()
+    Image.new('RGBA', pixels).save(png, format='PNG')
+    logo = {'bytes': png.getvalue(), 'record': {'value': 'Test logo'}}
+    with ZipFile(DEFAULT_TEMPLATE) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    tree = etree.fromstring(parts['word/document.xml'])
+    anchor = tree.find(".//{*}docPr[@name='customer.logo']/..")
+    extent = anchor.find('{*}extent')
+    box = tuple(int(extent.get(axis)) for axis in ('cx', 'cy'))
+    offsets = [anchor.find('{*}position' + axis + '/{*}posOffset') for axis in 'HV']
+    origin = [int(el.text) for el in offsets]
+    for _ in range(2):
+        translate_missing_logo(parts, tree, logo)
+        width, height = (int(extent.get(axis)) for axis in ('cx', 'cy'))
+        assert width <= box[0] and height <= box[1]
+        assert width == box[0] or height == box[1]
+        assert width / height == pytest.approx(pixels[0] / pixels[1], rel=0.00001)
+        assert extent.attrib == anchor.find('.//{*}pic/{*}spPr/{*}xfrm/{*}ext').attrib
+        assert [int(el.text) for el in offsets] == [
+            origin[0] + (box[0] - width) // 2, origin[1] + (box[1] - height) // 2]
+        assert not anchor.find('.//{*}srcRect').attrib
+        assert parts['word/media/image4.png'] == logo['bytes']

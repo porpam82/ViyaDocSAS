@@ -58,7 +58,7 @@
     {
       "element": "Customer logo",
       "field": "customer.logo",
-      "rule": "Use the official website recorded as identity.customer_website to obtain a logo at the report workstation. Retain the source URL, page/asset hashes, selector, retrieval time and conversion details. Insert the validated PNG into the original image slot without changing geometry.",
+      "rule": "Use the official website recorded as identity.customer_website to obtain a logo at the report workstation. Retain the source URL, page/asset hashes, selector, retrieval time and conversion details. Fit the validated PNG proportionally and center it within the original image slot.",
       "collector": "Ask Official customer website; --customer-website https://www.example.com/. Store a manual environment-wide fact; do not fetch from the SAS server. At report generation, supply a sourced --logo-manifest matching the recorded website; keep a yellow marker if lookup fails."
     },
     {

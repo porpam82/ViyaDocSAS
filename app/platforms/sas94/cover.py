@@ -11,6 +11,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import struct
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from lxml import etree
@@ -345,6 +346,25 @@ def restore_cover_typography(paragraph, index):
         raise ValueError('Restoring formatting changed the cover text.')
 
 
+def _fit_customer_logo(node, prototype, logo):
+    """Center the unchanged PNG inside the original template anchor."""
+    anchor = node.find(".//{*}docPr[@name='customer.logo']/..")
+    if anchor is None:
+        return
+    frame = prototype.find(".//{*}docPr[@name='customer.logo']/..")
+    extent = frame.find('{*}extent')
+    width, height = (int(extent.get(axis)) for axis in ('cx', 'cy'))
+    pixels_x, pixels_y = struct.unpack('>II', logo['bytes'][16:24])
+    scale = min(width / pixels_x, height / pixels_y)
+    fitted = (max(1, round(pixels_x * scale)), max(1, round(pixels_y * scale)))
+    for element in (anchor.find('{*}extent'), anchor.find('.//{*}pic/{*}spPr/{*}xfrm/{*}ext')):
+        for axis, value in zip(('cx', 'cy'), fitted):
+            element.set(axis, str(value))
+    for axis, space in zip(('H', 'V'), (width - fitted[0], height - fitted[1])):
+        path = '{*}position' + axis + '/{*}posOffset'
+        anchor.find(path).text = str(int(frame.find(path).text) + space // 2)
+
+
 def translate_missing_logo(parts, tree, logo=None):
     """Translate only the known neutral placeholder; never overwrite a real logo.
 
@@ -357,6 +377,8 @@ def translate_missing_logo(parts, tree, logo=None):
     name = 'word/' + target
     with ZipFile(DEFAULT_TEMPLATE) as z:
         neutral_image = z.read(name)
+        if logo:
+            prototype = etree.fromstring(z.read('word/document.xml'))
     placeholder = (ASSETS / 'customer-logo-missing-en.png').read_bytes()
     replacement = logo['bytes'] if logo else placeholder
     if parts.get(name) not in (neutral_image, placeholder, replacement):
@@ -372,6 +394,8 @@ def translate_missing_logo(parts, tree, logo=None):
             if any(r.get('Target', '').endswith('image4.png') for r in etree.fromstring(data)):
                 raise ValueError('The customer-logo resource is shared with another DOCX part.')
     for node in list(body)[:boundary]:
+        if logo:
+            _fit_customer_logo(node, prototype, logo)
         for element in node.iter():
             if element.get('name') == 'customer.logo':
                 element.set('descr', logo['record']['value'] if logo else 'To be confirmed — Approved customer logo not supplied.')
@@ -414,15 +438,15 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
     # Restore the logical template sequence before re-expanding the product
     # list. An existing expanded cover can therefore grow or shrink repeatedly.
     cover_nodes = nodes[:PRODUCT_END] + nodes[PRODUCT_END + extra:boundary]
-    def static_xml(paragraph):
+    def static_xml(paragraph, *, expected=False):
         snapshot = deepcopy(paragraph)
-        # The sourced cover-logo replacement deliberately updates its accessible
-        # description. Its geometry and every other static property stay exact.
+        if expected and logo:
+            _fit_customer_logo(snapshot, neutral, logo)
         for element in snapshot.iter():
             if element.get('name') == 'customer.logo' and 'descr' in element.attrib:
                 element.set('descr', 'cover-owned customer-logo description')
         return etree.tostring(snapshot)
-    static_before = {i: static_xml(cover_nodes[i]) for i in range(COVER_END) if i not in DYNAMIC}
+    static_before = {i: static_xml(cover_nodes[i], expected=True) for i in range(COVER_END) if i not in DYNAMIC}
     for i in DYNAMIC:
         replacement = deepcopy(template_body[i])
         # Retain the current paragraph identity; reintroducing a template ID
