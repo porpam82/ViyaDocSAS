@@ -147,3 +147,21 @@ def test_known_roles_remain_manual_and_shared_host_needs_its_own_identity(tmp_pa
     shared = next(host for host in mapping['hosts'] if host['hostname'].get('value') == 'shared-storage.example.test')
     assert shared['roles'][0]['value'] == 'Shared storage'
     assert shared['roles'][0]['evidence_state'] == 'operator-declared'
+
+
+def test_scheduler_roles_follow_named_hosts_not_query_client(tmp_path):
+    bundle, _ = installation(tmp_path, 4, grid=False)
+    client = next(f for f in bundle['facts'] if f['key'] == 'system.hostname')
+    for probe, records in [
+        ('lsid', [{'key': 'master name', 'value': 'synthetic-2'}]),
+        ('bhosts', [{'HOST_NAME': 'synthetic-2.example.test', 'STATUS': 'ok'},
+                    {'HOST_NAME': 'synthetic-3', 'STATUS': 'unavail'},
+                    {'HOST_NAME': 'synthetic-4', 'STATUS': 'ok'}])]:
+        bundle['facts'].append(dict(client, key='inventory.grid_observations',
+                                    value={'probe': probe, 'records': records}))
+    hosts = ArchitectureData(Resolver(bundle, {})).hosts()
+    roles = {h['hostname']['value']: {r['value'] for r in h['roles'] if r['sources']} for h in hosts}
+    assert roles['synthetic-1.example.test'] == {'Metadata'}
+    assert roles['synthetic-2.example.test'] == {'Compute', 'Grid Control (LSF master)', 'Grid Node (LSF execution)'}
+    assert roles['synthetic-3.example.test'] == {'Midtier'}
+    assert roles['synthetic-4.example.test'] == {'Grid Node (LSF execution)'}

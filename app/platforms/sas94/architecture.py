@@ -80,6 +80,43 @@ class ArchitectureData:
         self.accepted, self.record = ACCEPTED, _source_record
         self.deployment = DeploymentData(resolver)
 
+    def scheduler_roles(self, machines):
+        """Attribute scheduler rows to uniquely identified machines, never the query client."""
+        from .host_identity import canonical
+        from .installation_distribution import DistributionData
+        probes = [f for f in self.resolver.facts
+                  if f.get('key') in {'inventory.grid_observations', 'sas.grid'}
+                  and f.get('status') in self.accepted and f.get('source')
+                  and f.get('evidence_class') in {'live_system', 'supplied_linux_capture'}
+                  and isinstance(f.get('value'), dict) and f['value'].get('probe') in {'lsid', 'bhosts'}]
+        roles = [{} for _ in machines]
+        if not probes:
+            return roles
+        names = {}
+        for index, aliases in enumerate(machines):
+            for alias in aliases:
+                names.setdefault(canonical(alias), set()).add(index)
+            media = DistributionData(self.resolver).recorded_media(aliases[0])
+            short = media.get('recorded_hostname')
+            fqdn = media.get('presentation_hostname')
+            if short and fqdn and canonical(fqdn).split('.')[0] == canonical(short):
+                names.setdefault(canonical(short), set()).add(index)
+        for fact in probes:
+            value = fact['value']
+            for row in value.get('records') or []:
+                if not isinstance(row, dict):
+                    continue
+                if value['probe'] == 'lsid' and row.get('key') == 'master name':
+                    name, role = row.get('value'), 'Grid Control (LSF master)'
+                elif value['probe'] == 'bhosts' and row.get('STATUS') == 'ok':
+                    name, role = row.get('HOST_NAME'), 'Grid Node (LSF execution)'
+                else:
+                    continue
+                matches = names.get(canonical(name), set()) if isinstance(name, str) else set()
+                if len(matches) == 1:
+                    roles[next(iter(matches))].setdefault(role, []).append(fact)
+        return roles
+
     def hosts(self):
         r = self.resolver
         machines = self.deployment.deployment_evidence()['observed_sas_machines']
@@ -100,7 +137,7 @@ class ArchitectureData:
             if identities and not any(host in aliases for aliases in machines):
                 machines.append(sorted({host, *(str(f['value']) for f in identities)}))
         result = []
-        for aliases in machines:
+        for aliases, scheduler in zip(machines, self.scheduler_roles(machines)):
             name = max(aliases, key=lambda x: ('.' in x, len(x)))
             belongs = lambda row: any(r.same_host(row.get('scope', {}).get('host'), a) for a in aliases)
             local = [f for f in r.facts if belongs(f) and f.get('status') in self.accepted]
@@ -181,6 +218,13 @@ class ArchitectureData:
                         roles[roles.index(existing)] = record
                     else:
                         roles.append(record)
+                for label, facts in sorted(scheduler.items()):
+                    roles = [role for role in roles if role['value'] != label.split(' (')[0]]
+                    roles.append(dict(self.record(label, facts, derivation=
+                        'Unique machine match in LSF lsid master name or bhosts execution host with status ok.'),
+                        evidence_state='observed'))
+                if any(role['value'].startswith(('Grid Control', 'Grid Node')) for role in roles):
+                    roles = [role for role in roles if role['value'] != ROLE_NAMES['grid']]
             for row, _ in components:
                 level = (row.get('paths') or {}).get('level')
                 if isinstance(level, str) and level.startswith('/') and not any(rec['value'] == level for rec in levels):

@@ -215,7 +215,7 @@ def test_viya_combines_verified_captures_and_exposes_conflicts(tmp_path):
         extract_installation(job, tmp_path)
 
 
-@pytest.mark.parametrize('count,grid,expected', [(1, False, 'single'), (3, False, 'multi-tier'), (3, True, 'grid')])
+@pytest.mark.parametrize('count,grid,expected', [(1, False, 'single'), (3, False, 'multi-tier'), (3, True, 'multi-tier-grid'), (7, True, 'multi-tier-grid')])
 def test_sas_catalogue_uses_resolved_architecture(tmp_path, count, grid, expected):
     from app.platform_service import catalogue_labels
     from app.platforms.sas94.architecture import ArchitectureData

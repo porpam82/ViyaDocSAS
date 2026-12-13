@@ -12,7 +12,9 @@ from pathlib import Path
 from .questionnaire import Field
 
 PLATFORMS = {'viya4': 'SAS Viya 4', 'sas94': 'SAS 9.4 Linux'}
-TOPOLOGIES = {'multi-machine': 'Multi-Machine (tiers por confirmar)', 'single': 'Single Machine', 'multi-tier': 'Multi-Tier', 'grid': 'Grid'}
+TOPOLOGIES = {'multi-machine': 'Multi-Machine (tiers por confirmar)', 'single': 'Single Machine', 'multi-tier': 'Multi-Tier'}
+TOPOLOGIES.update({key + '-grid': label + ' + Grid' for key, label in TOPOLOGIES.items()})
+TOPOLOGIES['grid'] = 'Grid'
 
 
 def digest(path):
@@ -115,9 +117,7 @@ def catalogue_labels(platform, extracted, answers):
                       if role.get('value') and role.get('status') in ACCEPTED and role.get('sources')}
                      for host in architecture.get('hosts', [])]
     if deployment.get('status') != 'conflict':
-        if any(role.startswith('Grid') for roles in roles_by_host for role in roles):
-            topology = 'grid'
-        elif deployment_type == 'Single Machine Deployment':
+        if deployment_type == 'Single Machine Deployment':
             topology = 'single'
         elif deployment_type == 'Multi-Machine Deployment':
             tier_roles = [{'Metadata'}, {'Compute', 'Workspace', 'Stored Process', 'Object Spawner'},
@@ -127,6 +127,8 @@ def catalogue_labels(platform, extracted, answers):
             distributed = any(a and b and len(a | b) > 1 for i, a in enumerate(tier_hosts)
                               for b in tier_hosts[i + 1:])
             topology = 'multi-tier' if distributed else 'multi-machine'
+        if any(role.startswith('Grid') for roles in roles_by_host for role in roles):
+            topology = topology + '-grid' if topology else 'grid'
 
     def label(key):
         record = fields.get(key, {})
