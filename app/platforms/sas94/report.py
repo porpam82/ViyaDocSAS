@@ -190,6 +190,76 @@ class Resolver:
                     self._facts_by_id[ident] = [previous, position]
                 else:
                     previous.append(position)
+        self._machine_names = self._paired_names() if self.hosts else {}
+
+    def _paired_names(self):
+        """Index observed pairs without changing host keys used in review answers."""
+        from .host_identity import canonical, dns_name
+        observations = defaultdict(lambda: defaultdict(set))
+        installer = defaultdict(dict)
+        conflicts = set()
+        keys = {'system.hostname', 'system.short_hostname', 'system.fqdn',
+                'configuration.os.localhost.host.name', 'configuration.os.localhost.fqdn.host.name'}
+        for fact in self.facts_by_key(keys):
+            scope = canonical(_host(fact) or '')
+            key, source = fact['key'], fact.get('source') or {}
+            if not scope or not source.get('source_id') or not source.get('sha256') or source.get('hash_basis') == 'collection_payload':
+                continue
+            if key.startswith('system.'):
+                if fact.get('evidence_class') not in {'live_system', 'supplied_linux_capture'}:
+                    continue
+                target = observations[scope]
+            elif (fact.get('evidence_class') in {'file_configuration','recorded_configuration'}
+                  and Path(source.get('path') or '').name.lower() == 'install.properties'):
+                target = installer[scope].setdefault((source['source_id'], source['sha256']), defaultdict(set))
+            else:
+                continue
+            if fact.get('status') == 'conflict':
+                conflicts.add(scope)
+            if fact.get('status') in ACCEPTED and isinstance(fact.get('value'), str) and fact['value']:
+                target[key].add(canonical(fact['value']))
+
+        owners = defaultdict(set)
+        observed_short = defaultdict(set)
+        for host in self.hosts:
+            scope = canonical(host.get('hostname') or host.get('fqdn') or '')
+            if not scope:
+                continue
+            configured = canonical(host.get('fqdn') or '')
+            owner = (scope, configured)
+            owners[scope].add(owner)
+            values = observations[scope]
+            if scope in conflicts or any(len(v) > 1 for v in values.values()):
+                continue
+            # Even an incomplete second capture can make a short name ambiguous.
+            for name in values['system.hostname'] | values['system.short_hostname']:
+                if '.' not in name and scope.startswith(name + '.'):
+                    observed_short[name].add(owner)
+            if not values['system.fqdn']:
+                if configured:
+                    owners[configured].add(owner)
+                continue
+            fqdn = next(iter(values['system.fqdn']))
+            try:
+                dns_name(fqdn, fqdn=True)
+            except ValueError:
+                continue
+            # Compare the first label only to an independently recorded short name.
+            short = fqdn.split('.', 1)[0]
+            kernel = values['system.hostname']
+            if ((configured and configured != fqdn) or scope not in {short, fqdn} or not kernel <= {short, fqdn}
+                    or not values['system.short_hostname'] <= {short}):
+                continue
+            paired = short in kernel or short in values['system.short_hostname']
+            if kernel == {fqdn} and not paired:
+                paired = any(props['configuration.os.localhost.host.name'] == {short}
+                             and props['configuration.os.localhost.fqdn.host.name'] == {fqdn}
+                             for props in installer[scope].values())
+            if paired:
+                owners[short].add(owner)
+                owners[fqdn].add(owner)
+        return {name: next(iter(matches)) for name, matches in owners.items()
+                if len(matches) == 1 and observed_short[name] <= matches}
 
     def _indexed_facts(self, index, values):
         positions = []
@@ -206,11 +276,7 @@ class Resolver:
         candidate, expected = canonical(candidate), canonical(expected)
         if candidate == expected:
             return True
-        groups = [{canonical(value) for value in (host.get('hostname'), host.get('fqdn')) if value}
-                  for host in self.hosts]
-        matches = [names for names in groups if expected in names]
-        # A reused short hostname is ambiguous; do not merge separate machines.
-        return len(matches) == 1 and candidate in matches[0]
+        return candidate in self._machine_names and self._machine_names[candidate] == self._machine_names.get(expected)
 
     def rows(self, family, host=None):
         rows = self.inventory.get(family, [])
@@ -454,9 +520,10 @@ class Resolver:
             facts = [f for f in self.facts if f.get('key') in {'system.os', 'sas.platform'} and f.get('status') in ACCEPTED]
             if facts:
                 return _source_record(sorted({_printable(f['value']) for f in facts}), facts, derivation='União das plataformas explicitamente declaradas nas fontes.')
-        licenses = self.rows('licenses')
         lic_columns = {'support.sites[].number': 'site_number', 'support.sites[].platform': 'platform'}
         if key in lic_columns:
+            from .licensing import LicenseData
+            licenses = LicenseData(self).report_groups
             values = list(dict.fromkeys(r.get(lic_columns[key]) for r in licenses if r.get(lic_columns[key])))
             if values:
                 return _source_record(values, licenses, derivation='Valores dos ficheiros de licença entregues; não comprovam aplicação nas máquinas.')
@@ -781,6 +848,9 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     original_tables = body.findall('w:tbl', NS)
     from .document_history import prepare_document_name
     prepare_document_name(original_tables[1])
+    from .software_order import SoftwareOrderData, _order_table, hide_site_rows
+    size = SoftwareOrderData(resolver).resolve('software_order.depot_space_required')
+    hide_site_rows(_order_table(tree), omit_size=size['status'] == 'not_found')
     # Union the real original summary labels into the complete reusable family.
     base_summary = original_tables[10]
     existing = {normalize_field(k) for k in TAG.findall(text_of(base_summary))}
@@ -800,7 +870,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     hosts = resolver.hosts or [{'hostname': 'unidentified', 'fqdn': None}]
     from .licensing import LicenseData
     licence_model = LicenseData(resolver)
-    licenses = licence_model.groups or [{}]
+    licenses = licence_model.report_groups or [{}]
     output_nodes, contexts, origin_rules, bookmarks = [], {}, {}, {}
     emitted, expansions, instances, emitted_paragraphs = [], [], [], []
     empty_inventory_sections = set()
@@ -827,6 +897,8 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
             output_nodes.append(node);contexts[node]=context
             origin_rules[node]={'original_index':origin,'table':None}
             remaining_nodes.add(node)
+        if mapping['status']=='not_applicable':
+            return
         if key == 'support':
             bindings = []
             for record in mapping['cells']:

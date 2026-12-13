@@ -11,7 +11,7 @@ from app.documents.text_ranges import text_of
 from app.platforms.sas94.evidence import analyze_sources
 from app.platforms.sas94.report import NS, Resolver, generate_report
 from app.platforms.sas94.software_order import (
-    SoftwareOrderData, revise_software_order, table_span, _order_table, catalog,
+    SoftwareOrderData, revise_software_order, table_span, _order_table, catalog, hide_site_rows,
 )
 from app.platforms.sas94.template import DEFAULT_TEMPLATE
 from tests.test_sas94_shell_files import parse, values
@@ -118,10 +118,11 @@ def test_revision_preserves_every_byte_outside_table_and_original_geometry(tmp_p
         assert before[hi:] == after[new_hi:]
         table = _order_table(etree.fromstring(after))
         original = _order_table(etree.fromstring(t.read('word/document.xml')))
+        hide_site_rows(original, omit_size=True)
         assert 'Por confirmar' not in text_of(table)
         assert 'Withheld — confidential' in text_of(table)
-        assert text_of(table).count('To be confirmed') == 4
-        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 4
+        assert text_of(table).count('To be confirmed') == 1
+        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 1
         for tag in ('tblPr', 'tblGrid', 'trPr', 'tcPr', 'pPr'):
             canonical = lambda x: etree.tostring(x, method='c14n', exclusive=True)
             assert [canonical(e) for e in table.findall('.//w:' + tag, NS)] == [
@@ -134,11 +135,11 @@ def test_full_generation_uses_the_reviewed_page_rules_and_yellow_gaps(tmp_path):
     data = bundle(tmp_path / 'inputs')
     result = generate_report(data, tmp_path / 'full.docx')
     fields = [f for f in result['coverage']['fields'] if f['field'].startswith('software_order.')]
-    assert len(fields) == len(catalog()['fields']) == 11
-    assert sum(f['rendered'] == 'To be confirmed' for f in fields) == 4
+    assert len(fields) == len(catalog()['fields']) - 3 == 8
+    assert sum(f['rendered'] == 'To be confirmed' for f in fields) == 1
     with ZipFile(tmp_path / 'full.docx') as z:
         table = _order_table(etree.fromstring(z.read('word/document.xml')))
-        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 4
+        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 1
 
 
 def test_customer_slot_uses_operator_customer_not_licence_site(tmp_path):

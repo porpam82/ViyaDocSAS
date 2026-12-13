@@ -70,7 +70,8 @@ class CoverData:
     def _products(self):
         # The report owner requires every supplied-licence product. A historical
         # umbrella/manual cover catalogue cannot suppress that source inventory.
-        supplied = [r for r in self.resolver.rows('licensed_products')
+        from .licensing import supplied_products
+        supplied = [r for r in supplied_products(self.resolver)
                     if r.get('evidence_class') in (None, '', 'supplied_license')]
         self.has_supplied_products = bool(supplied)
         licensed = [r for r in supplied if r.get('status', 'confirmed') in self.accepted
@@ -122,7 +123,8 @@ class CoverData:
         if not records:
             evidence = [f for f in self.resolver.facts if f.get('key') in {'sas.version', 'sas.release'}
                         and f.get('status') in self.accepted and re.search(r'9[.]?4', str(f.get('value', '')))]
-            evidence += [r for r in self.resolver.rows('licenses') if r.get('status', 'confirmed') in self.accepted]
+            from .licensing import LicenseData
+            evidence += [r for r in LicenseData(self.resolver).report_groups if r.get('status', 'confirmed') in self.accepted]
             records = [self.record('SAS 9.4', evidence, derivation='Only the SAS 9.4 family is documented.')] if evidence else [self.missing()]
             self.notes.append('No accepted product names exist in the supplied inventories. Supply SID product details, '
                               'registry.xml/DeploymentRegistry.txt or PROC PRODUCT_STATUS; parsing must retain names and provenance.')

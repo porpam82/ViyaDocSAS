@@ -230,6 +230,17 @@ def xml_ref(node, attribute=None):
     return {'locator': locator, 'line': node.sourceline}
 
 
+def configured_orders(root):
+    """Select only order identifiers, once per ConfigData status source."""
+    seen = set()
+    if root.tag == 'ConfigStatus':
+        for node in root.iter('ConfiguredObject'):
+            order = (node.get('order') or '').strip()
+            if order not in seen and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', order):
+                seen.add(order)
+                yield order, xml_ref(node, 'order')
+
+
 def parse_order(root, out):
     """Selected depot order attributes, never keys or raw authorization data.
 
@@ -237,7 +248,7 @@ def parse_order(root, out):
     meaning is undocumented here, so it must not populate Order Date.
     """
     selectors = [(root, {
-        'number': 'order.number', 'maint_level': 'order.maintenance',
+        'number': 'order.number', 'maint_level': 'order.maintenance', 'order_date': 'order.date',
         'time': 'order.media_timestamp', 'mediatype': 'order.media_type',
         'ship_event': 'order.ship_event', 'depot_version': 'order.depot_version',
     })]
@@ -269,7 +280,7 @@ def parse_registry(root, out):
         record = {'product_id': node.getparent().get('name'), 'version': node.get('name'),
                   'platform': node.getparent().getparent().get('name'), 'name': val('displayname'),
                   'installation_path': val('location'), 'registry_status': val('status'),
-                  'order_number': val('order'), 'registry_timestamp': val('timestamp'),
+                  'order_number': val('order'), 'last_order': val('last_order') or node.get('last_order'), 'registry_timestamp': val('timestamp'),
                   'installation_log': val('logfile')}
         sources = {'product_id': xml_ref(node.getparent(), 'name'),
                    'version': xml_ref(node, 'name'),
@@ -902,13 +913,18 @@ def parse_source(raw, out, filename):
         return parse_response(raw, out)
     if lower.endswith('.xml'):
         root = xml_tree(raw)
+        if root.tag == 'ConfigStatus' and out.source.get('path', '').endswith('/ConfigData/status.xml'):
+            out.source['parser'] = 'sas_config_status'
+            for order, ref in configured_orders(root):
+                out.fact('inventory.configured_order', order, evidence_class='file_configuration', **ref)
+            return
         if root.tag == 'Registry':
             out.source['parser'] = 'deployment_registry_xml'
             return parse_registry(root, out)
         if root.tag == 'Metadata':
             out.source['parser'] = 'sas_plan_xml'
             return parse_plan(root, out)
-        if root.tag == 'order':
+        if root.tag in {'order', 'order_ext'}:
             out.source['parser'] = 'depot_order_selected_attributes'
             return parse_order(root, out)
         if root.tag == 'GetMetadataObjects':

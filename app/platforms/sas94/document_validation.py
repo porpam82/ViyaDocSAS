@@ -131,14 +131,13 @@ def validate_cover_products(document_root, source_bundle, *, raise_on_error=True
     in the licence chapter cannot compensate for an omitted cover product.
     """
     from .cover import COVER_END, PRODUCT_START, PRODUCT_END
-    from .report import ACCEPTED
+    from .licensing import supplied_products
+    from .report import ACCEPTED, Resolver
 
     expected = {}
     supplied = False
     unresolved = False
-    inventory = (source_bundle or {}).get('inventories',
-        (source_bundle or {}).get('inventory', {}))
-    for row in inventory.get('licensed_products', ()):
+    for row in supplied_products(Resolver(source_bundle or {}, {})):
         # Older normalized licence rows can predate evidence_class. An explicit
         # registry/session/manual class never establishes a supplied SID name.
         if row.get('evidence_class') not in (None, '', 'supplied_license'):
@@ -387,6 +386,8 @@ def _check_technical_tables(root, fields, expected_hosts, finding, checks):
             continue
         checks['technical_tables'] += 1
         table_counts[family] += 1
+        if family == 'repositories' and len(rows) == 1:
+            finding('EMPTY_REPOSITORY_TABLE', table=number)
         for index, row in enumerate(rows[1:], 1):
             cells = row.findall('w:tc', NS)
             if len(cells) != 2:
@@ -415,12 +416,16 @@ def _check_technical_tables(root, fields, expected_hosts, finding, checks):
     if expected_hosts is not None:
         for family in HEADERS.values():
             count = table_counts[family]
+            if family == 'repositories':
+                from .product_repositories import EMPTY_REPOSITORIES
+                count += sum(text_of(p).strip() == EMPTY_REPOSITORIES
+                             for p in root.findall('w:body/w:p', NS))
             if count < expected_hosts or (family != 'configuration_files' and count != expected_hosts):
                 finding('MANDATORY_TECHNICAL_TABLE_MISSING', family=family)
     expected = {family: [record for record in fields or () if record.get('normalized_field') == field]
                 for family, field in PATH_FIELDS.items()}
-    for family, rows in actual.items():
-        records = expected[family]
+    for family, records in expected.items():
+        rows = actual[family]
         if fields is not None and len(records) != len(rows):
             finding('TECHNICAL_ROW_COUNT_MISMATCH', family=family)
         seen = defaultdict(list)

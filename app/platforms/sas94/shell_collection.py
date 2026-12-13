@@ -819,6 +819,19 @@ def _original_facts(payloads, originals, envelope, source_hashes, events):
     for name, entry in sorted(originals.items()):
         if entry['parser'].startswith(('system:', 'command:', 'sas:')):
             continue
+        source = entry['source']
+        if (entry['parser'] == 'xml' and source.get('file', '').endswith('/ConfigData/status.xml')
+                and _digest_value(source.get('sha256')) == _hash(payloads[name])):
+            from .parsers import configured_orders, xml_tree
+            try:
+                root = xml_tree(payloads[name])
+            except (ValueError, SyntaxError):
+                pass  # The existing file parser still records its diagnostic.
+            else:
+                for order, ref in configured_orders(root):
+                    row = {'key': 'inventory.configured_order', 'value': order, 'host': entry['host'],
+                           'source': dict(source, **ref), 'status': 'confirmed', 'evidence_class': 'file_configuration'}
+                    yield _fact(row, envelope, payload=name, line=ref['line'], source_hashes=source_hashes)
         raw = parse_original(payloads[name], entry, timeout=deadline - time.monotonic())
         rows = _records(raw)
         if entry['parser'] == 'none':

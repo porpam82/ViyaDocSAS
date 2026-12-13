@@ -25,7 +25,7 @@ FIELDS = {
     'engagement.dates': ('3.1 Dates of Engagement', 'Reuse the Document History month/year, as explicitly requested by the report owner; retain yellow visual verification.'),
     'engagement.customer_contacts[].name': ('3.2.1 Customer personnel / Name', 'Ask for the confirmed customer participants; never infer from operating-system accounts or e-mail recipients.'),
     'engagement.customer_contacts[].role': ('3.2.1 Customer personnel / Role\\Title', 'Ask for each participant\'s role/title; keep it paired with the name.'),
-    'engagement.sas_contacts[].name': ('3.2.2 SAS personnel / Name', 'Ask for confirmed SAS participants; document authorship does not establish participation.'),
+    'engagement.sas_contacts[].name': ('3.2.2 SAS personnel / Name', 'Prefer confirmed SAS participants. Use the collected document author when no participants were supplied.'),
     'engagement.sas_contacts[].role': ('3.2.2 SAS personnel / Role\\Title', 'Ask for each SAS participant\'s role/title; do not assume Technical Consultant.'),
     'engagement.deployment_summary': ('3.3 Environment summary', 'Original standard text; replace only environment and SAS version using project identity and installation evidence.'),
     'engagement.preparation_summary': ('3.3 Planning and preparation', 'Original standard text; replace only customer and environment.'),
@@ -57,6 +57,14 @@ class EngagementData:
         record = explicit_record(self.resolver, key)
         value = record.get('value')
         if value is None:
+            if kind == 'sas_contacts' and record['status'] == 'not_found' and key not in self.resolver.manual:
+                from .web_editing import appended_rows
+                author = explicit_record(self.resolver, 'document.author')
+                if (isinstance(author.get('value'), str) and author['value'].strip()
+                        and author.get('fact_ids') and not appended_rows(self.resolver, kind)):
+                    return [{key+'[].name': dict(author, mapped_from='document.author',
+                                                 derivation=FIELDS[key+'[].name'][1]),
+                             key+'[].role': missing(FIELDS[key+'[].role'][1])}]
             return []
         # The portable collector stores a single environment-scoped list; the
         # workstation also accepts structured, attributed JSON answers.
@@ -129,18 +137,19 @@ class EngagementData:
         return result
 
     def media_revision(self):
-        """Ship-event revision of every order recorded by the installed registry.
+        """Ship-event revision of each installed or uniquely configured order.
 
         A licence, plan or arbitrary depot order alone cannot attribute media
         to this installation. Keep the media revision distinct from SYSVLONG4.
         """
         from .report import ACCEPTED, _source_record
-        installed = [f for f in self.resolver.facts if f.get('key') == 'software_order.order_number'
-                     and f.get('evidence_class') == 'installation_registry' and f.get('status') in ACCEPTED
-                     and f.get('value') and f.get('source')]
+        from .software_order import report_orders, preferred_media
+        installed = report_orders(self.resolver)
+        if any(f['status'] == 'conflict' for f in installed):
+            return missing('Resolve conflicting installation orders before attributing media.', 'conflict')
         release = self.installed_release()
         if not installed or not release.get('value'):
-            return missing('Revision needs order.xml ship_event linked to the installed registry order and maintenance level.')
+            return missing('Revision needs order.xml ship_event linked to the deployment order and maintenance level.')
         maintenance = re.search(r'TS1M\d+$', release['value'])
         if maintenance is None:
             return missing('The installed maintenance level is not known; media revision cannot be attributed.')
@@ -152,6 +161,7 @@ class EngagementData:
                 by_source.setdefault(fact['source']['source_id'], []).append(fact)
         expected = {str(f['value']) for f in installed}
         revisions, evidence, contexts, covered = set(), list(installed), [], set()
+        matching = []
         for facts in by_source.values():
             values = {key: {str(f['value']) for f in facts if f['key'] == key}
                       for key in ('order.number', 'order.maintenance', 'order.ship_event')}
@@ -161,6 +171,11 @@ class EngagementData:
                 continue
             candidates = values['order.ship_event']
             if not candidates or any(not re.fullmatch(r'940_\d{2}w(?:0[1-9]|[1-4]\d|5[0-3])', v, re.I) for v in candidates):
+                continue
+            matching.append((facts, values, candidates))
+        for facts, values, candidates in matching:
+            eligible = [fs[0] for fs, vs, _ in matching if vs['order.number'] == values['order.number']]
+            if facts[0] not in preferred_media(eligible):
                 continue
             covered.update(values['order.number'])
             revisions.update(v.lower() for v in candidates)

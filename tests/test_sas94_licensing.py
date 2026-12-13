@@ -104,8 +104,8 @@ def test_targeted_and_full_generation_share_rules_and_preserve_other_pages(tmp_p
         assert before[:x[s][0]]==after[:y[s][0]] and before[x[e-1][1]:]==after[y[e-1][1]:]
         nodes=list(etree.fromstring(after).find('w:body',NS))[s:e]; text=''.join(text_of(n) for n in nodes)
         assert '14DEC2026' in text and 'Rev. 940_26w38' in text and 'Por confirmar' not in text
-        assert text.count('To be confirmed')==1
-        assert sum(len(n.xpath('.//w:highlight[@w:val="yellow"]',namespaces=NS)) for n in nodes)==1
+        assert 'Contracts Site Number' not in text and 'To be confirmed' not in text
+        assert sum(len(n.xpath('.//w:highlight[@w:val="yellow"]',namespaces=NS)) for n in nodes)==0
     with pytest.raises(FileExistsError): revise_licenses(bundle,base,revised)
 
 
@@ -120,6 +120,10 @@ def test_targeted_revision_can_add_a_tier_without_changing_following_xml(tmp_pat
     inputs=tmp_path/'input'; original=data(inputs); base=tmp_path/'base.docx'
     generate_report(original,base)
     (inputs/'SAS94_second.txt').write_text(SID.replace('TEST01','OTHER01').replace('12345678','87654321').replace('SAS Metadata Server','Other Licensed Product'))
+    # A second supplied file alone does not establish a deployed tier.
+    second=inputs/'second'
+    second.mkdir()
+    (second/'registry.xml').write_text((inputs/'registry.xml').read_text().replace('TEST01','OTHER01'))
     extended=analyze_sources(inputs,client='Example Customer',environment='TEST')
     revised=tmp_path/'two-tiers.docx'; revise_licenses(extended,base,revised)
     with ZipFile(base) as before,ZipFile(revised) as after:

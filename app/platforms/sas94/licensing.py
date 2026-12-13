@@ -30,6 +30,57 @@ PLATFORMS = {'LIN X64': 'Linux for x64', 'LINUX X86-64': 'Linux for x64',
              'WX64': 'Microsoft Windows for x64', 'WINDOWS X64': 'Microsoft Windows for x64'}
 
 
+def deployment_orders(resolver, host=None):
+    """Registry first. A unique configured order can fill an absent registry."""
+    from .report import ACCEPTED, _host
+    installed, configured = [], []
+    for fact in resolver.facts_by_key({'software_order.order_number', 'inventory.configured_order'}):
+        owner = _host(fact)
+        if host is not None and not resolver.same_host(owner, host):
+            continue
+        if fact.get('evidence_class') == 'installation_registry' and fact['key'] == 'software_order.order_number':
+            target = installed
+        elif fact['key'] == 'inventory.configured_order' and fact.get('evidence_class') == 'file_configuration':
+            target = configured
+        else:
+            continue
+        if fact.get('status') == 'conflict' or (fact.get('status') in ACCEPTED and fact.get('value') and fact.get('source')):
+            target.append(fact)
+    result = list(installed)
+    for fact in configured:
+        owner = _host(fact)
+        local = [f for f in installed if not owner or resolver.same_host(owner, _host(f))]
+        if local:
+            if fact['status'] in ACCEPTED and any(f['value'] == fact['value'] for f in local):
+                result.append(fact)
+        elif any(f['value'] != fact['value'] for f in configured
+                 if not owner or resolver.same_host(owner, _host(f))):
+            result.append(dict(fact, status='conflict'))
+        else:
+            result.append(fact)
+    return result
+
+
+def supplied_licenses(resolver, orders, rows=None):
+    numbers = {f['value'] for f in orders}
+    if any(f['status'] == 'conflict' for f in orders):
+        return []
+    if rows is None:
+        rows = resolver.rows('licenses')
+    return [r for r in rows if r.get('evidence_class') != 'sas_session'
+            and (not numbers or r.get('order_number') in numbers)]
+
+
+def supplied_products(resolver):
+    orders = deployment_orders(resolver)
+    products = resolver.rows('licensed_products')
+    if not orders or not resolver.rows('licenses'):
+        return products
+    selected = {(r['source']['source_id'], r.get('site_number')) for r in supplied_licenses(resolver, orders)
+                if (r.get('source') or {}).get('source_id')}
+    return [r for r in products if ((r.get('source') or {}).get('source_id'), r.get('site_number')) in selected]
+
+
 class LicenseData:
     def __init__(self, resolver):
         self.resolver = resolver
@@ -42,10 +93,14 @@ class LicenseData:
                 key += (row.get('source', {}).get('source_id'),)
             grouped.setdefault(key, []).append(row)
         self.groups = [dict(rows[0], _license_rows=rows) for rows in grouped.values()]
+        self.report_groups = supplied_licenses(resolver, deployment_orders(resolver), self.groups)
+        self.report_groups.extend(g for g in self.groups if g.get('evidence_class') == 'sas_session')
 
     def describe_block(self, node, row):
         """Keep SID entitlements and SETINIT observations visibly source-specific."""
         from .report import NS
+        from .software_order import hide_site_rows
+        hide_site_rows(node, license_block=True)
         kind = row.get('evidence_class')
         if kind not in {'sas_session', 'supplied_license'}:
             return
@@ -61,12 +116,12 @@ class LicenseData:
         if runtime:
             attributes = ('site_name', 'site_number', 'platform', 'expiry_date')
             identity = [self.value(row, k).get('value') for k in attributes]
-            matching = [group for group in self.groups if group.get('evidence_class') == 'supplied_license'
+            matching = [group for group in self.report_groups if group.get('evidence_class') == 'supplied_license'
                         and all(identity) and [self.value(group,k).get('value') for k in attributes] == identity]
             for tr in node.findall('w:tr', NS):
                 label = text_of(tr.find('w:tc', NS)).strip().rstrip(':')
                 if (len(matching) == 1 and label in {'Site Name', 'Tech Support Site Number', 'Expiration Date', 'Operating System'}
-                        or label in {'Contracts Site Number','Internal Reference'}):
+                        or label == 'Internal Reference'):
                     node.remove(tr)
 
     def group(self, row):
@@ -199,24 +254,47 @@ class LicenseData:
             return missing('A real contract-site identifier is required; zero/placeholder values are not accepted.')
         return record
 
+    def _release_capture(self, fact, receipt):
+        from .registry_details import _capture
+        capture, generated = _capture(fact), _capture(receipt)
+        if (not capture or not generated or not self.resolver.same_host(capture[0], generated[0])
+                or capture[1:-1] != generated[1:-1]):
+            return False
+        if capture[-1] == generated[-1]:
+            return True
+        # Verified original-mode output can carry the collection timestamp. The
+        # receipt records generation time. Require the exact indexed output.
+        check = fact.get('validation') or {}
+        if (check.get('parser_location') != 'analysis_machine' or check.get('command_status') != 'completed'
+                or check.get('command_exit_code') != 0 or not re.fullmatch(
+                    r'gerados/registry-[0-9]{4,6}-current/DeploymentRegistry[.]txt', check.get('shell_payload') or '')):
+            return False
+        source = next((s for s in self.resolver.bundle.get('sources', [])
+                       if s['id'] == fact['source']['source_id']), {})
+        package = source.get('package') or {}
+        return bool(package.get('sha256') and package.get('integrity_verified') and any(
+            p.get('integrity_verified') and p.get('sha256') == package['sha256']
+            and p.get('collected_utc') == capture[-1] and self.resolver.same_host(p.get('hostname'), capture[0])
+            for p in self.resolver.bundle.get('collection_packages', [])))
+
     def internal_reference(self, row):
         from .report import Resolver, ACCEPTED
-        from .registry_details import GENERATION_KEYS, _capture, _generation
+        from .registry_details import GENERATION_KEYS, _generation
         from pathlib import PurePosixPath
         order = row.get('order_number')
-        registry = [f for f in self.resolver.facts if f.get('key') == 'software_order.order_number'
-                    and f.get('evidence_class') == 'installation_registry' and f.get('status') in ACCEPTED
+        registry = [f for f in self.resolver.facts_by_key({'software_order.order_number'})
+                    if f.get('evidence_class') == 'installation_registry' and f.get('status') in ACCEPTED
                     and f.get('value') == order and order]
         # Current ViewRegistry output can supply maintenance while its recorded
         # XML input supplies the order. The existing generation receipt is the
         # only permitted bridge; same host or matching order alone is not one.
         bindings, releases = [], []
-        generations = [f for f in self.resolver.facts if f.get('key') in GENERATION_KEYS
-                       and _generation(f, (f.get('scope') or {}).get('source_group'))]
+        generations = [f for f in self.resolver.facts_by_key(GENERATION_KEYS)
+                       if _generation(f, (f.get('scope') or {}).get('source_group'))]
         for installed in registry:
             source, scope = installed.get('source') or {}, installed.get('scope') or {}
             candidates = [f for f in generations
-                          if scope.get('host') == f['scope']['host']
+                          if self.resolver.same_host(scope.get('host'), f['scope']['host'])
                           and source.get('hash_basis') == 'source_content'
                           and source.get('path') == f['value']['registry']
                           and source.get('sha256') == f['value']['registry_sha256']
@@ -225,10 +303,10 @@ class LicenseData:
             if len(candidates) != 1:
                 continue
             receipt = candidates[0]
-            matched = [f for f in self.resolver.facts if f.get('key') == 'sas.release'
-                       and f.get('status') in ACCEPTED | {'conflict'}
+            matched = [f for f in self.resolver.facts_by_key({'sas.release'})
+                       if f.get('status') in ACCEPTED | {'conflict'}
                        and f.get('evidence_class') in {'installation_registry', 'formatted_registry'}
-                       and _capture(f) == _capture(receipt)
+                       and self._release_capture(f, receipt)
                        and f.get('source', {}).get('hash_basis') == 'source_content'
                        and f['source'].get('command') == receipt['source']['command']]
             if matched:
@@ -294,7 +372,7 @@ class LicenseData:
     def summary(self):
         from .cover import environment_label
         customer, environment = customer_record(self.resolver), self.resolver.pick('identity.environment')
-        platforms = [self.resolve('operating_system', row) for row in self.groups] or [missing('No licence platform supplied.')]
+        platforms = [self.resolve('operating_system', row) for row in self.report_groups] or [missing('No licence platform supplied.')]
         platform = ', '.join(dict.fromkeys(str(r.get('value') or MISSING) for r in platforms))
         value = f"{customer.get('value') or MISSING} has licensed the following SAS® Software for the {environment_label(environment['value']) if environment.get('value') else MISSING} on {platform} servers:"
         return {'value': value, 'status': 'generated' if customer.get('value') and environment.get('value') and all(r.get('value') for r in platforms) else 'partial',
@@ -307,8 +385,10 @@ class LicenseData:
 
     def mapping(self):
         fields = [{'field':'licensing.summary', 'rule':'Original standard introduction; customer/environment from collector and licensed platform from SID.', 'record':self.summary()}]
-        for row in self.groups or [{}]:
+        for row in self.report_groups or [{}]:
             for suffix, rule in FIELDS.items():
+                if suffix == 'contracts_site_number':
+                    continue
                 fields.append({'field':f"licenses[{row.get('order_number')}/{row.get('site_number')}].{suffix}",
                                'order_number':row.get('order_number'), 'technical_support_site':row.get('site_number'),
                                'rule':rule, 'record':self.resolve(suffix,row)})
@@ -373,7 +453,7 @@ def revise_licenses(bundle, base_docx, output_docx, *, manual_answers=None):
 
     for node in replacements:
         fill(node,{})
-    for index,row in enumerate(model.groups or [{}]):
+    for index,row in enumerate(model.report_groups or [{}]):
         title,table = deepcopy(reference[heading]),deepcopy(reference[heading+1])
         for node in (title,table):
             model.describe_block(node,row)

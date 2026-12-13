@@ -64,9 +64,8 @@ class SummaryData:
         return self.record(separator.join(dict.fromkeys(str(r['value']) for r in records)),records,derivation=derivation)
 
     def orders(self,host):
-        facts=[f for f in self.r.facts if f.get('key')=='software_order.order_number'
-               and f.get('evidence_class')=='installation_registry'
-               and self.r.same_host(f.get('scope',{}).get('host'),host)]
+        from .software_order import report_orders
+        facts=report_orders(self.r,host)
         if any(f.get('status')=='conflict' for f in facts):return [],missing('Installed-order observations conflict.','conflict')
         facts=[f for f in facts if f.get('status') in self.accepted and f.get('value')]
         values=sorted({str(f['value']) for f in facts})
@@ -75,24 +74,38 @@ class SummaryData:
     def order_field(self,key,host):
         orders,order_record=self.orders(host)
         if not orders:return order_record
+        from .software_order import preferred_media
         result=[]
         for order in orders:
-            identities=[f for f in self.r.facts if f.get('key')=='order.number' and f.get('value')==order
+            identities=[f for f in self.r.facts_by_key({'order.number'}) if f.get('value')==order
                         and f.get('status') in self.accepted and f.get('evidence_class')=='software_order']
             ids={f['source']['source_id'] for f in identities}
-            rows=[f for f in self.r.facts if f.get('key')==key and f.get('source',{}).get('source_id') in ids
+            rows=[f for f in self.r.facts_by_key({key}) if f.get('source',{}).get('source_id') in ids
                   and f.get('evidence_class')=='software_order']
-            valid=[f for f in rows if f.get('status') in self.accepted and f.get('value')]
+            valid=preferred_media([f for f in rows if f.get('status') in self.accepted and f.get('value')])
             if any(f.get('status')=='conflict' for f in rows) or len({str(f['value']) for f in valid})>1:
                 return missing('Matched order sources disagree for '+key,'conflict')
-            if not valid:return missing('No '+key+' in an order.xml source matching installed order '+order)
+            if not valid:
+                if key=='order.description.v' and len(orders)>1:
+                    result.append(missing('No description for this order.'))
+                    continue
+                return missing('No '+key+' in an order.xml source matching installed order '+order)
             result.append(self.record(valid[0]['value'],[order_record,*identities,*valid],derivation='Match order.xml source identity to this host\'s installed registry order.'))
+        if key=='order.description.v' and len(orders)>1:
+            known=[r for r in result if r.get('value')]
+            if not known:return missing('No matching commercial descriptions.')
+            pairs=[order+': '+(row.get('value') or MISSING) for order,row in zip(orders,result)]
+            record=self.record('\n'.join(pairs),[order_record,*known],derivation='Description per verified Order.')
+            if len(known)!=len(orders):record['status']='partial'
+            return record
         return self.combine(result,', ')
 
     def licence_field(self,column,host):
-        from .licensing import LicenseData
-        orders,order_record=self.orders(host)
-        if not orders:return order_record
+        from .licensing import LicenseData, deployment_orders
+        base=deployment_orders(self.r,host)
+        orders=sorted({f['value'] for f in base if f['status'] in self.accepted})
+        if not orders or any(f['status']=='conflict' for f in base):return missing('No unambiguous host-bound licence order.')
+        order_record=self.record(', '.join(orders),base)
         model=LicenseData(self.r);records=[]
         for order in orders:
             groups=[g for g in model.groups if g.get('order_number')==order]
@@ -119,7 +132,7 @@ class SummaryData:
 
     def resolve(self,name,host):
         key=f'servers[{host}].summary.{name}'
-        if key in self.r.manual or any(f.get('key')==key for f in self.r.facts):
+        if key in self.r.manual or self.r.facts_by_key({key}):
             from .document_history import explicit_record
             explicit=explicit_record(self.r,key)
             if explicit['status']!='not_found':return explicit
@@ -194,7 +207,18 @@ class SummaryData:
             if isinstance(home.get('value'),str) and home['value'].startswith('/'):
                 suffix={'sas_hotfix_directory':'/InstallMisc/HotFixes','sas_executable':'/SASFoundation/9.4/sas',
                         'sas_configuration_file':'/SASFoundation/9.4/sasv9.cfg'}[name]
-                return dict(home,value=home['value'].rstrip('/')+suffix,status='inferred',method='derived',highlight=True,
+                path=home['value'].rstrip('/')+suffix
+                if name=='sas_configuration_file':
+                    captures=[f for f in self.r.facts_by_key({'inventory.collection_files'})
+                              if f.get('status') in self.accepted and f.get('evidence_class')=='collection_inventory'
+                              and self.r.same_host(f.get('scope',{}).get('host'),host)
+                              and isinstance(item:=f.get('value'),dict) and item.get('rule')=='foundation_cfg'
+                              and self.r.same_host(item.get('host'),host) and item.get('path')==path
+                              and item.get('status')=='completed' and item.get('content_status')=='original'
+                              and re.fullmatch(r'[0-9a-f]{64}',item.get('sha256') or '')]
+                    if captures:
+                        return self.record(path,captures,derivation='Original Foundation file captured on this host. Active use unverified.')
+                return dict(home,value=path,status='inferred',method='derived',highlight=True,
                             derivation=GUIDANCE[name],validation={'status':'not_verified'},
                             path_basis='conventional_path_from_evidenced_sashome',
                             reason='Report-owner default; existence and active use have not been verified.')

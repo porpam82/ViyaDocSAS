@@ -37,7 +37,7 @@ def inputs(*,fqdn_hostname=False,configured_fqdn=None,alias_status=None):
 
 def test_exact_observed_short_name_recovers_installer_location_with_identity_provenance(tmp_path):
     evidence=inputs();before=deepcopy(evidence)
-    assert not Resolver(evidence,{}).same_host('node-a',HOST)
+    assert Resolver(evidence,{}).same_host('node-a',HOST)
     values=DistributionData(Resolver(evidence,{})).host(HOST)['values']
     assert values['media_location']['value']=='/installation/depot'
     assert values['media_location']['recorded_hostname']=='node-a'
