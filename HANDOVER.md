@@ -1,5 +1,69 @@
 # ViyaDocSAS handover · 13 December 2026
 
+## Visual Analytics applicability and CI · 13 December 2026
+
+- Actions 49166546017 on `ddf6627` finished with 4,641 passed, one failed,
+  nine skipped and three deselected. The sole failure was a test assertion
+  after synthetic DOCX generation. It cannot explain the production failure.
+- Updated the TOC test to require the parent solution heading and SAS Training
+  while excluding the unevidenced Visual Analytics subsection. The positive
+  configuration test checks its heading and all nine cells. Both section
+  applicability tests passed. The corrected document validation test passed
+  in 3.31 seconds with its normal isolated synthetic DOCX fixture. The previous
+  41 diagnostic and 18 review checks remain recorded below, for 62 focused
+  passes. Production regeneration is reserved for the owner.
+- Release commits include the CI correction `65a2a47`, private worker
+  diagnostics `1fa547b` and review consistency changes `0aa2b65`.
+  Collector v5.2.61 and processing limits remain unchanged.
+
+## Legacy commercial evidence and review consistency · local, 13 December 2026
+
+- No missing-file blocker found for v5.2.58 without order.xml, order_ext.xml
+  or soi.html. Empty and registry-backed synthetic inputs retained unknown
+  commercial values, installed maintenance and available order data. Checked
+  the original Software Order table fragment, highlight validation and publication
+  path conversion. Legitimate missing fields produce validation warnings. No
+  Software Order, licensing or Collector changes.
+- The detail view reads the last published extraction plus current answers.
+  Revision 4 never published. The 516 count therefore cannot measure that
+  attempt. Optional omissions were counted and the label filter discarded
+  configuration filenames containing punctuation. Both are corrected locally.
+- Missing saved resource and configuration entries now use the Word models
+  against saved evidence. Preserve shared Plan/Depot origin, local failures,
+  explicit answers and stable keys. Supplied SID evidence stays on its source
+  host and cannot prove which SID was applied. Reuse Word applicability for
+  web application and VA gaps. No persisted records or versions rewritten.
+- 18 focused checks passed, including seven new synthetic cases. No complete
+  document, collection or production processing. The 41 earlier diagnostic
+  checks were retained without repetition. Actions 49166546017 remained in
+  progress at the single check. Exact revision 4 exception, the production
+  breakdown of the 516 records and the revised live count remain unverified.
+
+## Revision 4 investigation and local worker diagnostics · 13 December 2026
+
+- Production on `ddf6627` reported a Word-stage failure after extraction and
+  before worker verification. The request and last poll were 384 seconds apart.
+  Exact worker duration and exception remain unknown. Coolify exposes container
+  logs and the /data mount definition. No authorised file or SQL interface was
+  available to read the job, audit rows or attempt artifacts. The old child
+  discarded stderr and persisted only a generic failure category for this path.
+  No confirmed timeout, memory failure, pagination failure or regression.
+- Word v1 remains published. The logo warning comes from its published metadata.
+  The 516 fields count missing, review, not_found and conflict records in the
+  existing review catalogue. Neither observation establishes the cause.
+- Local changes only. Administrators can inspect future report.failed details
+  in the private SQLite audit and parent worker logs. Check revision, stage,
+  substage, elapsed milliseconds, exception class, bounded reason and application
+  file/line locations, and signed worker exit status. A handled failure can exit
+  zero. Abrupt exits retain the last checkpoint without a Python traceback.
+  Raw streams, source text, customer values and exception payloads stay excluded.
+  No database migration or frontend diagnostic endpoint.
+- 41 focused synthetic cases passed, including SAS 9.4 adapter failure, caught
+  pagination error, SIGKILL, timeout, disk limits, recovery, retry, preservation
+  of prior Word bytes and frontend confidentiality. Actions 49166546017 was
+  still in progress at the single requested check. No production retry, report
+  behaviour change, Collector change, timeout increase or deployment.
+
 ## Configured service inventory and release · 13 December 2026
 
 Supersedes item 11 below. The earlier projection required controller proof for
