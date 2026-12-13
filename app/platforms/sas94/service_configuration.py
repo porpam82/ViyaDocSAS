@@ -73,7 +73,90 @@ def local_control_files(model, host):
             yield value['path'], label, {**fact, 'status': 'confirmed'}
 
 
-def startup_rows(model, host):
+# Independent local configuration markers for recognised service controls.
+# Session launchers, sample scripts and installed bundles do not qualify.
+CONFIGURATION_FILES = {
+    'MetadataServer.sh': 'sasv9.cfg', 'ObjectSpawner.sh': 'metadataConfig.xml',
+    'OLAPServer.sh': 'sasv9.cfg', 'ConnectSpawner.sh': 'metadataConfig.xml',
+    'SchedulingServer.sh': 'sasv9.cfg', 'DeploymentTesterServer.sh': 'Config/DefaultServices.xml',
+    'RemoteServices.sh': 'wrapper.conf', 'tcruntime-ctl.sh': 'conf/server.xml',
+    'httpdctl': 'conf/httpd.conf', 'hq-agent.sh': 'conf/agent.properties',
+    'hq-server.sh': 'conf/hq-server.conf', 'activemq': 'conf/activemq.xml',
+    'webinfdsvrc.sh': 'data/postgresql.conf', 'aacmndbsvrc.sh': 'data/postgresql.conf',
+    'dcmcomdsvrc.sh': 'data/postgresql.conf',
+}
+
+
+def configured_services(model, host, existing):
+    """Same capture, configuration level, instance and independent settings."""
+    from pathlib import PurePosixPath
+    from .startup_declarations import _Evidence
+    from .remaining_data import rec
+    from .engagement import missing
+
+    evidence = _Evidence(model, host)
+    for path, label, file in local_control_files(model, host):
+        if path in existing or file.get('key') != 'inventory.collection_files':
+            continue
+        capture = evidence.capture(file)
+        item = file['value']
+        if (not capture or item.get('host') != capture[-1] or item.get('collected_utc') != capture[-2]
+                or item['bytes'] <= 0 or str(item.get('rule')).startswith('lifecycle_')):
+            continue
+        # Older discovery inventories can prove a path without script bytes.
+        script = evidence.file(capture, path)
+        if not script and (file.get('evidence_class') != 'collection_inventory' or item.get('rule') != 'discovery_inventory' or item.get('sha256')):
+            continue
+        control = PurePosixPath(path)
+        if any(part.casefold() in {'script_templates', 'examples', 'samples'} for part in control.parts):
+            continue
+        instance = []
+        root = control.parent
+        name = control.name
+        if root.name == 'bin':
+            root = root.parent
+            name = name.removesuffix('.sh') if name in {'httpdctl.sh','activemq.sh'} else name
+        marker = CONFIGURATION_FILES.get(name)
+        if name == 'geode-locator.sh':
+            # Bind a shared Geode configuration to the exact configured instance.
+            base = root.parent.parent
+            if not root.name.startswith('ins_'):
+                continue
+            for directory in model.r.facts:
+                match = re.fullmatch(r'configuration[.](cache_locator[.]\d+)[.]directory', directory['key'])
+                if not match or directory.get('value') != str(base) or evidence.capture(directory) != capture:
+                    continue
+                source = directory['source']
+                if (directory['status'] not in model.scope.accepted
+                        or PurePosixPath(source['path']).name != 'appserver.properties'):
+                    continue
+                ports = [port for port in model.r.facts_by_key({'configuration.' + match[1] + '.port'})
+                         if (port.get('source') or {}).get('source_id') == source['source_id']
+                         and port['status'] in model.scope.accepted and evidence.capture(port) == capture]
+                if {str(port.get('value')) for port in ports} == {root.name[4:]}:
+                    instance = [directory, *ports]
+                    root, marker = base, 'config/gemfire.properties'
+                    break
+        if not marker:
+            continue
+        config = evidence.file(capture, str(root / marker))
+        if not config or not config['value']['bytes']:
+            continue
+        level = next((p for p in root.parents if any(
+            evidence.file(capture, str(p / anchor)) for anchor in ('sas.servers', 'level_env.sh'))), None)
+        if not level:
+            continue
+        kind = rec(label, [file, config, *instance], 'Local service control and instance configuration. Startup unverified.')
+        kind.update(membership_basis='configured_instance', runtime_tested=False)
+        location = rec(path, file, 'Observed local control path. Executability unverified.')
+        location.update(configuration_level=str(level), mapping_basis='configured_instance',
+                        declaration_capture=list(capture), observed_script_sha256=item.get('sha256'))
+        existing.add(path)
+        yield {'type':kind, 'script':location, 'operands':missing('Public operands unverified.'),
+               'run_as':missing('Execution account unverified.'), 'depends_on':missing('Dependencies unverified.')}
+
+
+def _members(model, host):
     """Startup membership, or explicitly authorized provisional review, plus Agent."""
     from pathlib import PurePosixPath
     from .remaining_data import rec, unique
@@ -155,6 +238,9 @@ def startup_rows(model, host):
         model.issues.append({'section':'services','host':host,
                              'kind':'incomplete_startup_coverage','reason':reason})
 
+    if not complete and not provisional:
+        rows.extend(configured_services(model,host,{row['script'].get('value') for row in rows}))
+
     # Explicit owner rule: the separately installed Deployment Agent also belongs
     # here. A registry entry may establish its name, but never invent agent.sh.
     agents=[(path,evidence) for path,label,evidence in local_control_files(model,host)
@@ -179,6 +265,37 @@ def startup_rows(model, host):
             'run_as':missing('Deployment Agent service account not established.'),
             'depends_on':missing('Deployment Agent dependencies not established.')})
 
+    # An active/enabled, host-scoped Grid service unit is an independent
+    # startup controller. Do not promote generic process or launcher listings.
+    for unit in model.r.rows('services',host):
+        path=unit.get('executable')
+        if (unit.get('status') not in model.scope.accepted or unit.get('evidence_class')!='live_system'
+                or not model.scope.belongs(unit.get('scope',{}).get('host'),host)
+                or not absolute(path) or not unit.get('FragmentPath')
+                or not (unit.get('ActiveState')=='active' or unit.get('UnitFileState')=='enabled')
+                or any(r['script'].get('value')==path for r in rows)):
+            continue
+        name=unit.get('Id') or unit.get('name') or ''
+        executable=PurePosixPath(path).name
+        if executable in {'lsf_daemons','lsf','lsfd'}:
+            lsf=True
+        elif executable in {'jstartup','js','js_daemons'} and re.search(r'process[-_.]?manager|^js[.]service$',name,re.I):
+            lsf=False
+        else:
+            continue
+        from .component_scope import identified_component
+        components=[c for c in model.r.inventory.get('discovered_components',[])
+                    if c.get('type')==('lsf_cluster' if lsf else 'process_manager')
+                    and model.scope.belongs(c.get('scope',{}).get('host'),host)
+                    and identified_component(c,model.scope.accepted)]
+        if not components:continue
+        label='LSF' if lsf else 'Process Manager'
+        rows.append({'type':rec(label,[unit,*components],'Local Grid component and service manager unit.'),
+                     'script':rec(path,unit,'Exact service unit executable.'),
+                     'operands':missing('No verified public operands.'),
+                     'run_as':missing('Effective service account unverified.'),
+                     'depends_on':missing('Unit dependencies unverified.')})
+
     from .service_details import enrich
     enrich(model,host,rows)
 
@@ -192,7 +309,7 @@ def startup_rows(model, host):
                if r.get('status') in model.scope.accepted
                and model.scope.belongs(r.get('scope',{}).get('host'),host)
                and path in {r.get('script_location'),r.get('init_script'),r.get('executable')}]
-        if units and result['script'].get('mapping_basis') == 'static_declared_reference':
+        if units and result['script'].get('mapping_basis') in {'static_declared_reference', 'configured_instance'}:
             from .startup_declarations import _Evidence
             if declared_evidence is None:
                 declared_evidence = _Evidence(model, host)
@@ -202,6 +319,8 @@ def startup_rows(model, host):
                 units = []
             else:
                 units = [unit for unit in units if declared_evidence.capture(unit) == capture]
+        if units:
+            result['script']['service_units']=sorted({u['Id'] for u in units if u.get('Id')})
         for key in ('run_as','depends_on'):
             candidates=[]
             for unit in units:
@@ -215,10 +334,39 @@ def startup_rows(model, host):
                     result[key]['service_manager_account'] = rec(candidates[0][0], [r for _, r in candidates],
                         'Configured account executing the exact service entry point; may differ from the effective child account.')
                     continue
+                if result[key].get('status') in {'conflict','provided'}:
+                    continue
                 result[key]=rec(candidates[0][0],[r for _,r in candidates],
                                 'Exact same-host executable match; systemd requirement/wish/order labels retained.')
-    from .service_order import exclude, order
+                if key=='depends_on':
+                    result[key]['after_units']=sorted({name for _,unit in candidates for name in (unit.get('After') or '').split()})
+            elif candidates:
+                if result[key].get('status')=='provided' or result[key].get('mapping_basis')=='observed_effective_process_identity':
+                    continue
+                result[key]=dict(missing('Conflicting unit observations.', 'conflict'),
+                                 candidates=[rec(v,u) for v,u in candidates],highlight=True)
+                model.issues.append({'section':'services','host':host,'kind':'conflicting_unit_observations','field':key})
+    from .service_order import exclude
+    return exclude(model, host, unique(rows))
+
+
+def startup_rows(model, host):
+    # Resolve each machine once before joining cross-machine prerequisites.
+    from .service_order import order
     from .service_dependencies import apply_documented_dependencies
-    retained = order(model, host, exclude(model, host, unique(rows)))
-    apply_documented_dependencies(model, host, retained)
-    return retained
+    if not hasattr(model, '_service_members'):
+        model._service_members = {}
+        for machine in model.r.hosts:
+            owner = machine.get('hostname') or machine.get('fqdn')
+            if owner and owner not in model._service_members:
+                model._service_members[owner] = _members(model, owner)
+    members = model._service_members
+    if host not in members:
+        members[host] = _members(model, host)
+    rows = members[host]
+    levels = {}
+    for row in rows:
+        levels.setdefault(row['script'].get('configuration_level'), []).append(row)
+    for group in levels.values():
+        apply_documented_dependencies(model, host, group)
+    return order(model, host, rows)

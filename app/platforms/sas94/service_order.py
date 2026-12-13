@@ -54,9 +54,19 @@ def order(model, host, rows):
     edges = {i: set() for i in range(len(rows))}
     for i, row in enumerate(rows):
         dependency = row['depends_on']
+        # Only an exact, local After relationship defines unit ordering.
+        for unit in dependency.get('after_units', []):
+            edges[i].update(j for j, candidate in enumerate(rows)
+                            if unit in candidate['script'].get('service_units', []))
         # Do not treat arbitrary source prose/systemd units as service names.
-        for name in dependency.get('display_value', '').splitlines():
+        names = dependency.get('ordering_targets')
+        if names is None:
+            names = [] if dependency.get('dependency_assessment') == 'unknown' else dependency.get('display_value', '').splitlines()
+        for name in names:
             matched = targets(name)
+            level = row['script'].get('configuration_level')
+            if level and dependency.get('mapping_basis') == 'sas94_documented_dependencies':
+                matched = [j for j in matched if rows[j]['script'].get('configuration_level') == level]
             if not matched:
                 model.issues.append({'section': 'services', 'host': host, 'kind': 'unlisted_prerequisite',
                     'service': labels[i], 'prerequisite': name,
@@ -66,6 +76,7 @@ def order(model, host, rows):
         row['type']['presentation_order'] = {
             'basis': 'Named prerequisite rows first; sourced preferred sequence breaks ties. Not runtime validation.',
             'prerequisite_rows': [labels[j] for j in sorted(edges[i])],
+            'remote_prerequisites': dependency.get('remote_prerequisites', []),
             'sources': [f['source'] for f in preferences] + dependency.get('sources', [])}
     pending = set(edges)
     ordered = []

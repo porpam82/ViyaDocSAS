@@ -34,7 +34,7 @@ def selected_delegate_operands(model, host, row, evidence):
     script = row['script']
     path = script.get('value')
     if (not isinstance(path, str) or not WRAPPER.fullmatch(path) or re.search(r'\s',path)
-            or script.get('mapping_basis') != 'static_declared_reference'):
+            or script.get('mapping_basis') not in {'static_declared_reference','configured_instance'}):
         return None
     capture = tuple(script.get('declaration_capture') or ())
     wrapper = evidence.file(capture, path, script.get('observed_script_sha256'))

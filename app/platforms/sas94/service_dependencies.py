@@ -25,10 +25,10 @@ NO_LISTED = {METADATA, DATA, 'SAS JMS Broker', 'SAS Web Server Configuration',
 
 
 def apply_documented_dependencies(model, host, rows):
-    from .service_configuration import local_control_files
     # Limit the guide to actual 9.4 releases with host-bound version evidence.
     versions = [fact for fact in model.r.facts if fact.get('key') in {'sas.version', 'sas.release'}
                 and model.scope.belongs(fact.get('scope', {}).get('host'), host)
+                and fact.get('evidence_class') != 'planned_configuration'
                 and isinstance(fact.get('value'), str) and fact.get('status') == 'confirmed'
                 and re.fullmatch(r'(?:9[.]0?4(?:[.]\d+)?|94)(?:M\d+(?:P\d+)?)?', fact['value'], re.I)]
     if not versions:
@@ -38,20 +38,25 @@ def apply_documented_dependencies(model, host, rows):
         name = row['type'].get('value')
         if name and row['script'].get('value') and row['type'].get('status') in model.scope.accepted:
             installed.setdefault(name.split(': ', 1)[0], row['type'])
+    local = set(installed)
     local_cache = CACHE in installed
     local_web = WEB in installed
     local_job_runner = DIP in installed
     # A configured service may be on another supplied tier. Keep dependencies
     # at product level: the guide does not identify a particular peer instance.
-    for machine in model.r.hosts:
-        remote = machine.get('hostname') or machine.get('fqdn')
-        if remote and not model.scope.belongs(remote, host):
-            for _, name, evidence in local_control_files(model, remote):
+    for remote, members in getattr(model, '_service_members', {}).items():
+        if model.scope.belongs(remote, host):
+            continue
+        for member in members:
+            evidence = member['type']
+            name = evidence.get('value')
+            if name and evidence.get('status') in model.scope.accepted and member['script'].get('value'):
                 installed.setdefault(name.split(': ', 1)[0], evidence)
     for row in rows:
         dependency = row['depends_on']
         name = (row['type'].get('value') or '').split(': ', 1)[0]
-        if not name or dependency.get('value') or dependency.get('status') == 'conflict':
+        if (not name or row['type'].get('status') not in model.scope.accepted
+                or dependency.get('value') or dependency.get('status') == 'conflict'):
             continue
         required = PREREQUISITES.get(name, ())
         sources = [versions[0], row['type']]
@@ -71,8 +76,14 @@ def apply_documented_dependencies(model, host, rows):
                 text += '\nStart Cache Locator first to avoid log errors.'
                 sources.append(installed[CACHE])
         else:
+            for target in required:
+                if target not in installed:
+                    model.issues.append({'section':'services','host':host,'kind':'unlisted_prerequisite',
+                                         'service':name,'prerequisite':target})
             dependency['display_value'] = 'Not established'
             dependency['dependency_assessment'] = 'unknown'
             continue
         row['depends_on'] = rec(text, sources, 'SAS 9.4 documented dependency guidance for installed components; local unit dependencies take precedence.')
+        row['depends_on']['ordering_targets'] = [target for target in required if target in local]
+        row['depends_on']['remote_prerequisites'] = [target for target in required if target not in local]
         row['depends_on'].update(mapping_basis='sas94_documented_dependencies', documentation=GUIDE, runtime_tested=False)

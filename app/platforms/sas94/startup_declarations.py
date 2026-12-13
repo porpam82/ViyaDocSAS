@@ -961,6 +961,7 @@ def declared_startup_rows(model, host):
                     cells['script']['existence_verified'] = True
                     cells['script']['observed_script_sha256'] = inventory['value']['sha256']
                     cells['script']['declaration_capture'] = list(controller.capture)
+                    cells['script']['configuration_level'] = str(PurePosixPath(controller.path).parent)
                     cells['run_as'] = missing('A declared controller reference does not establish the service execution account.')
                     cells['depends_on'] = missing('Declared call order and guards do not establish service dependencies.')
                     results.append((controller.capture, cells))
