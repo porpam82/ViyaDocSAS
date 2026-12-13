@@ -216,10 +216,14 @@ class Resolver:
         rows = self.inventory.get(family, [])
         return [r for r in rows if host is None or self.same_host(_host(r), host)]
 
+    def facts_by_key(self, keys):
+        if self._facts_by_key is not None and self.facts is self._indexed_fact_list:
+            return self._indexed_facts(self._facts_by_key, keys)
+        return [f for f in self.facts if f.get('key') in keys]
+
     def pick(self, keys, host=None):
         keys = {keys} if isinstance(keys, str) else set(keys)
-        facts = self.facts if self._facts_by_key is None or self.facts is not self._indexed_fact_list else self._indexed_facts(self._facts_by_key, keys)
-        candidates = [f for f in facts if f.get('key') in keys and (host is None or self.same_host(_host(f), host))]
+        candidates = [f for f in self.facts_by_key(keys) if host is None or self.same_host(_host(f), host)]
         valid = [f for f in candidates if f.get('status', 'confirmed') in ACCEPTED and f.get('value') not in (None, '', [])]
         values = {_printable(f['value']) for f in valid}
         if len(values) > 1:

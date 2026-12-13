@@ -249,3 +249,17 @@ def test_generation_reuses_section_models_without_changing_complete_mappings(tmp
         assert len(renderings) == 2 and len(mappings) == 1
         assert renderings[0] is renderings[1] is mappings[0]
         assert generated[key] == model_type(Resolver(bundle, {})).mapping()
+
+
+def test_cross_host_checks_use_index_and_recheck_alias_status():
+    from app.platforms.sas94.key_configuration import ConfigurationData
+    alias = dict(fact('alias', 'system.host_aliases', ['other']), evidence_class='operator_assertion')
+    rows = CountedList([alias, fact('noise', 'noise')])
+    model = ConfigurationData(resolver(rows, indexed=True))
+    scans = rows.scans
+    for _ in range(50):
+        assert model.belongs('other', 'node')
+        assert not model.belongs('remote', 'node')
+    alias['status'] = 'conflict'
+    assert not model.belongs('other', 'node')
+    assert rows.scans == scans

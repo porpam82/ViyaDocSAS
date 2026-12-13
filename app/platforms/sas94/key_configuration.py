@@ -55,8 +55,8 @@ class ConfigurationData:
             return False
         if self.r.same_host(candidate, host):
             return True
-        aliases = [f for f in self.r.facts if f.get('key') == 'system.host_aliases'
-                   and f.get('evidence_class') in {'operator_assertion', 'manual_user'}
+        aliases = [f for f in self.r.facts_by_key({'system.host_aliases'})
+                   if f.get('evidence_class') in {'operator_assertion', 'manual_user'}
                    and f.get('status') in self.accepted and self.r.same_host(f.get('scope', {}).get('host'), host)
                    and isinstance(f.get('value'), list)]
         if any(str(candidate).casefold().rstrip('.') in {str(a).casefold().rstrip('.') for a in f['value']} for f in aliases):
