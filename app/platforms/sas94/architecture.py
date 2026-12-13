@@ -194,7 +194,7 @@ class ArchitectureData:
                             if supplied_roles:
                                 rec['resolution'] = {'type':'explicit_manual_roles','previous':deepcopy(role_rows)}
                             roles.append(rec)
-            from .component_scope import identified_component
+            from .component_scope import component_reference, identified_component
             components = []
             for row in r.inventory.get('discovered_components', []):
                 state = identified_component(row, self.accepted)
@@ -208,7 +208,7 @@ class ArchitectureData:
             if not supplied_roles:
                 for label, observations in grouped.items():
                     existing = next((record for record in roles if record['value'] == label), None)
-                    evidence = [row for row, _ in observations]
+                    evidence = [component_reference(row) for row, _ in observations]
                     record = dict(self.record(label, evidence, derivation=
                         'Identified local component markers or explicitly attributed process evidence; '
                         'no service-health or complete-deployment claim.'),
@@ -228,10 +228,10 @@ class ArchitectureData:
             for row, _ in components:
                 level = (row.get('paths') or {}).get('level')
                 if isinstance(level, str) and level.startswith('/') and not any(rec['value'] == level for rec in levels):
-                    levels.append(self.record(level, [row], derivation='Configuration level recorded for an identified local component.'))
+                    levels.append(self.record(level, [component_reference(row)], derivation='Configuration level recorded for an identified local component.'))
             coverage = (self.record('Local roles evidenced: ' + ', '.join(sorted(grouped)) +
                                    '. Exhaustive installation coverage is not established.',
-                                   [row for row, _ in components], derivation=
+                                   [component_reference(row) for row, _ in components], derivation=
                                    'Positive source-qualified placement; component collection status is retained without declaring complete discovery.')
                         if components else missing('Local Metadata, Object Spawner, Workspace and other service placements require component-specific configuration/Metadata associations; registry and licence names are insufficient.'))
             result.append({'hostname': identity,

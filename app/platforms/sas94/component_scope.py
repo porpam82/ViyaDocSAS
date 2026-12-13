@@ -42,6 +42,11 @@ def runtime_binding(row, *, within=None):
                for link in row.get('processes', []))
 
 
+def component_reference(row):
+    """Cite the registered fact. Nested 'sources' are raw discovery observations."""
+    return {key: row[key] for key in ('source', 'fact_id', 'status', 'evidence_class') if key in row}
+
+
 def identified_component(row, accepted):
     """Return placement state for a local, source-qualified component only.
 

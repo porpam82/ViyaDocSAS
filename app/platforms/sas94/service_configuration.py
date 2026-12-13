@@ -283,14 +283,15 @@ def _members(model, host):
             lsf=False
         else:
             continue
-        from .component_scope import identified_component
+        from .component_scope import component_reference, identified_component
         components=[c for c in model.r.inventory.get('discovered_components',[])
                     if c.get('type')==('lsf_cluster' if lsf else 'process_manager')
                     and model.scope.belongs(c.get('scope',{}).get('host'),host)
                     and identified_component(c,model.scope.accepted)]
         if not components:continue
         label='LSF' if lsf else 'Process Manager'
-        rows.append({'type':rec(label,[unit,*components],'Local Grid component and service manager unit.'),
+        markers = [component_reference(c) for c in components]
+        rows.append({'type':rec(label,[unit,*markers],'Local Grid component and service manager unit.'),
                      'script':rec(path,unit,'Exact service unit executable.'),
                      'operands':missing('No verified public operands.'),
                      'run_as':missing('Effective service account unverified.'),
