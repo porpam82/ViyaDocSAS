@@ -182,7 +182,11 @@ def test_normal_generation_contains_no_postprocessing_dependency_for_property_or
     assert all(row['type'] == 'hyperlink' for row in field_audit['external_relationships'])
     assert all(value.text not in {'?'} for _, link, _ in entries(body) for value in link.iter('{'+W+'}t'))
     cache = [label_cache(link)[1] for _, link, _ in entries(body)]
-    assert 'SAS Visual Analytics' in cache and 'SAS Training' in cache
+    assert 'SAS Solution Configuration Information' in cache
+    assert 'SAS Training' in cache
+    # This fixture has no evidenced Visual Analytics deployment.
+    assert 'SAS Visual Analytics' not in cache
+    assert not any(text_of(p).strip() == 'SAS Visual Analytics' for p in body.findall('w:body/w:p', NS))
     assert not body.xpath('.//w:p[w:pPr/w:pStyle[@w:val="Heading2"] and not(.//w:t)]', namespaces=NS)
     chapter = next(n for n in body.find('w:body', NS) if text_of(n).strip() == 'SAS Solution Configuration Information')
     assert chapter.getprevious().tag in {'{'+W+'}tbl', '{'+W+'}bookmarkEnd'}

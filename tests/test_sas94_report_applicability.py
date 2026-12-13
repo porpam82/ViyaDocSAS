@@ -66,9 +66,12 @@ def test_optional_sections_and_publication_check():
 
 
 def test_positive_solution_and_web_evidence(tmp_path):
+    from app.documents.text_ranges import text_of
     from tests.test_sas94_solution_configuration import model as solution, server
     data=solution(tmp_path,server('A','1'))
-    assert len(render('va',data)[1]['cells'])==9
+    nodes, mapping = render('va',data)
+    assert any(text_of(node).strip() == 'SAS Visual Analytics' for node in nodes)
+    assert len(mapping['cells'])==9
     data=model(component('/level/Web/WebAppServer/Instance','web_app_server','conf/server.xml'))
     assert render('webapps',data,HOST)[1]['status']=='partial'
 
