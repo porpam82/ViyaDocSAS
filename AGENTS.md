@@ -25,3 +25,17 @@ For Lloyds, use `cases/sas94/LLoydsLex/host-identity.json`. The Production machi
 FQDN is evidenced in `Collect_Info/Prod/install.properties`, line 137. The
 existing v80/v51 delivery predates this rule and still needs that FQDN correction
 in Production; do not treat its old validation records as identity approval.
+
+## Reuse accepted SAS 9.4 behaviour
+
+Before replacing functionality, identify the existing implementation, tests,
+historical decisions and accepted output in [Report Rules](docs/sas94/REPORT_RULES.md).
+Use the Closed Single Machine report alongside the original template as a private
+functional reference. Distinguish automatic extraction from attributed manual
+confirmation. Never copy installation values. Preserve accepted behaviour across
+all applicable architectures through the shared evidence and report code.
+
+Keep SAS 9.4 Depot and Deployment Plan discovery optional and non-interactive.
+Establish contributing orders from machine installation and configuration evidence
+before joining commercial files. Keep runtime licensing independent of media.
+Preserve the origin of shared resources and legacy explicit selections.

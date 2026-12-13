@@ -1,4 +1,91 @@
-# ViyaDocSAS handover · 12 December 2026
+# ViyaDocSAS handover · 13 December 2026
+
+## Configured service inventory and release · 13 December 2026
+
+Supersedes item 11 below. The earlier projection required controller proof for
+ordinary services. Reused the host-bound inventory, startup capture checks,
+control mappings and existing field resolvers to join independent instance
+configuration. Service membership does not certify operational startup.
+
+- Private v5.2.58 section projection 4 → 28 rows (Metadata 3, Compute 11,
+  Middle Tier 14). Three five-column tables passed technical fragment checks.
+  All 28 paths observed, 21 partial operand lists, five labelled SERVERUSER
+  declarations, zero verified effective users and 24 dependency assessments
+  including documented absence of listed prerequisites. All three warnings remain.
+- Twelve branch and four sourced-effect diagnostics still limit startup evidence.
+  v5.2.61 already records bounded file guards, executable observations and the
+  conditional hadoop_env.sh presence used by level_env.sh. Validate on the next
+  real capture. No additional Collector or licensing changes.
+- Four affected tests passed (configuration, instance and capture isolation,
+  legacy paths, delegated operands). Prior 83 accepted cases retained. No full
+  document build or live collection. Baseline Actions 49047342803 succeeded.
+- Release commits a6a0f2d, fd2468d, 82e1cce and de10901 plus this documentation.
+  The download handler and checksum match the 22-file v5.2.61 distribution.
+  Only reviewed sources and synthetic tests included. Private results remain
+  untracked. Verify rollout and authenticated download separately.
+
+## Report applicability and services · 12 December 2026
+
+Reused the private Closed Single Machine decisions and original template.
+Measured in memory on preserved v5.2.58 evidence (three machines, 187,684 facts).
+These are section projections. Earlier baselines are identified where retained.
+
+| # | Status and evidence |
+|---|---|
+| 1 | Partial. Verified installed Order preserved. Matching commercial date and description absent from export. |
+| 2 | SAS participant 0 → 1 through EngagementData. Role and customer contacts require explicit input. |
+| 3 | Installed maintenance preserved. Matching commercial ship event unavailable. |
+| 4 | Existing release-backed Internal References 0 → 3 retained. Revision open. Approved hidden rows and independent licences unchanged. |
+| 5 | DistributionData resolves three historical media locations, replacing one parent with its evidenced child. Plans 1 → 3 retained. Three supplied SID paths at origin, application unproved. |
+| 6 | Existing confirmed roots 1 → 2 retained. Third root and executable/hotfix defaults unverified. JVM review highlight unchanged. |
+| 7 | ConfigurationData recovered two Foundation and four application context paths. 39 confirmed, 8 inferred and 10 missing → 45 confirmed (2/29/14). Distinct files retained. |
+| 8 | Removed scope inferred from aggregate roles and bundles. Web configuration confined to the evidenced tier. WIP data server belongs to Compute. |
+| 9 | RepositoryData retained three locations (1/0/2). Three unbound properties match existing locations and supply no extra established owner. Empty table replaced by notice. Publication check still rejects isolated headers and lost rows. |
+| 10 | Two inapplicable web tables omitted. One populated table retained. Numbered headings preserved. |
+| 11 | Partial. Service Definitions 3 → 4 populated rows (1/2/1), all with exact paths. Three Deployment Agents plus an active LSF unit. Reused startup_declarations, service_configuration, service_details, service_dependencies and service_order. Resolve local membership before remote guidance and per-level ordering. All hosts retain the incomplete inventory notice. |
+| 12 | Existing 20 → 97 ports (2/20/75) and 0 → 19 web mappings preserved. |
+| 13 | identity_data retains 16 confirmed account-purpose rows. Registry installer fallback fills omissions without listing OS users. |
+| 14 | os_groups retains six confirmed group rows (2/2/2), labelled by evidenced FQDN. |
+| 15 | remaining_sections suppresses the unsupported VA table (1 → 0). No deployed VA configuration established. LASR candidate markers alone are insufficient. |
+| 16 | RemainingData, product_urls and url_audience retain 93 deduplicated observations. Display 60 → 32, preferring external peers and retaining the dedicated Environment Manager endpoint. No live URL test. |
+
+**Service evidence boundary.** The stored controller projection lacks the
+conditional hadoop_env.sh presence observation and executable guard evidence
+for companion and child scripts. Twelve branch and four source-effect diagnostics
+remain. Inventory alone cannot prove membership. Agent dispatch operands
+remain partial. No verified LSF public operands or effective Run As values.
+Defer these capture gaps to qualified newer evidence. Do not assume v5.2.61
+will resolve every site-specific guard, helper or account.
+
+**Checks.** 83 distinct focused cases passed including Single Machine scope,
+cross-host service dependencies, guard and capture integrity, Grid units,
+effective accounts, ordering, omissions, group and URL ownership. In-memory
+XML checks covered section fragments only. No full Word build, pagination,
+live collection or full suite. Collector v5.2.61 and licensing unchanged.
+Git main at effb7fe aligned with origin/main, 44 modified tracked files including
+previous work, three untracked test files and untouched private results directory.
+Nothing staged, committed, pushed or deployed.
+
+## Collector v5.2.61 · local candidate · 12 December 2026
+
+- **Confirmed v5.2.60 export defect.** A synthetic original-mode collection reproduced missing order exports. The catalogue expected order_data directly under the selected Depot, missing a parent of Depots. SASHome candidate filtering and the catalogue omitted retained SASDeploymentManager orders. A discovery entry alone never proved export. The earlier capture gap below concerns archive contents only.
+- **Resources (5).** Removed only the Depot and Deployment Plan questions. Preserved CLI overrides, legacy selections and origin. Reused bounded discovery, XML/properties parsing, filtered file export, du and DistributionData. Resolve sas.startup.location, then Wizard preferences/logs. Check direct media or one level of children. Separate historical paths from current access and omit unavailable occupied size. Resolve plan.file with plan.dir, directory alternatives, product references, Utilities copies and Depot plans. Validate SAS structure, require independent order agreement for unbound alternatives and leave ties unresolved. Keep inaccessible original references.
+- **Orders (1, 3, 4).** Registry common/product orders and ConfigData configured objects establish scope per machine. Prefer matching retained order.xml/order_ext.xml across Deployment Manager versions, then corresponding Depot XML and explicitly labelled SOI/summary cells. Reused SoftwareOrderData, SummaryData and EngagementData. Filtered fields include number, explicit date, description, maintenance, ship event, media and SID identifiers where present. Internal Reference uses the existing installed release and matched revision rules. No timestamps as commercial dates. Licence selection unchanged. Runtime order can differ.
+- **Evidence limits.** The preserved three-machine v5.2.58 bundle yielded 76 consistent plan.file references, 444 product order observations and one corroborated deployment order. Plan coverage stayed 3/3, with three supplied and two runtime groups. Commercial files were absent from the export. Actual date, description and commercial revision remain unverified. Field coverage was exercised synthetically. Unsupported layouts, missing internal order IDs or ambiguous alternatives cannot establish commercial values or plan equivalence.
+- **Validation.** 53 focused tests passed, one optional BusyBox case skipped. Includes terminal matrix, legacy CLI and archive handling, local and complementary orders, removed and unrelated products, alternative paths, historical copies, ownership, size visibility and independent licences. Both shell syntax checks and diff checks passed. No live collection or full document generation. Previous 104-test results, 16 decisions and outstanding report work below remain in force, including deferred service inventory.
+- **Local package.** `dist/SAS94_Collector_v5.2.61.tar.gz` and adjacent `.sha256` verified. All 22 members match tracked Collector sources byte for byte. No results directories included.
+- **Git.** main at effb7fe aligned with origin/main. 31 modified tracked files including prior corrections, two untracked focused test files and the untouched private results directory. Package ignored. Nothing staged, committed, pushed or deployed.
+
+## Current local corrections · 12 December 2026
+
+- `main` at `effb7fe`, aligned with `origin/main`. Uncommitted report, test and documentation changes, including the earlier review below. New focused test file. Nothing staged. Existing private Single Machine directory remains untracked and untouched.
+- **Identity and paths (6, 12).** `Resolver.same_host` indexes unambiguous sourced Linux pairs and same-file installer evidence when uname is already qualified. No change to catalogue keys, manual answers, aliases, architecture or chapter generation. In-memory projections on the preserved three-machine v5.2.58 evidence (187,684 facts) recovered ports **20 → 97** (2/20/75), web product mappings **0 → 19** (all on Middle Tier) and confirmed SAS roots **1 → 2**. `SummaryData` confirmed **2** previously inferred Foundation configuration paths from exact local original-file inventory. This proves existence only. Executable/hotfix defaults and the third Foundation root remain unconfirmed. JVM highlighting unchanged.
+- **Order and licences (1, 3, 4).** Registry `last_order` in `$SASHOME/deploymntreg/registry.xml` agreed on one order. The new workstation projection of three hash-matched `$SASCONFIG/ConfigData/status.xml` originals returned the same identifier across 81 configured objects. `SoftwareOrderData` now resolves the number despite orderless SETINIT records. Reused `LicenseData`, commercial mail, media and registry receipt checks. Verified original-mode current output uses the package timestamp while the receipt uses generation time. Requiring the verified current payload, package, host, command and hashes recovered installed release for **0 → 3** matching Internal References. Revision remains partial. Removed redundant order Site Number and Contracts Site Number from visible order/licence rows, retaining technical support, source records and key withholding.
+- Nine supplied observations across two orders and two runtime observations remain internal. **8 → 5** displayed groups (three supplied for the installed order and two distinct runtime sites). The latter match supplied records under another order and establish no applied SID path. Runtime product rows **3/0**. Selected 34 supplied product observations, 31 distinct cover names. The same selection applies to cover validation. No environment or filename inference.
+- **Resources (5).** Reused `DistributionData` and verified package role/deferred-input flags. Three media locations remain sourced (one selected, two local installer records). Plan **1 → 3** with Metadata attribution. Three matching Depot SID paths shown once as supplied at origin, **zero** applied files established. No propagation of local SASHome, SASConfig, Grid/LSF or Process Manager paths. Identity inputs were present.
+- **Evidence limits.** No matching Depot `order_data/<order>/order.xml`, root/additional or Deployment Manager copy, `install_doc/<order>/soi.html`, attributed order mail or equivalent commercial Metadata evidence in these captures. No dedicated SOI mapping established. Order Date, description and ship-event revision remain unavailable. Existing `parse_order`, `SummaryData.order_field` and `EngagementData.media_revision` retain the order/media joins. Never substitute media time or installed maintenance. No Collector change. Defer only the v5.2.58-specific gaps described below.
+- **Validation.** 104 focused synthetic checks passed, including original template fragments, commercial attribution, conflicting and foreign evidence, timestamp guards, source ownership and Single Machine behaviour. Five generation cases excluded. Private checks were read-only projections, no complete document, Collector, full suite, deployment or CI. The earlier **597.29 s** replay remains the performance baseline.
+- **Pending at that checkpoint, superseded above.** Participant mapping (2), component ownership, distinct file rows and repository links (7–9), applicability and URL selection (10, 15–16), account and group scope (13–14), startup branches and dependencies (11, all 4.x.10, deferred). Recheck visible layout and pagination separately when authorised. Preserve the existing dynamic sections, performance, progress and non-blocking logo changes.
 
 ## Release and working tree
 
@@ -40,6 +127,29 @@
 - The architecture reports a generic Grid role. Captured `lsid` and `bhosts` identify Compute as the LSF master and an available execution host. Distinguish those roles using attributed scheduler evidence.
 - All three original FQDN captures agree with the installer records. On Compute, `uname -n` returns the FQDN. The identity gate treats the installer's paired short name as a different machine despite matching `hostname -f` and installer FQDN. Preserve the gate and distinguish aliases from machine identities. Follow `AGENTS.md` and `docs/sas94/HOST_IDENTITY.md`.
 
+### Multi-Tier review · accepted Single Machine reference
+
+The owner-supplied SAS 9.4 Pre-production Post-Engagement Implementation Report v1.00 (Closed) is the accepted functional output reference alongside `SAS94_Installation_Report_Template.docx`. Reviewed locally against the saved three-machine v5.2.58 publication, its mappings and historical section decisions. The owner’s consolidated [16-point checklist](docs/sas94/REPORT_RULES.md) now governs this review. The closed DOCX establishes presentation, not how each cell was produced. Its values and row counts are never defaults.
+
+**Original diagnosis before correction.** `evidence._adapt_collection` leaves catalogue FQDNs empty. `Resolver.same_host` consequently misses independently verified short/FQDN pairs even though the final identity gate passes. In a read-only comparison, supplying only the verified pairs to the existing resolver recovered port, web and root records. Reuse those unique host-scoped pairs for matching while retaining original scope keys, aliases, conflicts, manual answer keys and chapter order. Never infer ownership from a DNS suffix or query host. Preserve one host context per machine across all architectures.
+
+| Review topic | Evidence and smallest recommended action |
+|---|---|
+| Software Order | `SoftwareOrderData._observed` rejects the whole number field when SETINIT groups lack commercial orders. Supplying only the existing SID groups confirmed the number. Exclude runtime rows from commercial number resolution only. Keep distinct supplied groups, conflicts and runtime products. Date requires matching commercial evidence. Historical key inclusion was case-authorised. Keep withholding by default. |
+| Release revision and Internal Reference | `SummaryData.order_field` and `LicenseData.internal_reference` already join registry and matching order media. The saved inventory marks order.xml unavailable within selected roots. No matching ship event. Use existing order intake when available. Do not manufacture a revision. |
+| Site rows | Closed Word omits Contracts Site Number in order and licence tables and the redundant order Site Number, retaining support sites. The template and earlier section specs retain commercial fields. No proof of automated removal. Align visible rows and coverage in `software_order.py`, `licensing.py` and shared rendering, preserving underlying evidence and distinct support identifiers. |
+| Installation resources | `DistributionData.path/recorded_media` resolves media on all hosts. Only one selected plan, no accepted host-specific installation SID selection. Metadata-only prompting is intentional. Reuse recorded response paths or attributed answers per installation. A discovered licence file alone does not establish which SID was used. Historical plan answers were attributed. |
+| Root and technical path highlighting | Verified pairs recover Compute session SASROOT through `SummaryData.resolve`. No equivalent Foundation proof on the web tier. Two exact Foundation configuration paths are already inventoried but shown as inferred. Reuse the host-bound file evidence for existence, separately from active use. Keep unverified defaults yellow. GENERAL_SUMMARY v27 records owner confirmation. The current Collector gates several path scalars on extracts mode. |
+| Key Configuration Files | `ConfigurationData.groups/path` already produces 57 rows, 39 confirmed, 8 inferred and 10 missing. Pairing alone did not change those statuses. KEY_CONFIGURATION v34 used an owner-bound inventory. Reconcile exact component/file evidence or attributed confirmations only. |
+| Repositories | `RepositoryData.assigned/report_rows` yields three visible locations. Three properties lack established owners. Pairing alone did not add rows. Reuse AssociatedMachine and component links when supplied. Preserve the December omission rule for unresolved optional paths. The eight reference entries were sourced separately. |
+| Ports and Web Application Server | `RemainingData.ports/webapps`, `port_assignments.py` and `report_metadata.py` already implement the joins. Verified pairs matched 44 previously unmatched connection hosts and the web container. Existing methods returned 97 port rows versus 20 and 19 product mappings versus zero. These are diagnostic results, not delivery counts. Retain ownership, registry and enablement checks. Do not target the reference's 64 and 15 or substitute WAR counts. |
+| Services | `service_configuration.startup_rows` and `remaining_sections.render` still yield one populated row per machine after pairing. Saved diagnostics show unresolved controller branches and source effects on all hosts collectively. Historical SERVICE_CREATED records owner-confirmed membership and reference operands. The closed table has 11 rows with five blank dependency cells. Preserve the separate pending inventory decision below. |
+| Accounts and solution | `identity_data.py` and `account_rules.py` already produced 16 sourced account rows. Compare purpose and ownership, never transfer identities. `RemainingData.va` and `solution_configuration.py` lack confirmed solution properties here. Candidate markers do not prove applicability. Use the existing product and mode checks before filling or suppressing rows. |
+
+**History and scope.** The host catalogue, matching and order grouping behaviours trace to checkpoint `8c6b7d1`. Commit `0994c76` separated runtime licence display without resolving commercial aggregation. No later regression was established. CLI and browser share `processing.load_collections/generate`. CLI targeted revisions, additional order inputs and manual confirmations can change output. No browser-only renderer defect was demonstrated. Keep Collector v5.2.60 unchanged. Defer v5.2.58-only gaps in public Usage, selected helpers, startup directories and backup projections. Do not attribute all missing service membership to version differences.
+
+Existing test anchors in `tests/test_sas94_*.py` include software_order, installation_distribution, general_summary, port_assignments, remaining_sections, repository_location_contract, service_configuration and solution_configuration. The initial review was read-only. The implementation and validation below supersede its recommendations where indicated.
+
 ## Approved behaviour and completed checks
 
 - The owner accepted upload, extraction, generation, Word download, automatic logo acquisition, corrected proportions and TOC page numbers. Intake asks only for installation name, platform and one or more archives. Resolve metadata and topology from evidence, never archive count. Keep uncertain tiers and partial hosts explicit. Retain sourced review, justified edits, supplementary uploads, website correction and exclusion of incompatible archives with originals preserved. Plain-string conflicts open correctly.
@@ -49,16 +159,16 @@
 - Keep the entire JVM Change Text cell yellow for complete and partial heap settings, including source units, observed label and file-specific missing-option qualifications. Show the resolved PostgreSQL log filename once and retain the directory internally as `directory_covered_by_configured_file`. Keep unmapped WARs internally with host, instance and path as `unmapped_deployment_artifact`. Mapped WARs show logical name and exact destination in a non-splitting row.
 - Preserve distinct licence evidence, grouped log destinations, historical configuration exclusions, LASR applicability, host-scoped vaults, confidentiality and DOCX integrity gates. Keep approved section specifications under `docs/sas94/`. Retain both CI dependency locks, Collector output, byte guards and BusyBox awk/GNU awk/mawk portability. All 81 prior failures and 27 related checks passed locally.
 
-## Pending SAS 9.4 section 4.1.10 · Services Created
+## SAS 9.4 sections 4.x.10 · Services Created
 
-Await explicit owner approval. Preserve `docs/sas94/SERVICE_CREATED.md` and the qualifications in `service_dependencies.py`, `service_configuration.py` and `service_order.py`.
+Owner authorised evidence-backed corrections on 12 December. Preserve `docs/sas94/SERVICE_CREATED.md` and the qualifications in `service_dependencies.py`, `service_configuration.py` and `service_order.py`.
 
 - Build per host, configuration level and instance from selected startup branches, controller guards and local scripts. Separate Web Application Server and Cache Locator instances and Deployment Agent from the controller. Show incomplete inventory. Scope exclusions to reviewed cases.
 - Trace actual `<level>/sas.servers`, invoked pre/mid scripts, sourced `level_env*.sh`, service scripts and matched OS units. Retain host, path, hash and locator. Exclude historical backups. Verify Deployment Agent's `<SASHome>/SASDeploymentAgent/9.4/agentadmin.sh` and operands `start, stop, stat up` against installed scripts. Select Environment Manager's helper via sibling `conf/rollback.properties` and literal `set.HQ_AGENT_BUNDLE`. Keep clean product names and verified operands. Derive Run As from effective process or matching execution configuration, separately from management-script identity.
 - Local configuration takes precedence. Distinguish systemd Requires, Wants and After. Apply SAS Table 6.1 only to evidenced versions and components. Separate prerequisites, recommended sequence, full-functionality guidance, none listed and unknown. [SAS guide](https://go.documentation.sas.com/api/docsets/bisag/9.4/content/bisag.pdf#page=84)
 - Metadata precedes OLAP, Object Spawner, CONNECT Spawner, Deployment Tester and DIP Job Runner. Web Application Server lists Cache Locator. Environment Manager needs WIP Data Server and Web Application Server for full functionality. Locator guidance depends on tier and topology. Starting it before DIP can avoid log errors.
 - SAS lists none for Metadata, WIP Data Server, JMS Broker, Web Server, Environment Manager Agent, Deployment Agent and a middle-tier locator with local Web. Require instance evidence for additional relationships.
-- Current code sorts before applying documented dependencies. Apply applicable relationships before ordering existing prerequisite rows first. Use sourced host-specific `report.service_order` for ties, then stable inventory order. Pre/main/mid flow can inform presentation. Report missing targets, conflicts and cycles without inventing or dropping rows.
+- Documented dependencies now precede ordering. Order existing prerequisite rows first. Use sourced host-specific `report.service_order` for ties, then stable inventory order. Pre/main/mid flow can inform presentation. Report missing targets, conflicts and cycles without inventing or dropping rows.
 
 ## Working boundaries
 

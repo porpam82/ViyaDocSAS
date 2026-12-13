@@ -1,3 +1,99 @@
+## SAS 9.4 owner acceptance checklist — 12 December 2026
+
+These decisions govern all applicable architectures, CLI and browser. Use the private
+Closed Single Machine v1.00 report and `SAS94_Installation_Report_Template.docx`
+as output references. Historical examples, counts and manual answers are never
+installation defaults. Preserve original styles and one 3.5.1.x and one 4.x per
+unique machine, with all its roles, scoped subsections, dynamic numbering, bookmarks,
+headings, TOC and pagination. There is no machine limit imposed by the template.
+
+Distinguish confirmed, awaiting technical confirmation, missing, conflicting and
+inapplicable information. Check Collector inputs, manifests, inventory, extracted
+facts, source bindings, parsers and mappings before declaring a gap. Keep original
+evidence and provenance private. Mark inapplicable content separately from gaps.
+
+1. **Software Order.** Establish deployment orders from installed registries and
+   configured objects before joining order media, commercial mail and SID records.
+   Show evidenced number, date, description, site name, technical support number,
+   expiry, platform and products. Media timestamps cannot supply commercial dates.
+   Keep every applicable supplied product on the cover. Separate supplied entitlements
+   from runtime SETINIT and attributable Metadata licence evidence. Preserve other
+   orders internally. Neither filename nor environment alone proves application.
+   Orderless sessions cannot suppress commercial data. Preserve key confidentiality.
+2. **Key Personnel.** Reuse the supplied document author as SAS participant where
+   applicable, preserving approved role mappings. Never invent roles or people.
+3. **SAS release.** Show installed maintenance separately from the matching
+   commercial media revision. Require order and maintenance agreement.
+4. **Licensed Software Components.** Populate evidenced Internal Reference and
+   revision. Hide Contracts Site Number in order and licence tables and the redundant
+   order Site Number. Retain technical support identifiers and underlying evidence.
+5. **Installation resources.** Reuse Collector customer, environment, author and
+   website. Discover optional Depot and Plan references without prompts. Keep legacy
+   Metadata or Single Machine answers as installation inputs. Retain origin, actual SID paths and
+   local overrides. Distinguish supplied files from the applied SID. Keep SASHome,
+   SASConfig, Grid/LSF and Process Manager paths scoped to the owning machine.
+6. **General Summary.** Use evidenced SAS root, executable, configuration and
+   other technical paths without yellow when confirmed. Preserve yellow for
+   unverified defaults and the complete JVM heap Change Text cell.
+7. **Key Configuration Files.** Populate evidenced paths, remove redundant
+   unresolved rows and preserve distinct files.
+8. **Machine ownership.** Use verified identities and component evidence. Bundles,
+   remote references and shared resources cannot establish local service ownership,
+   including Web Server or Web Application Server on Compute.
+9. **SAS Product Repositories.** Reuse repository mappings and retain owners.
+   Avoid empty tables and isolated headers.
+10. **Web Application Server.** Omit inapplicable tables on each machine.
+11. **Service Definitions.** Every 4.x.10 has its own inventory. Retain Service
+    Type, Script Location, Operands, Run As and Depends On, approved ordering,
+    full script paths, supported operands, evidenced users and dependencies,
+    including cross-machine and Grid/LSF services. Document configured instances
+    independently of startup success. A recognised local control plus independent
+    instance settings in the same capture and configuration level can establish
+    membership despite unresolved guards or sourced scripts. Installed bundles
+    and standalone launchers cannot. See [Services](SERVICE_CREATED.md).
+12. **Middle Tier.** Apply existing port and Web Application Server product
+    mappings to the correct machines and instances.
+13. **User IDs.** Include relevant evidenced installation and product accounts.
+    Exclude unrelated OS users and passwords.
+14. **Groups.** Make membership and ownership clear across machines using
+    consistent evidenced machine identities.
+15. **Solution configuration.** Require actual deployment evidence for each
+    solution, including Visual Analytics. Omit inapplicable tables.
+16. **SAS Product URLs.** Prefer evidenced external load-balancer or reverse-proxy
+    connections over duplicate internal application links. Without a proxy retain
+    configured access URLs. Preserve Environment Manager's own configured host URL.
+    Never manufacture endpoints by substituting a hostname or port.
+
+### Applying the checklist · 12 December 2026
+
+- Explicit participants and added rows take precedence. A sourced Collector author
+  can otherwise supply the SAS name. Leave roles open unless provided. Retain the
+  selected media parent when a same-machine installation record identifies the
+  actual child directory. Keep supplied and applied SIDs separate.
+- Reuse local component contexts, host-bound Foundation file evidence and explicit
+  tier scope. Aggregate roles and installed bundles cannot seed web configuration.
+  Resolve data servers independently. Keep distinct files and repository owners.
+- Preserve numbering and navigation. Replace empty repository tables with a
+  location notice and reject isolated headers. Suppress inapplicable Web
+  Application Server and VA tables while retaining numbered parent headings.
+  Preserve applicable incomplete tables and explicit edits.
+- Resolve 4.x.10 membership before ordering. Alongside qualified controller
+  members and the separate Deployment Agent, include a Grid service when an
+  identified local component matches an active or enabled unit and executable.
+  Retain five columns and the incomplete coverage notice. Never infer successful
+  file guards, effective users or public operands.
+- Local units precede Table 6.1 guidance. Keep Requires, Wants and After distinct.
+  Order exact local After targets and documented local prerequisites before
+  dependants. Respect configuration levels. Remote prerequisites require
+  qualified members and cannot add local scripts. Preserve full-functionality
+  and sequencing qualifications, sourced preferences, conflict and cycle checks.
+- Reuse the registry installer when product accounts omit it. Resolve primary
+  and supplementary groups per machine using verified host pairs and evidenced
+  FQDNs. Preserve explicit account scope.
+- Prefer External Connections for the same captured application and service path.
+  Preserve distinct paths, ambiguous owners and the Environment Manager console.
+  Legacy URI pairs require the same source and unique pair. Audit excluded URLs.
+
 ## Report quality and Word integrity amendment — 11 December 2026
 
 The owner's subsequent review makes unreadable Word content a P0 release
@@ -50,7 +146,7 @@ part of the production workflow.
 
 ## Cover catalogue amendment — 11 December 2026
 
-The report owner explicitly requires **every product from the supplied licence
+The report owner explicitly requires **every product from the applicable supplied licence
 files to appear on the cover**, with automatic continuation onto as many pages as
 needed. This is the owner's decision for the existing report specification; no
 additional layout approval is required to implement it.
@@ -367,15 +463,28 @@ or attributed answers, and every distinct host-bound registry name is retained
 in its original product-list paragraph style. A SID parent directory alone does
 not establish the Depot location. These rules are shared by new environments.
 
-Prefer the collector's `Deployment Plan` answer (`sas.paths.plan`, normalized to
-`sas.plan_file` with operator evidence), or an attributed record for that host.
-When no selection is supplied, a host-bound responsefile `CUSTOMIZED_PLAN_PATH`
-may fill the recorded installation path. This does not override failed or
-conflicting actual selections and does not claim a new filesystem/content check.
-Collect the selected file before the general scan; retain its sanitized content,
-original path, hash when supported and read/parse/export status. Path selection
-and successful content collection are separate observations. Unresolved values
-remain yellow; offline staging paths never become installed paths.
+### Automatic installation resources from Collector v5.2.61
+
+Preserve legacy explicit Plan and Depot selections and their failures. For automatic
+collections resolve plan.file using plan.dir from the same Utilities/configuration.properties.
+Check that directory, then product-specific references, retained Utilities/plan.*.xml
+and Depot plans in that order. Validate SAS plan structure and applicability.
+Preserve the original reference even if unavailable. Identify retained copies separately.
+Keep equal-priority ambiguities unresolved. Retain the host-bound responsefile
+CUSTOMIZED_PLAN_PATH fallback. Offline staging paths never establish installation paths.
+
+Use install.properties sas.startup.location first, then Wizard LastSSDDir and
+startuplocation. LastSidFile is supporting evidence only. Distinguish historical
+paths from accessible media. Measure only an identified Depot using bounded du.
+Omit unavailable occupied size from Word. Never infer minimum space from usage.
+
+Retain each machine's registry common and product orders and ConfigData configured
+orders. Prefer matching local SASDeploymentManager order.xml and order_ext.xml
+fields before matching Depot XML or labelled soi.html and ordersummary.html cells.
+Require an explicit matching order within commercial data. Preserve separate
+orders across upgrades and products. Directory contents, timestamps and filenames
+cannot identify installed orders. An active licence may legitimately use another order.
+Keep installation keys withheld and avoid raw order documents and Wizard logs.
 
 Approved on 11 November 2026: keep Products from the installation registry;
 DocB application names do not replace this list. Recorded Depot fallback uses

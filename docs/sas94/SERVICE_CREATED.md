@@ -1,5 +1,19 @@
 # 4.1.10 — Service Created
 
+## Configured services on every machine · 13 December 2026
+
+This supersedes earlier controller-only membership rules. Preserve qualified
+controller entries and explicit selections. For incomplete inventories use the
+same host, capture and level to pair a recognised service control with separate
+instance configuration. Bind shared locator settings by directory and port.
+An inventory-only observation can confirm a path. Require captured script
+identity for source-derived operands and account declarations. Distinguish
+configured SERVERUSER from an effective account, and documented guidance from
+a local unit requirement. Retain the coverage warning. Unresolved guards and
+sourced effects limit startup claims without invalidating independent evidence
+of configuration. No installed bundle, remote reference or session launcher
+alone qualifies.
+
 ## Product correction — December 2026
 
 The current owner instruction supersedes historical case-specific presentation
