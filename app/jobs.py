@@ -13,6 +13,7 @@ import threading
 import time
 from pathlib import Path
 from . import db, config
+from .job_diagnostics import failure_fields, milliseconds, WORD_STEPS
 from .config import DATA_DIR, ROOT
 from .platform_service import automatic_catalogue, catalogue_labels, extract_installation, render_installation, digest
 
@@ -100,17 +101,30 @@ def _write_json(path, value, *, compress=True):
 
 def _claim(conn, ident, token):
     started = db.now()
+    start = milliseconds()
     return conn.execute(
         """UPDATE installations SET job_token=?, state='extracting', stage='starting',
            progress=?, heartbeat=?, error=NULL WHERE id=? AND lifecycle='active'
            AND job_token IS NULL AND state NOT IN ('receiving','editing')""",
-        (token, json.dumps({'started_at': started}), started, ident)).rowcount == 1
+        (token, json.dumps({'started_at': started, 'start_ms': start, 'stage_ms': start}), started, ident)).rowcount == 1
 
 
 def _stage(ident, token, stage):
     with db.connect() as conn:
-        return conn.execute("UPDATE installations SET stage=?,heartbeat=?,state=? WHERE id=? AND job_token=? AND lifecycle='active'",
-            (stage, db.now(), 'extracting' if stage == 'validation' else 'generating', ident, token)).rowcount == 1
+        return conn.execute("""UPDATE installations SET stage=?,heartbeat=?,state=?,
+            progress=json_remove(json_set(progress,'$.stage_ms',?),'$.substage','$.step_ms')
+            WHERE id=? AND job_token=? AND lifecycle='active'""",
+            (stage, db.now(), 'extracting' if stage == 'validation' else 'generating',
+             milliseconds(), ident, token)).rowcount == 1
+
+
+def _word_step(ident, token, step):
+    if step not in WORD_STEPS:
+        raise ValueError('Unknown worker substage')
+    with db.connect() as conn:
+        conn.execute("""UPDATE installations SET progress=json_set(progress,'$.substage',?,'$.step_ms',?)
+            WHERE id=? AND job_token=? AND stage='word' AND lifecycle='active'""",
+            (step, milliseconds(), ident, token))
 
 
 def _publish(ident, token, directory, manifest, *, provenance=None):
@@ -142,21 +156,18 @@ def _publish(ident, token, directory, manifest, *, provenance=None):
 
 def process(ident, token=None):
     """Run inside an isolated child; direct entry supports local tests."""
-    job = db.get(ident, include_extracted=False)
-    if not job:
-        return
     if token is None:
         token = secrets.token_hex(16)
         with db.connect() as conn:
             if not _claim(conn, ident, token):
                 return
-        job = db.get(ident, include_extracted=False)
-    if job.get('job_token') != token or job.get('lifecycle') != 'active':
-        return
     folder = DATA_DIR / ident
     staging = folder / 'attempts' / token
     final = None
     try:
+        job = db.get(ident, include_extracted=False)
+        if not job or job.get('job_token') != token or job.get('lifecycle') != 'active':
+            return
         staging.mkdir(parents=True, exist_ok=False, mode=0o700)
         if not _stage(ident, token, 'validation'):
             return
@@ -165,7 +176,18 @@ def process(ident, token=None):
             return
         number = job['generation'] + 1
         final = folder / 'reports' / ('v' + str(number) + '-' + token)
-        rendered = render_installation(job, extracted, staging / 'report.docx', number, source_folder=folder / 'input')
+
+        current_step = None
+
+        def checkpoint(step):
+            nonlocal current_step
+            if step != current_step:
+                _word_step(ident, token, step)
+                current_step = step
+
+        rendered = render_installation(job, extracted, staging / 'report.docx', number,
+                                       source_folder=folder / 'input', checkpoint=checkpoint)
+        checkpoint('publication_preparation')
         rendered = _publication_paths(rendered, staging, final)
         if not _stage(ident, token, 'verification'):
             return
@@ -211,14 +233,14 @@ def process(ident, token=None):
             os.close(fd)
         _publish(ident, token, final, manifest, provenance=provenance)
     except Exception as exc:
-        log.error('Installation %s failed (%s)', ident, type(exc).__name__)
         # Parser exceptions may contain raw confidential input. Persist no raw exception.
         with db.connect() as conn:
-            attempt = conn.execute('SELECT stage FROM installations WHERE id=? AND job_token=?',
+            attempt = conn.execute('SELECT stage,progress,revision,owner_id FROM installations WHERE id=? AND job_token=?',
                                    (ident, token)).fetchone()
         if not attempt:
             return
         reason_code, message = _failure_details(exc, attempt['stage'])
+        details = failure_fields(attempt, reason_code, error=exc)
         if reason_code in {'document_validation', 'document_integrity'}:
             if staging.is_dir():
                 try:
@@ -231,12 +253,23 @@ def process(ident, token=None):
             if final and (final / 'manifest.json').is_file():
                 # Keep the fence until the parent/restart reconciles the fully
                 # written publication. Clearing it would orphan a valid report.
-                conn.execute("UPDATE installations SET state='generating',stage='publication_recovery',error=?,heartbeat=? WHERE id=? AND job_token=? AND lifecycle='active'", (message, db.now(), ident, token))
+                failed = conn.execute("UPDATE installations SET state='generating',stage='publication_recovery',error=?,heartbeat=? WHERE id=? AND job_token=? AND lifecycle='active'", (message, db.now(), ident, token))
             else:
                 failed = conn.execute("UPDATE installations SET state='error',stage='failed',error=?,heartbeat=?,job_token=NULL WHERE id=? AND job_token=? AND lifecycle='active'", (message, db.now(), ident, token))
-                if failed.rowcount:
-                    db.audit('report.failed', actor=job['owner_id'], installation_id=ident,
-                             details={'reason_code':reason_code}, conn=conn)
+            if failed.rowcount:
+                db.audit('report.failed', actor=attempt['owner_id'], installation_id=ident, details=details, conn=conn)
+
+
+def _exit_failure(conn, ident, token, stage, message, reason, code):
+    row = conn.execute('SELECT owner_id,stage,progress,revision FROM installations WHERE id=? AND job_token=?',
+                       (ident, token)).fetchone()
+    if not row:
+        return
+    changed = conn.execute("UPDATE installations SET state='error',stage=?,error=?,job_token=NULL WHERE id=? AND job_token=?",
+                           (stage, message, ident, token))
+    if changed.rowcount:
+        db.audit('report.failed', actor=row['owner_id'], installation_id=ident, conn=conn,
+                 details=failure_fields(row, reason, exit_status=code))
 
 
 def recover_publications():
@@ -317,6 +350,10 @@ class Worker:
         env = {key: os.environ[key] for key in ('PATH', 'LANG', 'LC_ALL', 'TZ', 'VIYADOCSAS_PAGINATION_PYTHON',
             'MAX_UPLOAD_MB', 'MAX_EXPANDED_MB', 'REPORT_TEMPLATE', 'JOB_MEMORY_MB', 'JOB_TIMEOUT_SECONDS', 'MAX_JOB_DISK_MB') if key in os.environ}
         env.update(DATA_DIR=str(DATA_DIR), PYTHONDONTWRITEBYTECODE='1', PYTHONUNBUFFERED='1')
+        # This queue has a single owner. Only relay new, sanitised audit data,
+        # never stdout/stderr from parsers or external rendering processes.
+        with db.connect() as conn:
+            before = conn.execute('SELECT coalesce(max(id),0) FROM audit_events').fetchone()[0]
         self.child = subprocess.Popen([sys.executable, '-m', 'app.job_runner', ident, token, str(os.getpid())], cwd=ROOT,
             env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         timeout_seconds = int(os.environ.get('JOB_TIMEOUT_SECONDS', '1800'))
@@ -347,13 +384,12 @@ class Worker:
                            if stopped else 'O armazenamento disponível para o processamento é insuficiente.'
                            if storage_full else timeout_message)
                 with db.connect() as conn:
-                    changed = conn.execute("UPDATE installations SET state=?,stage=?,error=?,job_token=NULL WHERE id=? AND job_token=?",
-                        ('queued' if self.stop.is_set() else 'error', 'queued' if self.stop.is_set() else ('resource_limit' if storage_full else 'timeout'),
-                         message, ident, token))
-                    if changed.rowcount and not self.stop.is_set():
-                        owner = conn.execute('SELECT owner_id FROM installations WHERE id=?',(ident,)).fetchone()
-                        db.audit('report.failed',actor=owner['owner_id'],installation_id=ident,
-                            details={'reason_code':'resource_limit' if storage_full else 'timeout'},conn=conn)
+                    if self.stop.is_set():
+                        conn.execute("UPDATE installations SET state='queued',stage='queued',error=?,job_token=NULL WHERE id=? AND job_token=?",
+                                     (message, ident, token))
+                    else:
+                        reason = 'resource_limit' if storage_full else 'timeout'
+                        _exit_failure(conn, ident, token, reason, message, reason, self.child.returncode)
                 break
             with db.connect() as conn:
                 conn.execute('UPDATE installations SET heartbeat=? WHERE id=? AND job_token=?', (db.now(), ident, token))
@@ -365,12 +401,15 @@ class Worker:
                 cpu_timeout = code == -signal.SIGXCPU
                 stage = 'timeout' if cpu_timeout else 'failed'
                 message = timeout_message if cpu_timeout else 'O processo terminou inesperadamente; pode repetir sem perder as versões anteriores.'
-                changed = conn.execute("UPDATE installations SET state='error',stage=?,error=?,job_token=NULL WHERE id=? AND job_token=?",
-                                       (stage, message, ident, token))
-                if changed.rowcount:
-                    owner = conn.execute('SELECT owner_id FROM installations WHERE id=?',(ident,)).fetchone()
-                    db.audit('report.failed',actor=owner['owner_id'],installation_id=ident,
-                             details={'reason_code':'timeout' if cpu_timeout else 'unexpected_exit'},conn=conn)
+                _exit_failure(conn, ident, token, stage, message, 'timeout' if cpu_timeout else 'unexpected_exit', code)
+        with db.connect() as conn:
+            event = conn.execute("""SELECT id,details FROM audit_events WHERE id>? AND installation_id=?
+                AND event='report.failed' ORDER BY id DESC LIMIT 1""", (before, ident)).fetchone()
+            if event:
+                # A caught exception can exit normally. Only the parent knows the actual status.
+                conn.execute("UPDATE audit_events SET details=json_set(details,'$.worker_exit_status',?) WHERE id=?",
+                             (code, event['id']))
+                log.error('Worker failure audit_id=%d exit=%s %s', event['id'], code, event['details'])
 
     def run(self):
         next_cleanup = 0

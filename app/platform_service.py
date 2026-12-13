@@ -350,12 +350,14 @@ def _identity_sources(job, extracted, source_folder, scratch):
                             extracted, scratch)
 
 
-def render_installation(job, extracted, target, number, *, source_folder=None):
+def render_installation(job, extracted, target, number, *, source_folder=None, checkpoint=None):
     """Render one immutable publication and return structured validation."""
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if job.get('platform', 'viya4') == 'viya4':
         from .workflows import render_report
+        if checkpoint:
+            checkpoint('docx_rendering')
         unresolved = render_report(extracted, deepcopy(job['answers']), target, number, job['versions'])
         return {'unresolved': unresolved, 'extracted': extracted, 'validation': {}, 'artifacts': {}}
     from .platforms.sas94.processing import generate
@@ -371,7 +373,8 @@ def render_installation(job, extracted, target, number, *, source_folder=None):
     except LogoUnavailable:
         logo = None
         logo_warning = 'Não foi possível obter ou validar o logótipo. O Word foi gerado sem o logótipo do cliente.'
-    rendered = generate(extracted, target, answers=job['answers'], source_paths=source_paths, logo=logo)
+    rendered = generate(extracted, target, answers=job['answers'], source_paths=source_paths, logo=logo,
+                        **({'checkpoint': checkpoint} if checkpoint else {}))
     identity = rendered['identity_preparation']
     # Only UI metadata is added. A deep copy of the immutable evidence can
     # multiply the worker memory footprint for large multi-server collections.

@@ -158,7 +158,10 @@ def test_unexpected_child_exit_is_recorded_without_raw_diagnostics(isolated_data
         events = conn.execute("SELECT details FROM audit_events WHERE installation_id=? AND event='report.failed'", (ident,)).fetchall()
     assert len(events) == 1
     details = json.loads(events[0][0])
-    assert set(details) == {'reason_code'} and details['reason_code']
+    assert details['reason_code'] == 'unexpected_exit'
+    assert details['worker_exit_status'] == 91
+    assert set(details) == {'reason_code', 'worker_exit_status', 'revision', 'stage', 'substage',
+                            'stage_elapsed_ms', 'elapsed_ms', 'substage_elapsed_ms'}
 
 
 def test_fast_publication_cannot_bypass_attempt_disk_budget(isolated_data, monkeypatch):

@@ -814,8 +814,10 @@ def _prepare_page_field_updates(tree, parts, *stories):
 
 
 def generate_report(bundle, output_docx, *, manual_answers=None, template_path=None, logo=None,
-                    identity_manifest=None, identity_environment=None, require_pagination=False):
+                    identity_manifest=None, identity_environment=None, require_pagination=False, checkpoint=None):
     """Write an exclusive new DOCX and return traceability/coverage/validation."""
+    if checkpoint:
+        checkpoint('docx_rendering')
     output = Path(output_docx)
     if output.exists():
         raise FileExistsError(output)
@@ -1270,6 +1272,8 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     for name, root in roots.items():
         highlight_phrases(root, MISSING, preserve_existing=True)
         parts[name] = _xml(root)
+    if checkpoint:
+        checkpoint('internal_document_validation')
     for entry, paragraph in emitted_paragraphs:
         entry['document_part'] = next(name for name, root in roots.items() if paragraph.getroottree().getroot() is root)
         entry['paragraph_xpath'] = paragraph.getroottree().getpath(paragraph)
@@ -1370,7 +1374,11 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     output.parent.mkdir(parents=True, exist_ok=True)
     from ...documents.integrity import staged_docx
     from .toc import measure_generated_pages
+    if checkpoint:
+        checkpoint('pagination')
     page_fields.update(measure_generated_pages(parts, required=require_pagination))
+    if checkpoint:
+        checkpoint('internal_document_validation')
     with staged_docx(parts, output) as staged:
         confidentiality['validation'] = validate_docx_confidentiality(staged)
         artifacts = write_diagram_artifacts(architecture_mapping, output)
@@ -1447,6 +1455,8 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
         from .key_configuration import ConfigurationData
         from .log_locations import LogData
         from .product_repositories import RepositoryData
+        if checkpoint:
+            checkpoint('publication_preparation')
         return {'document': str(output), 'architecture_artifacts': artifacts, 'toc_mapping': toc_mapping, 'coverage': {'fields': emitted, 'sections': sections,
                 'summary': {'field_occurrences': len(emitted), 'statuses': status_counts},
                 'template_sections': contract['chapters'], 'template_tables': contract['table_rules'],
