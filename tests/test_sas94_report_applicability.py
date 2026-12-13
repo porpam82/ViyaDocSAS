@@ -89,6 +89,32 @@ def test_grid_unit_requires_local_configuration_and_preserves_service_fields():
     assert render('services',data,HOST)[1]['inventory_coverage']['coverage_status']=='partial'
 
 
+def test_grid_service_cites_registered_component_and_unit_without_promoting_raw_observations():
+    from app.platforms.sas94.architecture import ArchitectureData
+
+    unit = fact('sas.services', dict(Id='lsfd.service', FragmentPath='/units/lsfd.service',
+                ActiveState='active', executable='/grid/bin/lsf_daemons'), 'unit', kind='live_system')
+    cluster = component('/grid/etc', 'lsf_cluster', 'lsf.conf')
+    observations = [dict(cluster['source']), {'command': 'process inventory', 'locator': 'process', 'sha256': None}]
+    cluster['value']['sources'] = observations
+    data = model(unit, cluster)
+    inventory = data.r.inventory
+    component_row, = inventory['discovered_components']
+    unit_row, = inventory['services']
+    _, mapping = render('services', data, HOST)
+    service, = [cell for cell in mapping['cells'] if cell.get('value') == 'LSF']
+    assert service['status'] == 'confirmed'
+    assert service['sources'] == [unit_row['source'], component_row['source']]
+    assert service['fact_ids'] == [unit_row['fact_id'], component_row['fact_id']]
+    manifest = {s['id']: s for s in data.r.bundle['sources']}
+    assert all(s['sha256'] == manifest[s['source_id']]['sha256'] for s in service['sources'])
+    host, = ArchitectureData(data.r).hosts()
+    assert host['component_placement_evidence'] == [component_row]
+    for record in [*host['roles'], *host['configuration_roots'], host['configuration_coverage']]:
+        assert record['sources'] == [component_row['source']]
+    assert component_row['sources'] == observations
+
+
 def test_dependencies_before_ordering_and_remote_owner():
     sources=[]
     for host,services in [('one','SAS Object Spawner|/spawn|||;SAS Metadata Server|/meta|||'),
