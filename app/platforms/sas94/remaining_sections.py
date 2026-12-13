@@ -221,6 +221,22 @@ def render(key,model,host=None):
                 rows=[row for row in rows if any(record.get('value') not in (None,'') or record.get('sources') or record.get('fact_ids')
                                                 for record in row.values())]
         rows=[*rows,*[row['cells'] for row in extra]]
+    if key in {'webapps','va'}:
+        prefix = 'servers['+host+'].web_applications.' if host else 'visual_analytics.'
+        supplied = any(answer.startswith(prefix) for answer in model.r.manual)
+        if key=='webapps':
+            applicable = (rows or supplied or any(c['kind']=='web_app_server'
+                          for c in model.scope.components(host)))
+            notice = 'No Web Application Server configuration identified on this machine.'
+        else:
+            applicable = (supplied or model.m.class_ids('sasiola') or model.m.class_ids('bihpgrdc')
+                          or any(r.get('value') or r.get('status')=='conflict' for r in rows[:7]))
+            notice = 'No applicable solution-specific configuration identified.'
+        if not applicable:
+            # Preserve the numbered heading and its navigation target.
+            replace_range(nodes[0],0,len(text_of(nodes[0])),notice)
+            mapping.update(status='not_applicable',pending_cells=0,statuses={})
+            return nodes[:1],mapping
     if key=='urls':
         from .url_audience import select_web_interfaces
         rows,mapping['url_selection']=select_web_interfaces(rows)
@@ -328,10 +344,15 @@ def revise_remaining(bundle,base_docx,output_docx,*,manual_answers=None,sections
         if len(starts)!=len(hosts):raise ValueError('Host section count mismatch: '+key)
         for i,h in zip(starts,hosts):
             host=h.get('hostname') or h.get('fqdn')
-            if not any(v and '('+v+'):' in text_of(body[i]) for v in (host,h.get('fqdn'))):
+            from .installation_distribution import DistributionData
+            display=DistributionData(model.r).hostname(host).get('value')
+            if not any(v and '('+v+'):' in text_of(body[i]) for v in (host,h.get('fqdn'),display)):
                 raise ValueError('Section host identity differs: '+key)
             # Stop after the existing table, retaining page breaks between sections.
-            end=next(j for j in range(i+1,len(body)) if body[j].tag.endswith('tbl'))+1
+            if key=='webapps' and text_of(body[i+1]).startswith('No Web Application Server configuration'):
+                end=i+2
+            else:
+                end=next(j for j in range(i+1,len(body)) if body[j].tag.endswith('tbl'))+1
             nodes,mapping=render(key,model,host);patches.append((i+1,end,nodes));mappings.append(mapping)
             if key=='services':
                 heading=deepcopy(body[i]);text=text_of(heading)
@@ -344,6 +365,8 @@ def revise_remaining(bundle,base_docx,output_docx,*,manual_answers=None,sections
             end=next(j for j in range(i+1,len(body)) if text_of(body[j]).strip()=='Additional Support')
             # Preserve the current blank/section-break nodes following the prose.
             while end>i+1 and not text_of(body[end-1]).strip():end-=1
+        elif key=='va' and text_of(body[i+1]).startswith('No applicable solution-specific'):
+            end=i+2
         elif key=='support':
             end=next(j+1 for j in range(i+1,len(body)) if text_of(body[j]).startswith('SAS offers public courses'))
         else:end=next(j for j in range(i+1,len(body)) if body[j].tag.endswith('tbl'))+1

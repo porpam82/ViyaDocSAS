@@ -102,6 +102,9 @@ class ConfigurationData:
             level(paths.get('level'), row)
             root = paths.get('level') if row.get('type') == 'metadata_server' else paths.get('root')
             add(row.get('type'), root, row, row.get('name'))
+            if (row.get('type') in {'workspace_server', 'pooled_workspace_server', 'stored_process_server', 'batch_server'}
+                    and absolute(root) and paths.get('context') == str(PurePosixPath(root).parent)):
+                add('application_context', paths['context'], row, selection='local_application_context')
         for row in self.r.inventory.get('metadata_configuration_components', []):
             if row.get('status') in self.accepted and self.belongs(row.get('registered_host'), host):
                 add(row['kind'], None if row['kind'] == 'metadata_server' else row.get('configuration_root'), row, row.get('component_name'), 'recorded_metadata')
@@ -132,10 +135,6 @@ class ConfigurationData:
                 continue
             if row.get('product_id') == 'base':
                 add('sas_foundation', row.get('installation_path'), row, selection='installed_registry')
-            if row.get('name') == 'SAS Web Server':
-                add('web_server', None, row, selection='installed_product_configuration_unverified')
-            if row.get('name') == 'SAS Foundation Services':
-                add('remote_services', None, row, selection='installed_product_configuration_unverified')
             if row.get('name') == 'DataFlux Data Management Server for SAS':
                 add('dataflux_server', row.get('installation_path'), row, selection='installed_registry')
         roles = []
@@ -144,13 +143,20 @@ class ConfigurationData:
             roles = [(role, self.topology) for role in CORE]
         for fact in self.r.facts:
             if (fact.get('key') in {'identity.roles', 'collection.roles', 'system.roles'}
+                    and fact.get('evidence_class') != 'operator_context'
                     and fact.get('status') in self.accepted and self.belongs(fact.get('scope', {}).get('host'), host)):
                 names = fact['value'] if isinstance(fact.get('value'), list) else str(fact.get('value', '')).split(',')
                 roles.extend((str(role).strip(), fact) for role in names)
         for role, record in roles:
             for kind in CORE.get(role, []):
+                # A tier is not placement evidence for a distributed data server.
+                if kind == 'web_database' and len(self.r.hosts) > 1:
+                    continue
                 if not any(c['kind'] == kind for c in found):
                     add(kind, None, record, selection='declared_tier_file_verification_required')
+        # A registered component without a root cannot duplicate a local instance.
+        rooted = {c['kind'] for c in found if c['root']}
+        found = [c for c in found if c['root'] or c['kind'] not in rooted]
         # Known topology roots permit a useful standard-path mapping, but do
         # not prove files exist. Multiple roots must not be arbitrarily merged.
         standard_roots = {'metadata_context': '', 'object_spawner': 'ObjectSpawner',
@@ -221,8 +227,9 @@ class ConfigurationData:
             # An active server/NLS config cannot replace the Foundation file.
             root = component['root']
             if (record.get('status') in self.accepted and record.get('value')
-                    and not record.get('highlight') and root
-                    and record['value'] == root.rstrip('/') + '/sasv9.cfg'):
+                    and not record.get('highlight') and absolute(record['value'])
+                    and (record['value'] == root.rstrip('/') + '/sasv9.cfg' if root else
+                         re.search(r'/SASFoundation/[^/]+/sasv9[.]cfg$', record['value']))):
                 return record
         root = component['root']
         candidate = root.rstrip('/') + '/' + spec['relative_file'] if root else None

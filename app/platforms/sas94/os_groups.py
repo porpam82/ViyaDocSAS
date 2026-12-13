@@ -11,8 +11,16 @@ def groups(model):
     hosts={f.get('scope',{}).get('host') for f in facts
            if f.get('key') in {'system.accounts','system.groups','system.account_groups'} or f.get('key','').startswith('system.account_groups.')}-{None}
     result=model.declared_rows('report.group_purposes',['name','purpose'])
-    for host in sorted(hosts):
-        local=[f for f in facts if f.get('scope',{}).get('host')==host]
+    from .installation_distribution import DistributionData
+    distribution=DistributionData(model.r)
+    owners={}
+    for observed in sorted(hosts):
+        matches={h['hostname'] for h in model.r.hosts if h.get('hostname')
+                 and model.r.same_host(observed,h['hostname'])}
+        owner=next(iter(matches)) if len(matches)==1 else observed
+        owners[owner]=distribution.hostname(owner).get('value') or owner
+    for host,display in owners.items():
+        local=[f for f in facts if model.r.same_host(f.get('scope',{}).get('host'),host)]
         selected=[f for f in local if f.get('key')=='report.os_accounts' and isinstance(f.get('value'),str)]
         targets=set(DEFAULT_ACCOUNTS)
         if selected:
@@ -60,11 +68,11 @@ def groups(model):
             name=model.m.record([f for r,f in entries],[r.get('name') for r,f in entries],
                 'Linux group name resolved from NSS for GID '+gid+' on '+host)
             if not name.get('value'):name['reason']='OS group name for GID '+gid+' on '+host+' requires getent group resolution.'
-            name.update(os_gid=gid,os_host=host)
+            name.update(os_gid=gid,os_host=display)
             purpose=[]
             if usage['primary']:purpose.append('Primary group for '+', '.join(sorted(usage['primary'])))
             if usage['supplementary']:purpose.append('Supplementary group for '+', '.join(sorted(usage['supplementary'])))
-            if len(hosts)>1:purpose.append('Host: '+host)
+            if len(owners)>1:purpose.append('Host: '+display)
             result.append({'name':name,'purpose':rec('\n'.join(purpose),usage['sources'],
                 'Observed OS account-to-group association; not authorization rights or proof of creation during the engagement.')})
     if not hosts and not result:

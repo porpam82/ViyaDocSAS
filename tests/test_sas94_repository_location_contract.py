@@ -70,7 +70,7 @@ def test_optional_product_with_no_repository_does_not_create_word_placeholder():
     assert repository.rows(HOST)[0]['product_id'] == 'svrbakupevm'
     nodes, _, displayed = render(repository, HOST)
     assert displayed == []
-    assert len(nodes[-1].findall('w:tr', NS)) == 1  # Keep the approved header/structure.
+    assert not any(n.tag.endswith('tbl') for n in nodes)  # No isolated header.
     assert 'To be confirmed' not in text_of(nodes[-1])
 
 

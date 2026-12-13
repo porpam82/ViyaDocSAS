@@ -394,8 +394,13 @@ class RemainingData:
                         if label.get('value'):matches.append(rec(label['value'],[label,context,row],
                             'Exact URL path boundary matched to this host\'s recorded application context root; no name inferred from the URL.'))
                     if matches:product=self.m.record(matches,[m['value'] for m in matches],'Unambiguous recorded application context association.')
-                rows.append({'product':product,'url':root_endpoint(rec(value,row,
-                    'Exact collected application endpoint; no live URL test.'), source='untyped_root_uri')})
+                endpoint=root_endpoint(rec(value,row,
+                    'Exact collected application endpoint; no live URL test.'), source='untyped_root_uri')
+                if (row.get('name') in {'Internal URI','External URI'} and parsed.path.strip('/')
+                        and row.get('evidence_class')=='metadata_query_output' and row.get('source',{}).get('source_id')):
+                    endpoint['connection_owner']='tcp-log:'+row['source']['source_id']
+                    endpoint['connection_name']=rec(row['name'],row)
+                rows.append({'product':product,'url':endpoint})
         for cid in self.m.ids('TCPIPConnection'):
             proto=self.m.attr(cid,'CommunicationProtocol');host=self.m.attr(cid,'HostName');port=self.m.attr(cid,'Port');service=self.m.attr(cid,'Service')
             protocol=str(proto.get('value') or '').lower()
@@ -407,10 +412,17 @@ class RemainingData:
             valid=valid_url(url)
             if not valid:continue
             owners=self.m.owners(cid,'SourceConnections')
+            name=self.m.attr(cid,'Name')
             for owner in owners:
-                rows.append({'product':self.product(owner),'url':root_endpoint(rec(url,[proto,host,port,service,*self.m.refs(owner,'SourceConnections',cid)],
+                endpoint=root_endpoint(rec(url,[proto,host,port,service,*self.m.refs(owner,'SourceConnections',cid)],
                         'Assembled from explicit registered protocol, host, port and service. No live URL test.'),
-                        confirmed=True, source='owning_registered_connection_service')})
+                        confirmed=True, source='owning_registered_connection_service')
+                if len(owners)>1:
+                    endpoint['ambiguous_owner']=True
+                if len(owners)==1 and name.get('value'):
+                    endpoint['connection_owner']=owner
+                    endpoint['connection_name']=name
+                rows.append({'product':self.product(owner),'url':endpoint})
         rows.extend(context_rows(self))
         rows.extend(management_rows(self))
         for (oid,key),observations in self.m.properties.items():
@@ -442,13 +454,16 @@ class RemainingData:
             row['product']=normalize_product_record(row['product'])
         # An independently configured endpoint retains its classification when
         # an identical legacy URI/origin row is merged into its source evidence.
-        rows.sort(key=lambda row: row['url'].get('root_endpoint_confirmed') is False)
+        from .product_urls import prefer_external
+        prefer_external(rows)
+        rows.sort(key=lambda row: (row['url'].get('root_endpoint_confirmed') is False,
+                                   not row['url'].get('connection_name')))
         return sorted(unique(rows),key=lambda r:(r['product'].get('value') or '',r['url'].get('value') or ''))
 
     def support_sites(self):
         from .licensing import LicenseData
         model=LicenseData(self.r)
-        values=[model.value(row,'site_number') for row in model.groups]
+        values=[model.value(row,'site_number') for row in model.report_groups]
         known=[v for v in values if v.get('value')]
         if not known:return missing('Technical-support site numbers require the actual SID/order records.')
         result=rec(', '.join(dict.fromkeys(str(v['value']) for v in known)),known,

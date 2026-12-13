@@ -39,6 +39,21 @@ def identities(model):
         rows.append({'usage':usage,'user':value})
     for row in model.r.inventory.get('identities',[]):
         rows.append({'usage':rec(row.get('usage'),row),'user':rec(row.get('user_id'),row)})
+    # The installer can be absent from the queried Metadata identities.
+    from .installation_distribution import DistributionData
+    distribution=DistributionData(model.r)
+    for machine in model.r.hosts:
+        host=machine.get('hostname') or machine.get('fqdn')
+        if not host:continue
+        installer=distribution.pick('sas.installer_account',host,{'installation_registry'})
+        if not installer.get('value'):continue
+        matches=[row for row in rows if row['user'].get('value')==installer['value']
+                 and row['usage'].get('value')==PERSON_USAGE['installer']]
+        if matches:continue
+        usage=PERSON_USAGE['installer']
+        if len(model.r.hosts)>1:
+            usage+=' ('+(distribution.hostname(host).get('value') or host)+')'
+        rows.append({'usage':rec(usage,installer),'user':installer})
     # Repeated use with the same purpose merges, retaining all source records.
     # A shared username with different product purposes keeps separate rows.
     return unique(rows)

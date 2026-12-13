@@ -22,7 +22,10 @@ def select_web_interfaces(rows):
         label=rules['interactive'].get(context)
         reason='Custom or insufficiently classified endpoint; retain for review.'
         category='unclassified'
-        if row['url'].get('root_endpoint_confirmed') is False:
+        if row['url'].get('external_connections'):
+            category='internal_connection'
+            reason='External Connection configured for the same Metadata application and service.'
+        elif row['url'].get('root_endpoint_confirmed') is False:
             category='origin_without_product_endpoint'
             reason='Configured server origin without evidence that its root is this product\'s entry endpoint.'
         elif tail and tail in rules['interactive_paths'].get(context,[]):
@@ -37,7 +40,7 @@ def select_web_interfaces(rows):
         elif value and context and not tail and product in rules['interactive'].values():
             category='web_interface';reason='Custom context with an explicitly mapped interactive product.'
         entry={'url':row['url'],'product':row['product'],'category':category,
-               'included':category not in {'technical_endpoint','origin_without_product_endpoint'},'classification_status':'functional_catalogue_assessment',
+               'included':category not in {'technical_endpoint','origin_without_product_endpoint','internal_connection'},'classification_status':'functional_catalogue_assessment',
                'reason':reason,'rule_source':{**rule_source,'context':context,'entry_path':tail},
                'user_authorization_checked':False,'http_test_performed':False}
         if category=='web_interface' and not product and label:

@@ -475,12 +475,20 @@ class RepositoryData:
                                 'Multi-Machine properties require an explicit owning host. The Metadata query server is not used as the object host.']}
 
 
+EMPTY_REPOSITORIES = 'No confirmed repository locations for this machine.'
+
+
 def render(model, host):
     from .report import NS, TAG
     data = catalog()
     nodes = [etree.fromstring(data[key].encode()) for key in ['intro_xml', 'blank_xml', 'table_xml']]
     table = nodes[-1]; prototype = table.findall('w:tr', NS)[1]; table.remove(prototype)
     rows = model.report_rows(host)
+    if not rows:
+        # Keep the chapter and its numbering without a header-only table.
+        intro = nodes[0]
+        replace_range(intro, 0, len(text_of(intro)), EMPTY_REPOSITORIES)
+        return [intro], [354], []
     for row in rows:
         clone = deepcopy(prototype)
         for p in clone.findall('.//w:p', NS):
@@ -562,7 +570,9 @@ def revise_repositories(bundle, base_docx, output_docx):
     patches = []; audits = []
     for i, host in zip(positions, hosts):
         name = host.get('hostname') or host.get('fqdn')
-        if name != 'unidentified' and not any(h and '(' + h + '):' in text_of(body[i]) for h in [name, host.get('fqdn')]):
+        from .installation_distribution import DistributionData
+        display = DistributionData(model.r).hostname(name).get('value')
+        if name != 'unidentified' and not any(h and '(' + h + '):' in text_of(body[i]) for h in [name, host.get('fqdn'), display]):
             raise ValueError('Repository heading does not identify the expected host.')
         end = next(j for j in range(i + 1, len(body)) if text_of(body[j]).startswith('Location of SAS log files ('))
         nodes, _, _ = render(model, name)

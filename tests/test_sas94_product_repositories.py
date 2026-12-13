@@ -64,7 +64,7 @@ def test_conflicting_duplicates_are_not_silently_selected(tmp_path):
     nodes, _, _ = render(model, 'node-a')
     # The December 2026 owner amendment omits optional unresolved locations
     # from this technical table; the conflict and candidates remain above.
-    assert len(nodes[-1].findall('w:tr', NS)) == 1
+    assert not any(n.tag.endswith('tbl') for n in nodes)
     assert model.report_rows('node-a') == []
     assert model.mapping()['hosts'][0]['omitted_rows'][0]['row']['path']['status'] == 'conflict'
     assert model.mapping()['hosts'][0]['status'] == 'partial'

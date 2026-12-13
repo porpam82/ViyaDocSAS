@@ -43,6 +43,40 @@ def application_url(model, oid, key, record):
                          source='same_application_root_context' if confirmed else 'webapp_origin_property_only')
 
 
+def prefer_external(rows):
+    """Mark only exact internal endpoints paired by Metadata owner and service."""
+    connections = defaultdict(list)
+    owners = defaultdict(set)
+    protected = set()
+    for row in rows:
+        endpoint = row['url']
+        value = endpoint.get('value')
+        if not value:
+            continue
+        owner = endpoint.get('connection_owner')
+        if endpoint.get('management_console') or endpoint.get('ambiguous_owner'):
+            protected.add(value)
+        if owner:
+            owners[value].add(owner)
+            connections[owner, urlsplit(value).path].append(endpoint)
+    replaced = {}
+    for endpoints in connections.values():
+        external = [e for e in endpoints if re.search(r'\bexternal\b', e['connection_name']['value'], re.I)]
+        if not external:
+            continue
+        alternatives = {e['value'] for e in external}
+        if endpoints[0]['connection_owner'].startswith('tcp-log:') and len({e['value'] for e in endpoints}) != 2:
+            continue
+        for e in endpoints:
+            if e['value'] not in alternatives and len(owners[e['value']]) == 1:
+                replaced[e['value']] = sorted(alternatives)
+    for row in rows:
+        endpoint = row['url']
+        value = endpoint.get('value')
+        if value in replaced and value not in protected:
+            endpoint['external_connections'] = replaced[value]
+
+
 def context_rows(model):
     """Build only when this configured app explicitly supplies every URL part."""
     from .remaining_data import rec
@@ -106,6 +140,7 @@ def management_rows(model):
                 'Standard product label for the recorded vfabrchyperc component, consistent with the port table.')
             rows.append({'product':label,'url':root_endpoint(value, confirmed=True,
                 source='typed_environment_manager_console_property')})
+            rows[-1]['url']['management_console'] = True
     return rows
 
 
@@ -282,6 +317,7 @@ def reconcile_management_labels(model, rows):
         }
         endpoint = rec(value, [*[row['url'] for _, row in selected], *proof['proof']],
                        'Identical recorded URL property and connection attributes with explicit common owner; no HTTP test.')
+        endpoint['management_console'] = True
         replacements.append({'product': label, 'url': endpoint})
         replaced.update(index for index, _ in selected)
     # Keep enriched aliases on the first row if the later legacy URL-only
