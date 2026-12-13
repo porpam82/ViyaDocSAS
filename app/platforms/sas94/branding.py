@@ -46,7 +46,7 @@ def prepare_branding(bundle, *, website=None, logo_manifest=None, answers=None):
     if manifest_path.stat().st_size > 65536:
         raise ValueError('Logo manifest exceeds the size limit.')
     manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-    if manifest.get('schema') != 'sas94-customer-logo-v1':
+    if not isinstance(manifest, dict) or manifest.get('schema') != 'sas94-customer-logo-v1':
         raise ValueError('Unsupported customer logo manifest.')
     site = website_url(manifest.get('website'))
     expected = customer_website(result, answers)

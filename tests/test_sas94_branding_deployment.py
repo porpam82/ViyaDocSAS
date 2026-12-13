@@ -192,3 +192,38 @@ def test_cover_logo_fits_original_frame_without_changing_asset(pixels):
             origin[0] + (box[0] - width) // 2, origin[1] + (box[1] - height) // 2]
         assert not anchor.find('.//{*}srcRect').attrib
         assert parts['word/media/image4.png'] == logo['bytes']
+
+
+@pytest.mark.parametrize('bad_input', ['invalid_image', 'invalid_cache'])
+def test_optional_logo_validation_uses_no_logo_without_bypassing_checks(tmp_path, monkeypatch, bad_input):
+    from app.platform_service import render_installation
+    from app.platforms.sas94 import logo_acquisition, processing
+
+    site = 'https://www.example.com/'
+    bundle, _ = prepare_branding(host_bundle('synthetic'), website=site)
+    job = {'platform': 'sas94', 'answers': {}}
+    if bad_input == 'invalid_cache':
+        cache = tmp_path / 'branding' / hashlib.sha256(site.encode()).hexdigest()
+        cache.mkdir(parents=True)
+        (cache / 'manifest.json').write_text('[]')
+    monkeypatch.setattr(logo_acquisition, '_site_logo', lambda url: (b'invalid', url, 'header'))
+
+    def generate(bundle, target, *, answers, source_paths, logo):
+        assert logo is None
+        return {'coverage': {}, 'identity_preparation': {}}
+
+    monkeypatch.setattr(processing, 'generate', generate)
+    result = render_installation(job, bundle, tmp_path/'result.docx', 1)
+    assert 'sem o logótipo' in result['extracted']['_web_logo_warning']
+    assert '_web_logo_warning' not in bundle
+
+
+def test_rejected_site_image_still_allows_validated_manual_fallback(tmp_path, monkeypatch):
+    from app.platforms.sas94 import logo_acquisition
+
+    site = 'https://www.example.com/'
+    bundle, _ = prepare_branding(host_bundle('synthetic'), website=site)
+    monkeypatch.setattr(logo_acquisition, '_site_logo', lambda url: (b'invalid', url, 'header'))
+    _, logo = logo_acquisition.publication_branding(bundle, tmp_path/'branding', ASSETS/'customer-logo-missing-en.png')
+    assert logo['manifest']['origin'] == 'operator_assertion'
+    assert hashlib.sha256(logo['bytes']).hexdigest() == logo['manifest']['sha256']

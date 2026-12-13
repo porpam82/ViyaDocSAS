@@ -14,11 +14,11 @@ from app.platform_service import fields_and_records
 from .support import authenticate, csrf, package_bytes, wait_ready
 
 
-def sas_packages(tmp_path, count):
+def sas_packages(tmp_path, count, *, grid=True):
     from .test_sas94_multihost_word import installation
     from app.platforms.sas94.evidence import _finish, validate_bundle
     originals = tmp_path/'synthetic-originals'
-    combined, _ = installation(originals, count)
+    combined, _ = installation(originals, count, grid=grid)
     payloads = {p.name:p.read_bytes() for p in originals.glob('*.properties')}
     packages = []
     for host in combined['hosts']:
@@ -265,3 +265,50 @@ def test_catalogue_publication_uses_collection_license_and_environment(isolated_
         assert client.get(url + '/reports/1').content.startswith(b'PK')
         for record, original in zip(current['collections'], (main, other), strict=True):
             assert client.get(url + '/collections/' + record['id']).content == original
+
+
+def test_retry_saved_multitier_collections_after_optional_logo_failure(isolated_data, tmp_path, monkeypatch):
+    from app import jobs
+    from app.platforms.sas94 import logo_acquisition
+    from app.web.application import worker
+
+    monkeypatch.setattr(worker, 'start', lambda: None)
+    site = 'https://www.example.com/'
+    attempts = []
+
+    def unavailable(url):
+        attempts.append(url)
+        raise logo_acquisition.LogoUnavailable('private detail')
+
+    monkeypatch.setattr(logo_acquisition, '_site_logo', unavailable)
+    with TestClient(app) as client:
+        authenticate(client)
+        token = csrf(client.get('/'))
+        packages = sas_packages(tmp_path, 3, grid=False)
+        response = client.post('/installations', data={'csrf': token, 'name': 'Retry', 'platform': 'sas94'},
+                               files=[('archive', package) for package in packages])
+        assert response.status_code == 200
+        url = response.url.path
+        ident = url.split('/')[-1]
+        saved = db.get(ident)
+        db.update(ident, state='error', stage='failed', error='Falha ao obter ou validar o logótipo do site oficial.')
+        retry = client.post(url + '/generate', data={'csrf': token, 'revision': saved['revision'],
+                                                     'identity.customer_website': site})
+        assert retry.status_code == 200 and db.get(ident)['state'] == 'queued'
+        jobs.process(ident)
+        job = db.get(ident)
+        assert attempts == [site]
+        assert job['state'] == 'ready', job['error']
+        assert job['collections'] == saved['collections']
+        assert job['customer'] == 'Synthetic example' and job['topology'] == 'multi-tier'
+        assert len(job['versions']) == 1
+        detail = client.get(url)
+        assert 'sem o logótipo do cliente' in detail.text and 'private detail' not in detail.text
+        word = client.get(url + '/reports/1')
+        assert word.status_code == 200
+        from app.platforms.sas94.cover import ASSETS
+        from PIL import Image, ImageChops
+        with ZipFile(BytesIO(word.content)) as report:
+            cover = Image.open(BytesIO(report.read('word/media/image4.png'))).convert('RGB')
+        placeholder = Image.open(ASSETS/'customer-logo-missing-en.png').convert('RGB')
+        assert cover.size == placeholder.size and ImageChops.difference(cover, placeholder).getbbox() is None

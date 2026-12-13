@@ -17,7 +17,7 @@ from app.platforms.sas94.report import Resolver, generate_report
 from app.platforms.sas94.template import DEFAULT_TEMPLATE, load_contract
 
 
-def installation(root, count):
+def installation(root, count, *, grid=True):
     """Original synthetic property captures remain separate from generated output."""
     root = Path(root); root.mkdir(parents=True, exist_ok=True)
     bundles, identities = [], []
@@ -27,6 +27,8 @@ def installation(root, count):
         roles = (['metadata', 'compute', 'middle-tier'] if count == 1 else
                  ['metadata'] if index == 0 else ['compute', 'grid-controller'] if index == 1 else
                  ['middle-tier'] if index == 2 else ['grid-node'])
+        if not grid:
+            roles = [role for role in roles if not role.startswith('grid')]
         source = root / (short + '.properties')
         source.write_text(f'hostname={short}\nfqdn={fqdn}\nroles={",".join(roles)}\nsas_home=/opt/sas\n')
         digest = hashlib.sha256(source.read_bytes()).hexdigest()

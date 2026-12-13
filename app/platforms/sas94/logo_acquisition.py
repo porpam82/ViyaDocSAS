@@ -1,4 +1,5 @@
 """Acquire declared site branding before the offline report-generation step."""
+import errno
 import hashlib
 import http.client
 import io
@@ -22,6 +23,16 @@ from .branding import customer_website, prepare_branding, website_url
 
 class LogoUnavailable(ValueError):
     """Safe, bounded diagnostic for the operator."""
+
+
+# Validation and bounded network failures are recoverable at the branding boundary.
+_LOGO_ERRORS = (ValueError, OSError, subprocess.SubprocessError, http.client.HTTPException,
+                etree.LxmlError, Image.DecompressionBombError, SyntaxError)
+
+
+def _raise_if_resource_failure(exc):
+    if isinstance(exc, OSError) and exc.errno in {errno.ENOSPC, errno.EDQUOT, errno.ENOMEM}:
+        raise exc
 
 
 def _download(url, site):
@@ -66,8 +77,11 @@ def _site_logo(site):
         return b'<svg data-brand-index="%d"></svg>' % (len(inline) - 1)
     document = html.fromstring(re.sub(rb'<svg\b[^>]*>.*?</svg\s*>', preserve, page, flags=re.I | re.S))
     for node in document.xpath('//svg[@data-brand-index] | //img[@src]'):
+        parent = node.getparent()
+        if parent is None:
+            continue
         labels = ' '.join(filter(None, [node.get('alt'), node.get('id'),
-            node.getparent().get('id'), node.getparent().get('data-title')])).strip()
+            parent.get('id'), parent.get('data-title')])).strip()
         if not re.fullmatch(r'(?:[\w.-]+[ -])?logo', labels, re.I):
             continue
         if not any(parent.tag == 'header' or 'header' in parent.get('class', '').lower()
@@ -75,7 +89,10 @@ def _site_logo(site):
             continue
         locator = document.getroottree().getpath(node)
         if node.tag == 'svg':
-            return inline[int(node.get('data-brand-index'))], site, locator
+            index = int(node.get('data-brand-index'))
+            if not 0 <= index < len(inline):
+                raise LogoUnavailable('Invalid inline logo reference.')
+            return inline[index], site, locator
         asset = urljoin(site, node.get('src'))
         return _download(asset, site), asset, locator
     raise LogoUnavailable('No explicitly labelled logo in the official website header.')
@@ -122,7 +139,8 @@ def publication_branding(bundle, directory, fallback=None, *, answers=None):
                 raw, url, locator = _site_logo(site)
                 png = _png(raw)
                 origin = 'official_website_asset'
-            except (ValueError, OSError, subprocess.SubprocessError, http.client.HTTPException, etree.LxmlError) as exc:
+            except _LOGO_ERRORS as exc:
+                _raise_if_resource_failure(exc)
                 if not fallback:
                     raise LogoUnavailable('Automatic customer logo retrieval failed.') from exc
                 raw = Path(fallback).read_bytes()
@@ -141,5 +159,6 @@ def publication_branding(bundle, directory, fallback=None, *, answers=None):
                 if not manifest.is_file():
                     raise
         return prepare_branding(bundle, logo_manifest=manifest, answers=answers)
-    except (ValueError, OSError, subprocess.SubprocessError, http.client.HTTPException, etree.LxmlError) as exc:
+    except _LOGO_ERRORS as exc:
+        _raise_if_resource_failure(exc)
         raise LogoUnavailable('Customer logo acquisition or validation failed. Check the official site or supply a fallback image.') from exc

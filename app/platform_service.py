@@ -359,15 +359,23 @@ def render_installation(job, extracted, target, number, *, source_folder=None):
     from .platforms.sas94.processing import generate
     source_paths = ([contained(source_folder, row['stored']) for row in source_records(job)]
                     if source_folder else [])
-    from .platforms.sas94.logo_acquisition import publication_branding
+    from .platforms.sas94.logo_acquisition import LogoUnavailable, publication_branding
     fallback = job.get('attachments', {}).get('customer_logo')
-    extracted, logo = publication_branding(extracted, (source_folder or target.parent) / 'branding',
-        contained(source_folder, fallback['stored']) if fallback else None, answers=job['answers'])
+    fallback_path = contained(source_folder, fallback['stored']) if fallback else None
+    logo_warning = None
+    try:
+        extracted, logo = publication_branding(extracted, (source_folder or target.parent) / 'branding',
+                                              fallback_path, answers=job['answers'])
+    except LogoUnavailable:
+        logo = None
+        logo_warning = 'Não foi possível obter ou validar o logótipo. O Word foi gerado sem o logótipo do cliente.'
     rendered = generate(extracted, target, answers=job['answers'], source_paths=source_paths, logo=logo)
     identity = rendered['identity_preparation']
     # Only UI metadata is added. A deep copy of the immutable evidence can
     # multiply the worker memory footprint for large multi-server collections.
     extracted = dict(extracted)
+    if logo_warning:
+        extracted['_web_logo_warning'] = logo_warning
     extracted['_web_coverage'] = rendered['coverage']
     extracted['_web_architecture'] = rendered.get('architecture_mapping', {})
     extracted['_web_identity'] = identity
