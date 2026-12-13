@@ -1,10 +1,10 @@
-# SAS 9.4 Collector — v5.2.60
+# SAS 9.4 Collector — v5.2.61
 
-Copie `SAS94_Collector_v5.2.60.tar.gz` para o servidor SAS. Na pasta do arquivo:
+Copie `SAS94_Collector_v5.2.61.tar.gz` para o servidor SAS. Na pasta do arquivo:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.60.tar.gz &&
-cd SAS94_Collector_v5.2.60 &&
+tar -xzf SAS94_Collector_v5.2.61.tar.gz &&
+cd SAS94_Collector_v5.2.61 &&
 sh collect_sas94.sh
 ```
 
@@ -238,13 +238,27 @@ Na aplicação, a interpretação dos originais requer POSIX sh e AWK. A imagem 
 inclui o AWK e os parsers confiáveis de ficheiros, sistema e resultados SAS. O parser tem limites de tempo e saída;
 nenhum script proveniente do pacote é executado.
 
-## Fluxo e estados da v5.2.58
+## Fluxo e estados da v5.2.61
 
 O servidor é identificado antes dos menus de tiers e ambiente. A seleção de
 Metadata (isolada ou combinada) e Single Machine ativa uma única identificação
-do relatório e as perguntas de Depot/Deployment Plan. Nos restantes tiers estas
-perguntas não aparecem. Grid/LSF tem condição independente: tier Grid selecionado
+do relatório. A localização do Depot e o Deployment Plan são opcionais e
+detetados sem perguntas em todos os tiers. Grid/LSF tem condição independente: tier Grid selecionado
 ou instalação indicada pelas variáveis/caminhos/comandos disponíveis.
+
+A instalação e a configuração identificam as encomendas através de
+`deploymntreg/registry.xml` e `ConfigData/status.xml`. Procuram-se primeiro
+os dados comerciais locais de SASDeploymentManager. O Depot é complementar.
+Apenas os campos permitidos das encomendas são exportados, mesmo no modo
+`original`. Não se copiam chaves, páginas HTML nem logs do assistente.
+O tamanho ocupado só é medido para um Depot identificado e acessível.
+
+A localização histórica vem de `sas.startup.location` em `install.properties`.
+As preferências e os logs do assistente podem indicar uma alternativa.
+`plan.file` e `plan.dir` em `Utilities/configuration.properties` têm prioridade.
+Uma cópia retida precisa de evidência de correspondência. Cópias ambíguas não
+são escolhidas pela data. Os argumentos opcionais `--depot` e `--plan`
+continuam disponíveis. Em modo offline não se seguem caminhos incorporados.
 
 Os nomes de pastas e pacotes usam a ordem Metadata, Compute, MiddleTier,
 GridControl, GridNode, VAAR. Single Machine usa SingleMachine. A descoberta de

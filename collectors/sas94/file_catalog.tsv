@@ -130,6 +130,8 @@ batch_sasbatch_start	compute	config	*/BatchServer/sasbatch*.sh	shell_env	topolog
 va_autoload_cfg	visual-analytics,vaar	config	*/VisualAnalyticsAdministrator/AutoLoad*.cfg	cfg	topology	yes	Selected AutoLoad SAS options; no scheduling or execution
 va_autoload_context_cfg	visual-analytics,vaar	config	*/VisualAnalyticsAdministrator/*/AutoLoad*.cfg	cfg	topology	yes	Selected SAS options for multiple AutoLoad contexts
 utility_configuration	all	config	Utilities/*.configuration.properties	properties	optional	yes	Recorded Deployment Wizard settings; allowed properties only
+configuration_status	all	config	ConfigData/status.xml	xml	optional	yes	Configured object Order identifiers
+configuration_level_status	all	config	*/ConfigData/status.xml	xml	optional	yes	Configured object Order identifiers under selected levels
 utility_configuration_shared	all	config	Utilities/configuration.properties	properties	optional	yes	Recorded shared configuration properties; not operational validation
 utility_metadata_connection	all	config	Utilities/metadata.connection.properties	properties	optional	yes	Permitted Metadata host port repository references; credentials omitted
 utility_plan_variants	all	config	Utilities/plan*.xml	xml	optional	yes	Dated configuration plan copies; planned facts only

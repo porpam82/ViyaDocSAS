@@ -337,7 +337,7 @@ report_file_allowed() {
   # Shared by discovery and process_file: operational log contents, dependency
   # payloads and credential stores do not supply report configuration. Trusted
   # SAS query outputs have their own reader and do not pass through this guard.
-  case ${2:-} in log|certificate) return 1;; esac
+  case ${2:-} in wizard_paths) return 0;; log|certificate) return 1;; esac
   discovery_lower_path "$1"
   rf_lower=$DISCOVERY_LOWER_VALUE
   rf_base=${rf_lower##*/}
@@ -1434,6 +1434,201 @@ discovery_classify() {
     awk -v mode="$1" -v max_entries="$MAX_FILES" -f "$JSON_AWK" -f "$COMPONENTS_AWK" "$S94_PRIVATE/discovery-observations" "$S94_PRIVATE/discovery-outcomes" "$S94_COMPONENT_OBSERVATIONS"
 }
 
+# Read only literal installation hints. Never source properties, run a discovered
+# program or follow an archived machine's paths on the analysis workstation.
+resource_probe() {
+  : > "$ri/probe"
+  [ "$ri_count" -lt "$MAX_FILES" ] && [ "$ri_bytes" -lt "$MAX_TOTAL_BYTES" ] || { ri_limited=yes; return 1; }
+  ri_count=$((ri_count+1))
+  readable_file "$1" && file_size "$1" && [ "$FSIZE" -le "$MAX_FILE_BYTES" ] || return 1
+  ri_bytes=$((ri_bytes+FSIZE))
+  [ "$ri_bytes" -le "$MAX_TOTAL_BYTES" ] || { ri_limited=yes; return 1; }
+  dd if="$1" of="$ri/input" bs=1024 count=$((FSIZE/1024+1)) 2>/dev/null &&
+    [ "$(bytes "$ri/input")" -eq "$FSIZE" ] || return 1
+  S94_SOURCE=$1 S94_COMPONENT_OBSERVATIONS= awk -v mode="$2" -v resource_index=1 \
+    -f "$JSON_AWK" -f "$FILES_AWK" "$ri/input" > "$ri/probe" 2>/dev/null
+}
+
+resource_unique() {
+  awk -F '\t' -v k="$1" '$1==k {if(seen && v!=$2) conflict=1; v=$2; seen=1} END{if(!conflict && seen) print v}' "$2"
+}
+
+wizard_hint() {
+  resource_probe "$1" wizard_paths && [ -s "$ri/probe" ] || return
+  cat "$ri/probe" >> "$ri/hints"
+  printf '%s\n' "$1" >> "$ri/wizard"
+}
+
+resource_plan() {
+  [ -z "$PLAN" ] && [ -n "$1" ] && [ -n "$2" ] || return
+  case $1 in *.xml|*.XML) ;; *) return;; esac
+  [ "$ri_count" -lt "$MAX_FILES" ] || { ri_limited=yes; return; }
+  absolute_safe "$1" || return
+  if grep -F -x "$2:$1" "$ri/checked-plans" >/dev/null 2>&1; then return; fi
+  printf '%s\n' "$2:$1" >> "$ri/checked-plans"
+  resource_probe "$1" xml || return
+  # A configured reference is sufficient for a structurally valid original.
+  # Copies and other plans require an independently evidenced order match.
+  awk -F '\t' 'FILENAME==ARGV[1] {ids[$1]=1; next}
+    $1=="plan" {valid=1} $1=="plan_order" {if($2 in ids) hit=1; else foreign=1}
+    END{exit !(valid && !foreign && (hit || rank=="1" || rank=="3"))}' \
+    "$ri/orders" "$ri/probe" rank="$2" || return
+  printf '%s\t%s\n' "$2" "$1" >> "$ri/plans"
+}
+
+resource_depot() {
+  readable_dir "$1/order_data" || return
+  while IFS= read -r rd_id; do
+    for rd_xml in "$1/order_data/$rd_id/order.xml" "$1/order_data/$rd_id/order_ext.xml"; do
+      resource_probe "$rd_xml" xml || continue
+      if [ "$(resource_unique media "$ri/probe")" = "$rd_id" ]; then
+        printf '%s\n' "$1" >> "$ri/depots"
+        return
+      fi
+    done
+  done < "$ri/orders"
+}
+
+resource_media_path() {
+  rd_path=${1%/}
+  case "$OUTPUT_ROOT/" in "$rd_path/"*) rd_path=;; esac
+  if [ -n "$rd_path" ] && [ "$rd_path" != / ] && readable_dir "$rd_path"; then
+    if readable_dir "$rd_path/order_data"; then
+      printf '%s\n' "$rd_path" >> "$ri/depots"
+    else
+      rd_parent=no
+      for rd_child in "$rd_path"/*/order_data; do
+        [ -d "$rd_child" ] || continue
+        rd_parent=yes
+        resource_depot "${rd_child%/order_data}"
+      done
+      if [ "$rd_parent" = no ] && [ -n "$DEPOT" ]; then MEASURE_DEPOT=$DEPOT; fi
+    fi
+  fi
+}
+
+discover_installation_resources() {
+  ri=$S94_PRIVATE/resources ri_count=0 ri_bytes=0 ri_limited=no AUTO_PLAN= MEASURE_DEPOT=
+  mkdir "$ri" || return
+  for rs in hints plans wizard depots properties homes checked-plans; do : > "$ri/$rs"; done
+  while IFS="$TAB" read -r rk rp; do
+    case $rk in
+      sas_home)
+        printf '%s\n' "$rp" >> "$ri/homes"
+        for rf in "$rp/deploymntreg/registry.xml" "$rp"/SASDeploymentRegistry/*/registry.xml; do
+          resource_probe "$rf" xml && cat "$ri/probe" >> "$ri/hints"
+        done
+        resource_probe "$rp/install.properties" properties && cat "$ri/probe" >> "$ri/hints";;
+      config)
+        for rf in "$rp/ConfigData/status.xml" "$rp"/*/ConfigData/status.xml; do
+          resource_probe "$rf" xml && cat "$ri/probe" >> "$ri/hints"
+        done;;
+    esac
+  done < "$S94_PRIVATE/discovery-roots"
+  awk -F '\t' '$1=="order" && !seen[$2]++ {print $2}' "$ri/hints" > "$ri/orders"
+  awk -F '\t' '$3 !~ /^lifecycle_/ && $1 ~ /\/Utilities\/([^/]*[.])?configuration[.]properties$/ {
+    if($1 ~ /\/Utilities\/configuration[.]properties$/) print $1; else more[++n]=$1
+  } END{for(i=1;i<=n;i++)print more[i]}' "$S94_PRIVATE/discovery-plan" > "$ri/properties"
+  while IFS= read -r rf; do
+    case $rf in */Utilities/configuration.properties) ;; *) grep -q "^1$TAB" "$ri/plans" && break;; esac
+    resource_probe "$rf" properties || continue
+    rf_dir=$(resource_unique plan.dir "$ri/probe")
+    rf_file=$(resource_unique plan.file "$ri/probe")
+    case $rf_file in /*) ;; ?*) [ -n "$rf_dir" ] && rf_file=$rf_dir/$rf_file;; esac
+    case $rf in */Utilities/configuration.properties) rf_rank=1;; *) rf_rank=3;; esac
+    [ "$OFFLINE" = no ] || continue
+    resource_plan "$rf_file" "$rf_rank"
+    if [ "$rf_rank" = 1 ] && [ -n "$rf_dir" ] && [ "$rf_dir" != / ] && readable_dir "$rf_dir" &&
+       ! grep -q "^1$TAB" "$ri/plans"; then
+      for rf_plan in "$rf_dir"/*.xml; do resource_plan "$rf_plan" 2; done
+    fi
+  done < "$ri/properties"
+  ri_start=$(resource_unique sas.startup.location "$ri/hints")
+  if [ "$OFFLINE" = no ] && [ -z "$DEPOT" ] && ! readable_dir "$ri_start/order_data"; then
+    ri_user=$(resource_unique installer "$ri/hints")
+    ri_home=
+    if [ -n "$ri_user" ] && has getent; then
+      FILE_CONTENT=extracts run_bounded installation_user "$COMMAND_TIMEOUT" getent passwd "$ri_user"
+      if [ "$CMD_STATE" = completed ]; then ri_home=$(awk -F: -v u="$ri_user" '$1==u {print $6}' "$CMD_OUT"); fi
+    elif [ -z "$ri_user" ] || [ "$ri_user" = "${USER:-}" ]; then ri_home=${HOME:-}; fi
+    if [ -n "$ri_home" ] && [ "$ri_home" != / ] && readable_dir "$ri_home"; then
+      for rf in "$ri_home"/.sasappdata/SASDeploymentWizard/SDWPrefs.xml "$ri_home"/.sasappdata/SASDeploymentWizard/*/SDWPrefs.xml \
+                "$ri_home"/.sasappdata/SASDeploymentWizard/*/*.properties "$ri_home"/.sasappdata/SASDeploymentWizard/*.properties \
+                "$ri_home"/.sasappdata/SASDeploymentWizard/*/prefs.xml "$ri_home"/.sasappdata/SASDeploymentWizard/*/SDW*.log \
+                "$ri_home"/.sasappdata/SASDeploymentWizard/*/Logs/*.log "$ri_home"/.sasappdata/SASDeploymentWizard/*/sdw*.log "$ri_home"/.java/.userPrefs/com/sas/*/prefs.xml; do
+        wizard_hint "$rf"
+      done
+    fi
+    while IFS= read -r rh; do
+      for rf in "$rh"/InstallMisc/InstallLogs/*[Dd]eployment[Ww]izard*.log "$rh"/InstallMisc/InstallLogs/*[Ss][Dd][Ww]*.log; do wizard_hint "$rf"; done
+    done < "$ri/homes"
+  fi
+  if [ -n "$DEPOT" ]; then
+    resource_media_path "$DEPOT"
+  elif [ "$OFFLINE" = no ]; then
+    for rk in sas.startup.location lastssddir startuplocation; do
+      resource_media_path "$(resource_unique "$rk" "$ri/hints")"
+      [ ! -s "$ri/depots" ] || break
+    done
+  fi
+  if [ -s "$ri/depots" ]; then
+    MEASURE_DEPOT=$(awk 'NR==1{v=$0} END{if(NR==1) print v}' "$ri/depots")
+    while IFS= read -r rd; do
+      for rf in "$rd/plan.xml" "$rd"/plan_files/*.xml "$rd"/plan_files/*/*.xml; do resource_plan "$rf" 5; done
+    done < "$ri/depots"
+  fi
+  awk -F '\t' '$3 !~ /^lifecycle_/ && $1 ~ /\/Utilities\/plan([.][^/]*)?[.]xml$/ {print $1}' "$S94_PRIVATE/discovery-plan" > "$ri/history"
+  while IFS= read -r rf; do resource_plan "$rf" 4; done < "$ri/history"
+  if [ "$ri_limited" = yes ]; then
+    event installation_resources partial candidate_limit
+    MEASURE_DEPOT=
+    : > "$ri/depots"
+    : > "$ri/plans"
+    return
+  fi
+  AUTO_PLAN=$(awk -F '\t' '!rank || $1<rank {rank=$1; p=$2; conflict=0} $1==rank && p!=$2 {conflict=1} END{if(!conflict) print p}' "$ri/plans")
+}
+
+collect_installation_resources() {
+  [ -d "$ri" ] || return
+  if [ -n "$MEASURE_DEPOT" ] && [ "$OFFLINE" = no ]; then
+    scalar_fact sas_installation sas.media_accessible "$MEASURE_DEPOT" "$MEASURE_DEPOT" 'identified local Depot directory; current access only' confirmed filesystem_inventory
+  fi
+  while IFS= read -r rf; do process_file "$rf" wizard_paths wizard_resource all; done < "$ri/wizard"
+  if [ -z "$AUTO_PLAN" ] && [ -s "$ri/plans" ]; then event deployment_plan partial ambiguous_applicable_plans; fi
+  if [ -n "$AUTO_PLAN" ]; then
+    case $AUTO_PLAN in */Utilities/plan.*.xml) rp_kind=historical_plan;; *) rp_kind=matched_plan;; esac
+    process_file "$AUTO_PLAN" xml "$rp_kind" all
+  fi
+  while IFS= read -r rh; do
+    if readable_file "$rh/install.properties"; then process_file "$rh/install.properties" properties home_install_properties all; fi
+    for rf in "$rh/deploymntreg/registry.xml" "$rh"/SASDeploymentRegistry/*/registry.xml; do
+      readable_file "$rf" && process_file "$rf" xml registry_xml all
+    done
+    while IFS= read -r ro; do
+      for rf in "$rh"/SASDeploymentManager/*/order_data/"$ro"/order.xml "$rh"/SASDeploymentManager/*/order_data/"$ro"/order_ext.xml; do
+        readable_file "$rf" && process_file "$rf" commercial local_order all "$ro"
+      done
+    done < "$ri/orders"
+  done < "$ri/homes"
+  while IFS= read -r rd; do
+    while IFS= read -r ro; do
+      for rf in "$rd/order_data/$ro/order.xml" "$rd/order_data/$ro/order_ext.xml"; do
+        readable_file "$rf" && process_file "$rf" commercial depot_order all "$ro"
+      done
+      for rf in "$rd/install_doc/$ro/soi.html" "$rd/install_doc/$ro/ordersummary.html"; do
+        readable_file "$rf" && process_file "$rf" order_summary depot_summary all "$ro"
+      done
+    done < "$ri/orders"
+    for rf in "$rd"/sid_files/*.txt "$rd"/sid_files/*.sid "$rd"/SAS94_*.txt; do
+      ri_count=$((ri_count+1))
+      if [ "$ri_count" -gt "$MAX_FILES" ]; then event installation_resources partial entry_limit; return; fi
+      readable_file "$rf" && process_file "$rf" sid depot_sid all
+    done
+  done < "$ri/depots"
+}
+
+
 discover_components() {
   : > "$S94_PRIVATE/discovery-roots"; : > "$S94_PRIVATE/discovery-observations"; : > "$S94_PRIVATE/discovery-outcomes"
   : > "$S94_PRIVATE/discovery-entries"
@@ -1446,7 +1641,7 @@ discover_components() {
   while IFS= read -r dc_root; do discovery_add_root config "$dc_root"; done < "$S94_PRIVATE/discovery-config-roots"
   printf '%s\n' "$SAS_HOMES" > "$S94_PRIVATE/discovery-home-roots"
   while IFS= read -r dc_root; do discovery_add_root sas_home "$dc_root"; done < "$S94_PRIVATE/discovery-home-roots"
-  discovery_add_root depot "$DEPOT"
+  if [ -n "$DEPOT" ] && [ -d "$DEPOT/order_data" ]; then discovery_add_root depot "$DEPOT"; fi
   for dc_root in "$GRID_ROOT" "${LSF_ENVDIR:-}" "${LSF_CONFDIR:-}"; do discovery_add_root grid "$dc_root"; done
   printf '%s\n' "$LOG_ROOTS" > "$S94_PRIVATE/discovery-log-roots"
   while IFS= read -r dc_root; do discovery_add_root logs "$dc_root"; done < "$S94_PRIVATE/discovery-log-roots"
@@ -1464,6 +1659,7 @@ discover_components() {
   fi
   discovery_scan_roots
   discovery_classify plan > "$S94_PRIVATE/discovery-plan" || fail 'Não foi possível classificar a descoberta.'
+  discover_installation_resources
   discovery_classify preview > "$S94_PRIVATE/discovery-preview" || fail 'Não foi possível preparar a revisão dos componentes.'
 }
 
@@ -1502,8 +1698,8 @@ collection_summary() {
   say ''
   summary_paths SASHome "${SAS_HOMES:-não indicada}"
   summary_paths SASConfig "${CONFIG_ROOTS:-não indicada}"
-  summary_paths Depot "$DEPOT"
-  summary_paths 'Deployment Plan' "$PLAN"
+  summary_paths Depot "${MEASURE_DEPOT:-$DEPOT}"
+  summary_paths 'Deployment Plan' "${PLAN:-$AUTO_PLAN}"
   summary_paths 'Grid/LSF' "$GRID_ROOT"
   summary_paths 'Process Manager' "$PM_ROOT"
   summary_paths 'Logs adicionais' "$LOG_ROOTS"

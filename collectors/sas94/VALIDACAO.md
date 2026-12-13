@@ -1,4 +1,9 @@
-# Validação — SAS94 Collector v5.2.60
+# Validação — SAS94 Collector v5.2.61
+
+Verificações locais dirigidas da v5.2.61 — 53 casos passaram. Um caso
+opcional não foi executado por falta de BusyBox. Incluem diálogo, descoberta
+de recursos, seleção de encomendas, projeção comercial e compatibilidade.
+Sem recolha real nem geração completa de documentos.
 
 Esta versão é uma candidata local. A validação de qualidade usa a matriz em
 `docs/sas94/SPECIFICATION_TRACEABILITY.json`, o comando

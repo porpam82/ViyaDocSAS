@@ -8,15 +8,15 @@ from tests.test_sas94_shell_paths import foundation
 
 
 @pytest.mark.parametrize('kind', ['folder', 'file', 'folder_slash'])
-def test_plan_prompt_resolves_a_folder_or_accepts_the_file(tmp_path, kind):
+def test_optional_cli_plan_resolves_a_folder_or_accepts_the_file(tmp_path, kind):
     folder = tmp_path / 'Plan SID'
     folder.mkdir()
     plan = folder / 'plan.xml'
-    plan.write_text('<Plan/>\n')
+    plan.write_text('<Plan/>')
     answer = str(plan) if kind == 'file' else str(folder) + ('/' if kind == 'folder_slash' else '')
-    code, transcript, output, _ = interactive(tmp_path, plan_answer=answer)
+    code, transcript, output, _ = interactive(tmp_path, cli_args=('--plan', answer))
     assert code == 0, transcript
-    assert 'Caminho indisponível' not in transcript
+    assert 'Deployment Plan (pasta' not in transcript
     assert 'Diretoria adicional de logs (' not in transcript
     assert 'Diretoria adicional de configurações/certificados (' not in transcript
     assert 'Outra raiz SAS (' not in transcript
@@ -25,16 +25,12 @@ def test_plan_prompt_resolves_a_folder_or_accepts_the_file(tmp_path, kind):
     assert chosen['value'] == str(plan) and chosen['status'] == 'confirmed'
 
 
-def test_plan_folder_without_readable_plan_retries_then_accepts_valid_folder(tmp_path):
+def test_explicit_invalid_folder_does_not_prompt(tmp_path):
     empty = tmp_path / 'empty'
     empty.mkdir()
-    folder = tmp_path / 'valid'
-    folder.mkdir()
-    (folder / 'plan.xml').write_text('<Plan/>\n')
-    code, transcript, output, _ = interactive(tmp_path, plan_answer=f'{empty}\n{folder}')
-    assert code == 0, transcript
-    assert 'Não foi encontrado um plan.xml legível nessa pasta.' in transcript
-    package(output)
+    result, _ = run(tmp_path, '--plan', empty, '--skip-sas')
+    assert result.returncode != 0
+    assert 'plan.xml' in result.stderr
 
 
 def test_plan_folder_also_works_with_explicit_cli(tmp_path):

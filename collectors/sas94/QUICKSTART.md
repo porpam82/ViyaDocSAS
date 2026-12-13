@@ -1,11 +1,11 @@
-# Começar — SAS 9.4 Collector v5.2.60
+# Começar — SAS 9.4 Collector v5.2.61
 
-Copie `SAS94_Collector_v5.2.60.tar.gz` para cada servidor SAS e execute na pasta
+Copie `SAS94_Collector_v5.2.61.tar.gz` para cada servidor SAS e execute na pasta
 onde colocou o arquivo:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.60.tar.gz &&
-cd SAS94_Collector_v5.2.60 &&
+tar -xzf SAS94_Collector_v5.2.61.tar.gz &&
+cd SAS94_Collector_v5.2.61 &&
 sh collect_sas94.sh
 ```
 
@@ -17,7 +17,7 @@ O comando de entrada continua a ser apenas `sh collect_sas94.sh`.
 4. Confirme a pasta de resultados, proposta com os tiers no nome; pode alterá-la.
 5. Indique SASHome e SASConfig/SASCFG (pasta com LevN ou o próprio nível).
 6. Indique executável/configuração SAS apenas quando solicitados para o tier.
-7. Em Metadata/Single Machine, indique Depot e Deployment Plan, se disponíveis.
+7. O Depot e o Deployment Plan são opcionais e detetados automaticamente.
    Grid/LSF e Process Manager são tratados separadamente quando aplicáveis.
 8. Aguarde a preparação, reveja o resumo e confirme `Iniciar a recolha? [S/n]:`.
 9. Entregue o pacote completo apresentado no fim.
@@ -49,7 +49,7 @@ gzip não está disponível). Uma recolha parcial pode conter informação
 O ficheiro `.tar.gz.sha256` é opcional. Se o copiou, pode verificar o arquivo com:
 
 ```sh
-sha256sum -c SAS94_Collector_v5.2.60.tar.gz.sha256
+sha256sum -c SAS94_Collector_v5.2.61.tar.gz.sha256
 ```
 
 Não execute essa verificação se não tiver copiado o ficheiro `.sha256`.

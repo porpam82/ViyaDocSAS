@@ -343,7 +343,7 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                 sas_home_setup=None, executable_answer=None, metadata_answer=None, batch_config_answer=None,
                 environment_answer='TEST', terminal='dumb', output_answer=None, cli_args=(),
                 expect_batch_prompt=False, config_answer=None, metadata_prompt=False,
-                metadata_user_answer='fixture_tech', plan_answer='',
+                metadata_user_answer='fixture_tech',
                 metadata_port_answer=None, metadata_repository_answer=None, automatic_metadata=False,
                 sas_home_answer=None, tier_menu_keys=None, env_overrides=None):
     tools = tools or tools_path(tmp_path, optional=('sha256sum', 'gzip', 'stty', 'setsid', 'basename'))
@@ -389,8 +389,6 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
         cli_args = (*cli_args, '--sas-config', batch_config_answer)
     if fake and expect_batch_prompt:
         sequence.append(('Configuração batch (sasv9.cfg)', batch_config_answer or ''))
-    if metadata_tier:
-        sequence += [('SAS Software Depot ', ''), ('Deployment Plan (pasta ou plan.xml)', plan_answer)]
     if metadata_answer == '-':
         cli_args = (*cli_args, '--skip-metadata')
     if fake and '--skip-metadata' not in cli_args and metadata_tier and not automatic_metadata:

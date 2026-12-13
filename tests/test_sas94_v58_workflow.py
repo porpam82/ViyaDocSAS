@@ -25,7 +25,7 @@ CASES = [('1', 'Metadata', True, True), ('2', 'Compute', False, True),
 @pytest.mark.parametrize('tiers,suffix,identity,sas', CASES)
 def test_question_matrix_real_terminal_and_package(tmp_path, monkeypatch, tiers, suffix, identity, sas):
     copied = tmp_path / 'SAS94_Collector_v5.2.58'
-    shutil.copytree(entry.SCRIPT.parent, copied)
+    shutil.copytree(entry.SCRIPT.parent, copied, ignore=shutil.ignore_patterns('SAS94-RESULTADOS*','__pycache__'))
     monkeypatch.setattr(entry, 'SCRIPT', copied / 'collect_sas94.sh')
     output = copied / ('SAS94-RESULTADOS_' + suffix)
     code, text, _, _ = entry.interactive(tmp_path, roles=tiers, output=output, output_answer='')
@@ -37,16 +37,14 @@ def test_question_matrix_real_terminal_and_package(tmp_path, monkeypatch, tiers,
     prompts += ['Diretoria de resultados [', 'SASHome ', 'SASConfig/SASCFG (']
     if sas:
         prompts += ['Executável SAS (']
-    if identity:
-        prompts += ['SAS Software Depot ', 'Deployment Plan (pasta ou plan.xml)']
     assert [setup.index(x) for x in prompts] == sorted(setup.index(x) for x in prompts)
-    for question in ['Cliente: ', 'Website oficial do cliente (', 'Autor do documento (',
-                     'SAS Software Depot ', 'Deployment Plan (pasta ou plan.xml)']:
+    for question in ['Cliente: ', 'Website oficial do cliente (', 'Autor do documento (']:
         assert setup.count(question) == int(identity), question
     assert setup.count('Executável SAS (') == int(sas)
     grid = bool(set(tiers.split(',')) & {'4', '5'})
     assert setup.count('Configuração Grid/LSF (') == int(grid)
-    assert ('--- Caminhos opcionais ---' in setup) == identity
+    assert '--- Caminhos opcionais ---' not in setup
+    assert 'SAS Software Depot ' not in setup and 'Deployment Plan (pasta' not in setup
     assert f'Diretoria de resultados [{output}]' in setup
     directory, archives, bundle = entry.package(output)
     assert '-' + suffix + '-' in directory.name and archives[0].name.startswith(directory.name)

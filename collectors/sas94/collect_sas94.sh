@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN S94_CAPTURE_CWD S94_CAPTURE_PROBE S94_CAPTURE_STATUS S94_CAPTURE_EXIT_CODE S94_CAPTURE_OUTPUT_FILE ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.60
+VERSION=5.2.61
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -197,13 +197,6 @@ path_prompt() {
           continue
         fi;;
     esac
-    if [ "$pp_kind" = plan ]; then
-      if readable_dir "$ANSWER"; then
-        if readable_file "${ANSWER%/}/plan.xml"; then P_RESULT=${ANSWER%/}/plan.xml; return; fi
-        say 'Não foi encontrado um plan.xml legível nessa pasta.' >&2
-        continue
-      elif readable_file "$ANSWER"; then P_RESULT=$ANSWER; return; fi
-    fi
     if { [ "$pp_kind" = dir ] && readable_dir "$ANSWER"; } || { [ "$pp_kind" = file ] && readable_file "$ANSWER"; } || { [ "$pp_kind" = executable ] && readable_executable "$ANSWER"; }; then P_RESULT=${ANSWER%/}; [ -n "$P_RESULT" ] || P_RESULT=/; return; fi
     if [ "$pp_kind" = executable ]; then executable_error "$ANSWER" >&2
     else path_error "$ANSWER" "$pp_kind" >&2; fi
@@ -412,7 +405,7 @@ usage() {
 SAS 9.4 — coletor POSIX Shell
   sh collect_sas94.sh
 Saída por defeito: SAS94-RESULTADOS_<tiers> dentro da pasta do collector.
-Cliente, website, autor, Depot e Plan: perguntas apenas em Metadata/Single Machine.
+Cliente, website e autor: perguntas apenas em Metadata/Single Machine.
 Nos restantes tiers, --client é opcional no modo não interativo.
 Para mudar a pasta: --output-root /caminho/absoluto/resultados
 Opções: --client --environment --server-label --roles --output-root
@@ -555,11 +548,6 @@ if [ "$NONINTERACTIVE" = no ]; then
         [ -z "$P_RESULT" ] || SAS_CONFIG_SET=yes
       fi
     fi
-  fi
-  if [ "$REPORT_IDENTITY_APPLICABLE" = yes ] && { [ -z "$DEPOT" ] || [ -z "$PLAN" ]; }; then
-    section 'Caminhos opcionais'
-    if [ -z "$DEPOT" ]; then suggest "${SAS_DEPOT:-}" /opt/sas/depot /app/sas/depot; path_prompt 'SAS Software Depot' "$SUGGESTION" dir; DEPOT=$P_RESULT; fi
-    if [ -z "$PLAN" ]; then suggest "${DEPOT:+$DEPOT/plan.xml}" "${CONFIG_ROOT:+$CONFIG_ROOT/Utilities/plan.xml}"; path_prompt 'Deployment Plan (pasta ou plan.xml)' "$SUGGESTION" plan; PLAN=$P_RESULT; fi
   fi
   if [ -z "$GRID_ROOT" ] && grid_prompt_applicable; then
     section 'Configuração Grid/LSF'
@@ -1658,6 +1646,15 @@ AWK
 
 process_file() {
   pf_path=$1 pf_mode=$2 pf_rule=$3 pf_roles=$4
+  case $pf_path in
+    */order_data/*/order.xml|*/order_data/*/order_ext.xml|*/install_doc/*/soi.html|*/install_doc/*/ordersummary.html)
+      case $pf_mode in commercial|order_summary) ;; *)
+        # Preserve explicitly supplied legacy offline media for inspection.
+        [ "$OFFLINE" = yes ] && [ ! -s "$ri/orders" ] && [ "$pf_rule" = depot_order ] || return;;
+      esac;;
+    */Utilities/plan.*.xml|*/Utilities/plan.xml|*/plan_files/*.xml)
+      case $pf_rule in explicit_plan|historical_plan|matched_plan) ;; *) return;; esac;;
+  esac
   # An already present TXT has no proven refresh time or ViewRegistry options.
   # Preserve its evidence, but do not merge historical versions with fresh ones.
   if [ "$OFFLINE" = no ] && [ "$pf_mode" = registry_text ]; then pf_mode=registry_history; fi
@@ -1794,6 +1791,7 @@ AWK
   # original-content mode; a local vault never requires copying those secrets.
   pf_delegate_projection=no
   case $pf_mode:$pf_path in
+    wizard_paths:*|commercial:*|order_summary:*|xml:*/order.xml|xml:*/order_ext.xml) pf_delegate_projection=yes;;
     properties:*/SASEnvironmentManager/agent-*/conf/rollback.properties|\
     service_control:*/SASEnvironmentManager/agent-*/bundles/*/bin/hq-agent.sh|\
     service_control:*/SASEnvironmentManager/agent-*/bundles/*/bin/hq-agent-nowrapper.sh) pf_delegate_projection=yes;;
@@ -1809,7 +1807,7 @@ AWK
     return
   fi
   case $pf_mode in sid|registry_text|registry_history|registry_xml_history) pf_domain=sas_installation;; grid) pf_domain=grid;; startup|service_control) pf_domain=services;; *) pf_domain=sas_configuration;; esac
-  if (ulimit -f 16384 2>/dev/null || :; S94_SOURCE=$pf_path S94_SOURCE_SHA=$pf_hash S94_SOURCE_BYTES=$pf_read S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
+  if (ulimit -f 16384 2>/dev/null || :; S94_EXPECTED_ORDER=${5:-} S94_SOURCE=$pf_path S94_SOURCE_SHA=$pf_hash S94_SOURCE_BYTES=$pf_read S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
     S94_LIBRARY_CONTEXT_LEVEL_PRESENT=$pf_context_level_present S94_LIBRARY_HADOOP_PRESENT=$pf_level_hadoop_present \
     awk -v mode="$pf_mode" -f "$JSON_AWK" -f "$FILES_AWK" "$S94_PRIVATE/input") > "$S94_PRIVATE/file-facts.jsonl" 2> "$S94_PRIVATE/parse.err"; then
     pf_state=completed pf_reason=interpreted_allowlist_review_parse_status
@@ -1851,6 +1849,7 @@ collect_files() {
   # Explicit operator selection takes priority over catalogue classification
   # and general-scan byte budgets, even with a custom filename under a root.
   if [ -n "$PLAN" ]; then process_file "$PLAN" xml explicit_plan all; fi
+  collect_installation_resources
   collect_discovered_files
   while IFS="$TAB" read -r rid rroles rroot rpattern rmode rrequire rsensitive rpurpose; do
     case $rid in ''|'#'*|id) continue;; esac
@@ -1887,7 +1886,8 @@ collect_files() {
       inventory "$rroot:$rpattern" '' '' "$rid" "$rroles" not_available "not_found_within_selected_roots_and_bounds;$rrequire"
     fi
   done < "$CATALOG"
-  if [ -n "$DEPOT" ]; then
+  if [ -n "$MEASURE_DEPOT" ] && readable_dir "$MEASURE_DEPOT"; then
+    DEPOT=$MEASURE_DEPOT
     # -h is optional on POSIX du. Keep the exact KiB probe below as the
     # portable fallback and as the existing numeric observation. Neither
     # result establishes the vendor's minimum required download space.

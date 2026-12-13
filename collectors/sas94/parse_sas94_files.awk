@@ -48,7 +48,9 @@ END {
         exit
     }
     if (!f_error) {
-        if (mode == "xml" || mode == "registry_xml_history") {
+        if (mode == "order_summary") f_order_summary()
+        else if (mode == "wizard_paths") f_wizard_paths()
+        else if (mode == "xml" || mode == "registry_xml_history" || mode == "commercial") {
             f_xml(1)
             if (!f_error) f_xml(0)
         } else if (mode == "sid") f_sid()
@@ -90,6 +92,7 @@ END {
                 f_emit("sas.jvm.xms_absence", jquote("no_explicit_xms_in_file"), "file_configuration", "Complete file: no explicit initial heap setting", 1)
         }
     }
+    if (resource_index) exit
     f_state = f_error ? "not_available" : f_partial ? "partial" : f_records ? "completed" : "not_available"
     f_reason = f_error ? f_error : f_partial ? "unsupported_or_limited_items_recorded" : f_records ? "selected_fields_only" : "no_supported_fields"
     if (mode == "suggestions") {
@@ -135,6 +138,7 @@ function f_count_newlines(s,    x) { x = s; return gsub(/\n/, "", x) }
 function f_q(s) { if (!safe(s)) { f_omitted++; return "null" }; return jquote(s) }
 function f_pair(k, v) { return jquote(k) ":" f_q(v) }
 function f_emit(key, value, class, locator, line, state,    saved) {
+    if (resource_index) return
     if ((mode == "registry_history" && key ~ /^sas[.]/) ||
         (mode == "registry_xml_history" && key ~ /^sas[.](products|hotfixes|maintenance)$/)) {
         sub(/^sas[.]/, "sas.registry_history.", key)
@@ -233,6 +237,11 @@ function f_setting(k, v, locator, line,    obj,l) {
             (k ~ /[.](name|alias)$/ && v !~ /^[A-Za-z0-9_.-]+$/)) { f_partial=1; f_omitted++; return }
         obj="{\"record_type\":\"local_configuration\",\"property\":" jquote(k) ",\"value\":" jquote(v) ",\"runtime_tested\":false}"
         f_emit("sas.deployment_backup", obj, "file_configuration", locator, line)
+        return
+    }
+    if (resource_index) {
+        if (k ~ /^(plan[.]dir|plan[.]file|sas[.]startup[.]location|LastSSDDir|LastSidFile|SAS_SOFTWARE_DEPOT|SOFTWARE_DEPOT|CUSTOMIZED_PLAN_PATH)$/ && f_literal(v))
+            print k "\t" v
         return
     }
     if (mode == "suggestions" && tolower(k) ~ /^(metaserver|metaport|metarepository)$/ && !safe(v))
@@ -3006,12 +3015,78 @@ function f_xml_logging_close(    i,k,name,obj,params,coords,sep,fields,a,n,j,ref
     }
 }
 
+# Private discovery hints use the same validated XML as the exported facts.
+function f_order_id(v) { return length(v)<=64 && v ~ /^[A-Za-z0-9][A-Za-z0-9_-]*$/ && safe(v) }
+function f_wizard_paths(    a,n,i,s,k) {
+    n=split(f_text,a,"\n")
+    for(i=1;i<=n;i++) {
+        s=f_trim(a[i])
+        if (s ~ /^<entry[[:space:]]+key="(LastSSDDir|LastSidFile)"[[:space:]]+value="[^"]+"[[:space:]]*\/>$/) {
+            sub(/^.*key="/,"",s); k=s; sub(/".*$/,"",k); sub(/^.*value="/,"",s); sub(/".*$/,"",s)
+        } else if (match(s,/(^|[[:space:]-])(LastSSDDir|LastSidFile|[sS]tartup[lL]ocation)([[:space:]]*[:=][[:space:]]*|[[:space:]]+)/)) {
+            k=substr(s,RSTART,RLENGTH); gsub(/[[:space:]:=-]/,"",k)
+            s=f_unquote(substr(s,RSTART+RLENGTH))
+        } else continue
+        if (!f_literal(s) || s !~ /^\/[a-zA-Z0-9_. +\/-]+$/ || s ~ /\/[.][.]?\//) continue
+        if (resource_index) print tolower(k) "\t" s
+        else f_emit("configuration." tolower(k),jquote(s),"recorded_configuration","Wizard path:" k,i)
+    }
+}
+# Only explicit order labels in adjacent table cells. Do not retain HTML,
+# links, keys, contact details or infer dates from surrounding document text.
+function f_order_summary(    text,n,i,a,label,v,number) {
+    text=f_text
+    gsub(/[[:space:]]+/," ",text)
+    gsub(/<\/[Tt][DdHh][ ]*>/,"\n",text)
+    gsub(/<[^>]*>/,"",text)
+    n=split(text,a,"\n")
+    for(i=1;i<n;i++) {
+        label=tolower(f_trim(a[i])); sub(/:$/,"",label)
+        if(label ~ /^(sas software |software )?order number$/) {
+            v=f_trim(a[i+1])
+            if(!f_order_id(v) || (number!="" && number!=v)) return
+            number=v
+        }
+    }
+    if(!f_order_id(number) || number!=ENVIRON["S94_EXPECTED_ORDER"]) return
+    f_emit("order.number",jquote(number),"software_order","Order Number table cell",0)
+    for(i=1;i<n;i++) {
+        label=tolower(f_trim(a[i])); sub(/:$/,"",label); v=f_trim(a[i+1])
+        if(!safe(v) || v=="" || v ~ /[<>&]|[Kk]ey[ :]/ || length(v)>256) continue
+        if(label ~ /^order description:?$/) f_emit("order.description.v",jquote(v),"software_order","Order Description table cell",0)
+        if(label ~ /^order date:?$/ && v ~ /^[A-Za-z0-9, .\/-]+$/) f_emit("order.date",jquote(v),"software_order","Order Date table cell",0)
+    }
+}
+
 function f_xml_open(    d,n,k,v,path,obj,fields,i,a,field,sep,key,component,value_attribute,has_value,endpoint,endpoint_sep,logging_owner) {
     d = f_xdepth; n = f_xnames[d]; path = f_xpaths[d]
+    if (mode=="commercial" && f_xnames[1] !~ /^(order|order_ext)$/) return
+    if (f_xnames[1]=="ConfigStatus" && source ~ /\/ConfigData\/status[.]xml$/) {
+        v=f_xattrs["order"]
+        if(n=="ConfiguredObject" && f_order_id(v)) {
+            if(resource_index) print "order\t" v
+            else if(!f_status_seen[v]++) f_emit("inventory.configured_order",jquote(v),"file_configuration",path "/@order",f_xlines[d])
+        }
+        return
+    }
+    if(resource_index && f_xnames[1]=="Metadata" && f_xnames[2]=="Group") {
+        if(d==4 && f_xnames[3]=="Members" && n ~ /^(Machine|SoftwareComponent)$/ && f_xattrs["Id"]!="") print "plan\tvalid"
+        if(d==4 && f_xnames[3]=="Properties" && n=="Property" && f_xattrs["Name"]=="OrderNumber" && f_order_id(f_xattrs["DefaultValue"]))
+            print "plan_order\t" f_xattrs["DefaultValue"]
+        return
+    }
     if (f_xml_family == "metadata_backup") { f_xml_backup(); return }
     if (f_xml_family == "sas_environments") { f_xml_environment_open(); return }
     if (f_xml_family == "sas_logging") f_xml_logging_open()
-    if (f_xnames[1] == "order") {
+    if (f_xnames[1] == "order" || f_xnames[1] == "order_ext") {
+        if(d==1) {
+            v=f_xattrs["number"]
+            if(mode=="commercial" && (!f_order_id(v) || v!=ENVIRON["S94_EXPECTED_ORDER"])) { f_wrong_order=1; return }
+            if(f_order_id(v) && resource_index) print "media\t" v
+            if(f_xattrs["order_date"] ~ /^[A-Za-z0-9, .\/-]+$/ && length(f_xattrs["order_date"])<40)
+                f_emit("order.date",jquote(f_xattrs["order_date"]),"software_order",path "/@order_date",f_xlines[d])
+        }
+        if(f_wrong_order) return
         # An explicit allowlist prevents a depot order from exporting keys or
         # arbitrary installation data. The media timestamp is NOT Order Date.
         fields = ""
@@ -3029,18 +3104,29 @@ function f_xml_open(    d,n,k,v,path,obj,fields,i,a,field,sep,key,component,valu
     }
     if (f_xnames[1] == "Registry") {
         if (n == "Key" && d == 6 && f_xkeys[2] == "Machine" && f_xkeys[3] == "INSTALL") {
-            f_clear(f_product); f_product["platform"] = f_xkeys[4]; f_product["product_id"] = f_xkeys[5]; f_product["version"] = f_xkeys[6]
+            f_clear(f_product)
+            if (f_order_id(f_xattrs["last_order"])) {
+                f_product["last_order"]=f_xattrs["last_order"]
+            }
+            f_product["platform"] = f_xkeys[4]; f_product["product_id"] = f_xkeys[5]; f_product["version"] = f_xkeys[6]
         }
         if (n == "Key" && d == 8 && f_xkeys[3] == "INSTALL" && f_xkeys[7] == "maintenance") { f_clear(f_maintenance); f_maintenance["sequence"] = f_xkeys[8] }
         if (n != "Value" || f_xkeys[2] != "Machine") return
         if (!("data" in f_xattrs)) { f_partial = 1; return }
         k = f_xattrs["name"]; v = f_xattrs["data"]
         if (!safe(v)) { f_omitted++; return }
+        if (resource_index) {
+            if(d==7 && f_xkeys[3]=="INSTALL" && k ~ /^(order|last_order|status)$/) f_product[k]=v
+            if (d==4 && f_xkeys[3]=="COMMON" && k=="last_order" && f_order_id(v))
+                print "order\t" v
+            if(d==4 && f_xkeys[3]=="COMMON" && k=="install_user" && v ~ /^[a-zA-Z_][a-zA-Z0-9_.-]*$/) print "installer\t" v
+            return
+        }
         if (d == 4 && f_xkeys[3] == "COMMON") {
             key = k == "sashome" ? "sas.paths.home" : k == "last_order" ? "sas.order" : k == "install_user" ? "sas.installer_recorded" : ""
             if (key != "") f_emit(key, jquote(v), "installation_registry", path "/@data", f_xlines[d])
         } else if (d == 5 && f_xkeys[3] == "CONFIG" && k == "location") f_emit("sas.paths.config", jquote(v), "installation_registry", path "/@data", f_xlines[d])
-        else if (d == 7 && f_xkeys[3] == "INSTALL" && k ~ /^(displayname|location|order|status|timestamp|logfile)$/) f_product[k] = v
+        else if (d == 7 && f_xkeys[3] == "INSTALL" && k ~ /^(displayname|location|order|last_order|status|timestamp|logfile)$/) f_product[k] = v
         else if (d == 9 && f_xkeys[3] == "INSTALL" && f_xkeys[7] == "maintenance" && k ~ /^(id|displayname|status)$/) f_maintenance[k] = v
         return
     }
@@ -3144,6 +3230,15 @@ function f_log_destination(appender, value, field, locator, line,    kind,obj) {
 
 function f_xml_close(    d,n,obj,sep,k,props,value) {
     d = f_xdepth; n = f_xnames[d]
+    if (resource_index) {
+        if(f_xnames[1]=="Registry" && d==6 && n=="Key" && f_xkeys[2]=="Machine" && f_xkeys[3]=="INSTALL" &&
+           tolower(f_product["status"]) !~ /^(failed|removed|uninstalled)$/) {
+            if(f_order_id(f_product["order"])) print "order\t" f_product["order"]
+            if(f_order_id(f_product["last_order"])) print "order\t" f_product["last_order"]
+        }
+        return
+    }
+    if (mode=="commercial") return
     if (f_xml_family == "sas_environments") { f_xml_environment_close(); return }
     if (f_xml_family == "metadata_backup") return
     if (f_xml_family == "sas_logging") f_xml_logging_close()

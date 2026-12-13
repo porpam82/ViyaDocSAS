@@ -1,4 +1,11 @@
-# CHANGELOG — SAS94 Collector v5.2.60
+# CHANGELOG — SAS94 Collector v5.2.61
+
+## v5.2.61 — Automatic installation resources
+
+- Remove Depot and Deployment Plan questions. Preserve the remaining dialogue and CLI overrides.
+- Resolve installed and configured orders before collecting selected local and complementary commercial fields.
+- Distinguish recorded paths, available media, occupied size and applicable retained plan copies.
+- Preserve licence evidence, service behaviour and existing bounds. Local candidate only.
 
 ## v5.2.60 — Complete source-bound public service operands
 

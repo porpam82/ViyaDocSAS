@@ -39,8 +39,8 @@ def test_foundation_paths_are_automatic_and_config_root_or_level_controls_collec
     assert 'Executável SAS:' not in transcript
     assert 'Configuração batch:' not in transcript
     assert 'Executável SAS (' not in transcript and 'Configuração batch (sasv9.cfg)' not in transcript
-    assert 'SAS Software Depot (Enter para saltar):' in transcript
-    assert 'Deployment Plan (pasta ou plan.xml) (Enter para saltar):' in transcript
+    assert 'SAS Software Depot (Enter para saltar):' not in transcript
+    assert 'Deployment Plan (pasta ou plan.xml) (Enter para saltar):' not in transcript
     assert 'Omitir não apaga' not in transcript and 'Contém as configurações dos serviços' not in transcript
     _, _, bundle = package(output)
     assert bundle['package_verification']['verified']
