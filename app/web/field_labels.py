@@ -107,7 +107,14 @@ def sas94_field_label(row, hosts=(), *, row_number=None):
     key = str(row.get('answer_key') or row.get('field') or '')
     field = str(row.get('normalized_field') or row.get('field') or key).split('@row:', 1)[0]
     explicit = str(row.get('label') or '')
-    if explicit and not re.search(r'[.\[\]_@]', explicit):
+    if field.endswith('.configuration_files.item.path') and row.get('product_label'):
+        # Filenames and server instances legitimately contain dots and underscores.
+        product = str(row['product_label'])
+        label = explicit if explicit.startswith(product + ' · ') else product
+        label = label.removesuffix(' · ')
+        if row.get('expected_file') and row['expected_file'] not in label:
+            label += ' · ' + row['expected_file']
+    elif explicit and not re.search(r'[.\[\]_@]', explicit):
         label = _NAMES.get(explicit, explicit)
     else:
         parts = [p for p in re.sub(r'\[[^\]]*\]', '', field).split('.') if p and p != 'item']

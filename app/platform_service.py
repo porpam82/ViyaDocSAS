@@ -217,6 +217,70 @@ def _website_field(record):
             'section': 'Instalação', 'required': False}
 
 
+def _review_coverage(bundle, answers, rows):
+    """Refresh stale gaps from the last publication without changing it or its answer keys."""
+    from .platforms.sas94.installation_distribution import DistributionData
+    from .platforms.sas94.key_configuration import ConfigurationData
+    from .platforms.sas94.remaining_data import RemainingData
+    from .platforms.sas94.remaining_sections import section_applicable
+    from .platforms.sas94.report import Resolver
+
+    resolver = distribution = configuration = remaining = None
+    paths, applicable = {}, {}
+    saved_keys = {row.get('answer_key') or row.get('field') for row in rows}
+    hosts = {h.get('hostname') or h.get('fqdn') for h in bundle.get('hosts', [])}
+    for row in rows:
+        field = row.get('field') or ''
+        key = row.get('answer_key') or field
+        host = row.get('host')
+        resource = field.rsplit('.', 1)[-1]
+        local = host and host in hosts and field.startswith(f'servers[{host}].')
+        installation = local and field == f'servers[{host}].installation.{resource}' and resource in {
+            'plan_file', 'media_location', 'media_host', 'sid_file'}
+        config = local and field.endswith('.configuration_files.item.path') and '@row:' in key
+        section = ('webapps' if local and '.web_applications.' in field else
+                   'va' if field.startswith('visual_analytics.') else None)
+        if (row.get('status') not in {'missing', 'not_found'} or not (installation or config or section)
+                or row.get('review_prompt') is False or not bundle.get('facts')):
+            yield row
+            continue
+        if resolver is None:
+            manual = {k:v for k,v in answers.items() if not isinstance(v, dict) or not v.get('scope_review_required')}
+            resolver = Resolver(_manual_topology(bundle, manual), manual, index_facts=True)
+        if installation:
+            distribution = distribution or DistributionData(resolver)
+            record = (distribution.host(host)['values']['media_host'] if resource == 'media_host'
+                      else distribution.path(resource, host))
+            if record.get('value') or record.get('status') == 'conflict':
+                row = {**row, 'reason': record.get('derivation'), **record}
+        elif config:
+            configuration = configuration or ConfigurationData(resolver)
+            if host not in paths:
+                paths[host] = {}
+                for _, group in configuration.groups(host):
+                    for item in group:
+                        product = item['product']
+                        current = {**item['path'], 'answer_key': item['answer_key'], 'field': field,
+                                   'section': '4 Key Configuration Files', 'host': host, 'required': True,
+                                   'product_label': product, 'label': product + ' · ' + (item.get('required_file') or '')}
+                        paths[host][item['answer_key']] = current
+                        if item['answer_key'] not in saved_keys:
+                            yield current
+            if key in paths[host]:
+                row = paths[host][key]
+            elif key not in answers and (row.get('location') or '').startswith('key-configuration:'):
+                # Replaced by the current component rows. Never pair by ordinal.
+                continue
+        else:
+            remaining = remaining or RemainingData(resolver)
+            if (section, host) not in applicable:
+                cells = remaining.webapps(host) if section == 'webapps' else remaining.va()
+                applicable[section, host] = section_applicable(section, remaining, host, cells)
+            if not applicable[section, host] and key not in answers:
+                continue
+        yield row
+
+
 def fields_and_records(job):
     """A complete editable catalogue, including already populated fields."""
     if job.get('platform', 'viya4') == 'viya4':
@@ -256,12 +320,15 @@ def fields_and_records(job):
     ordinals = {}
     from .platforms.sas94.branding import customer_website
     website = _website_field(customer_website(extracted, job.get('answers')))
-    for row in [website, *coverage.get('fields', []), *extracted.get('_web_review_fields', [])]:
+    current = _review_coverage(bundle, job.get('answers') or {}, coverage.get('fields', []))
+    for row in [website, *current, *extracted.get('_web_review_fields', [])]:
         if row.get('review_prompt') is False:
             continue
         key = row.get('answer_key') or row.get('field')
         if not key or key in records:
             continue
+        if row.get('required') is False and row.get('status', 'not_found') in {'missing', 'not_found'}:
+            row = dict(row, status='optional')
         # Rows remain scoped to their native stable host/row identifiers.
         row_id = key.split('@row:',1)[1] if '@row:' in key else None
         if row_id and row_id not in ordinals:

@@ -163,6 +163,17 @@ def service_pagination(table):
             node.attrib.pop(w+'val',None)
 
 
+def section_applicable(key, model, host, rows):
+    # Explicit edits keep the original section available, even without automatic evidence.
+    prefix = 'servers['+host+'].web_applications.' if host else 'visual_analytics.'
+    if any(answer.startswith(prefix) for answer in model.r.manual):
+        return True
+    if key == 'webapps':
+        return bool(rows) or any(c['kind']=='web_app_server' for c in model.scope.components(host))
+    return bool(model.m.class_ids('sasiola') or model.m.class_ids('bihpgrdc')
+                or any(r.get('value') or r.get('status')=='conflict' for r in rows[:7]))
+
+
 def render(key,model,host=None):
     from .report import NS
     spec=catalog()['sections'][key]
@@ -222,17 +233,9 @@ def render(key,model,host=None):
                                                 for record in row.values())]
         rows=[*rows,*[row['cells'] for row in extra]]
     if key in {'webapps','va'}:
-        prefix = 'servers['+host+'].web_applications.' if host else 'visual_analytics.'
-        supplied = any(answer.startswith(prefix) for answer in model.r.manual)
-        if key=='webapps':
-            applicable = (rows or supplied or any(c['kind']=='web_app_server'
-                          for c in model.scope.components(host)))
-            notice = 'No Web Application Server configuration identified on this machine.'
-        else:
-            applicable = (supplied or model.m.class_ids('sasiola') or model.m.class_ids('bihpgrdc')
-                          or any(r.get('value') or r.get('status')=='conflict' for r in rows[:7]))
-            notice = 'No applicable solution-specific configuration identified.'
-        if not applicable:
+        if not section_applicable(key, model, host, rows):
+            notice = ('No Web Application Server configuration identified on this machine.' if key=='webapps'
+                      else 'No applicable solution-specific configuration identified.')
             # Preserve the numbered heading and its navigation target.
             replace_range(nodes[0],0,len(text_of(nodes[0])),notice)
             mapping.update(status='not_applicable',pending_cells=0,statuses={})
