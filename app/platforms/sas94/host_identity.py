@@ -190,7 +190,27 @@ def build_identity_manifest(bundle, evidence_files, destination):
         if len(selected) == 2:
             short, fqdn = (canonical(selected[key]['value']) for key in ('machine_short_name', 'machine_fqdn'))
             from .installation_distribution import DistributionData
-            associated = DistributionData(resolver).recorded_media(name).get('recorded_hostname')
+            media = DistributionData(resolver).recorded_media(name)
+            associated = media.get('recorded_hostname')
+            reason = 'Host-scoped Linux identity captures with matching original hashes and exact lines.'
+            # uname -n may duplicate hostname -f. Use only a short name paired
+            # by the installer resolver and verified in the original properties.
+            if short_key == 'system.hostname' and short == fqdn and associated:
+                paired = [f for f in bundle['facts'] if f.get('id') in media['fact_ids']
+                          and f.get('key') == 'configuration.os.localhost.host.name'
+                          and f.get('value') == associated and resolver.same_host(f['scope']['host'], name)]
+                for fact in paired:
+                    record = original_record(fact)
+                    if not record or record['source'].get('property') != 'os.localhost.host.name':
+                        continue
+                    digest = record['source']['sha256']
+                    values = [canonical(m[1]) for line in sources[digest].decode('utf-8-sig').splitlines()
+                              if (m := re.fullmatch(r'os\.localhost\.fqdn\.host\.name\s*=\s*(.*?)', line.strip()))]
+                    if set(values) == {fqdn}:
+                        selected['machine_short_name'] = record
+                        short = canonical(associated)
+                        reason = 'Installer short name paired with the exact FQDN observed by uname and hostname.'
+                        break
             if associated and canonical(associated) != short:
                 gaps.append({'host': name, 'reason': 'An explicit owner association identifies a different physical hostname; resolve its FQDN from original evidence.'}); continue
             try:
@@ -200,7 +220,7 @@ def build_identity_manifest(bundle, evidence_files, destination):
             except ValueError:
                 gaps.append({'host': name, 'reason': 'The original short name and FQDN do not establish one machine.'}); continue
             identities.append({**selected, 'sas_aliases': [],
-                               'classification_reason': 'Unambiguous host-scoped Linux identity captures with matching original hashes and exact lines; no service alias inferred.'})
+                               'classification_reason': reason})
     if gaps or not identities:
         return {'status': 'incomplete', 'manifest': None, 'gaps': gaps or [{'reason': 'No original machine identity.'}]}
     destination = Path(destination)

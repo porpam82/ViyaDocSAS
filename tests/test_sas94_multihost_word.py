@@ -165,3 +165,31 @@ def test_scheduler_roles_follow_named_hosts_not_query_client(tmp_path):
     assert roles['synthetic-2.example.test'] == {'Compute', 'Grid Control (LSF master)', 'Grid Node (LSF execution)'}
     assert roles['synthetic-3.example.test'] == {'Midtier'}
     assert roles['synthetic-4.example.test'] == {'Grid Node (LSF execution)'}
+
+
+@pytest.mark.parametrize('configured', ['node.example.test', 'alias.example.test'])
+def test_uname_fqdn_needs_original_paired_installer_short_name(tmp_path, configured):
+    from app.platforms.sas94.host_identity import build_identity_manifest
+    from app.platforms.sas94.processing import identity_sources
+    fqdn = 'node.example.test'
+    inputs = tmp_path / 'inputs'
+    inputs.mkdir()
+    path = inputs / 'install.properties'
+    path.write_text(f'os.localhost.host.name=node\nos.localhost.fqdn.host.name={configured}\nsas.startup.location=/media\n')
+    capture = inputs / 'hostname'
+    capture.write_text(fqdn + '\n')
+    facts = []
+    for key, value, original, line in [
+            ('system.hostname', fqdn, capture, 1), ('system.fqdn', fqdn, capture, 1),
+            ('configuration.os.localhost.host.name', 'node', path, 1),
+            ('configuration.os.localhost.fqdn.host.name', configured, path, 2),
+            ('configuration.sas.startup.location', '/media', path, 3)]:
+        facts.append(dict(key=key, value=value, host=fqdn, status='confirmed',
+            evidence_class='live_system' if original == capture else 'file_configuration',
+            source=dict(file=str(original), sha256=hashlib.sha256(original.read_bytes()).hexdigest(),
+                        line=line, locator=str(line))))
+    bundle = _adapt_collection(dict(schema='sas94-collection-v1', client='Synthetic', environment='TEST',
+        hostname=fqdn, collected_utc='2026-12-10T12:00:00Z', facts=facts), dict(path='test.json', sha256='a'*64))
+    originals = identity_sources([inputs], bundle, tmp_path / 'captures')
+    result = build_identity_manifest(bundle, originals, tmp_path / 'verified')
+    assert result['status'] == ('ready' if configured == fqdn else 'incomplete')

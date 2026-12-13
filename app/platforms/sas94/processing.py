@@ -76,7 +76,8 @@ def identity_sources(paths, extracted, scratch):
     from ... import config
     from .evidence import _valid_member
     wanted = {fact.get('source', {}).get('sha256') for fact in extracted.get('facts', [])
-              if fact.get('key') in {'system.hostname', 'system.short_hostname', 'system.fqdn'}} - {None, ''}
+              if fact.get('key') in {'system.hostname', 'system.short_hostname', 'system.fqdn',
+                                     'configuration.os.localhost.host.name'}} - {None, ''}
     matched = {}
     scratch = Path(scratch)
     scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
