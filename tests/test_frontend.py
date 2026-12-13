@@ -69,7 +69,7 @@ def test_detail_keeps_notes_sources_and_explicit_save_generate_actions(isolated_
 
 def test_validation_error_preserves_inputs_without_stale_revision_reapply_gate():
     from starlette.requests import Request
-    from app.web.routes import templates
+    from app.web.routes import _processing_progress, templates
     request=Request({'type':'http','scheme':'http','server':('testserver',80),'path':'/installations/example','root_path':'','query_string':b'','headers':[]})
     job={'id':'example','name':'Current name','platform':'sas94','environment':'TEST','customer':'Example',
          'created_at':'2026-12-10T00:00:00Z','expires_at':'2027-06-10T00:00:00Z','revision':2,'versions':[],
@@ -77,7 +77,8 @@ def test_validation_error_preserves_inputs_without_stale_revision_reapply_gate()
     field={'key':'document.version','label':'Versão do documento','group':'Documento','hint':'Versão numérica','optional':False,'multiline':False}
     record={'status':'missing','value':'','source':'','note':''}
     values={'request':request,'csrf':'synthetic-token','user':{'username':'sas','must_change_password':False},
-        'job':job,'groups':{'Documento':[{'field':field,'record':record,'answer':{}}]},'summary':{},'pending':1,
+        'job':job,'progress':_processing_progress(job),
+        'groups':{'Documento':[{'field':field,'record':record,'answer':{}}]},'summary':{},'pending':1,
         'fields':[field],'records':{'document.version':record},'topologies':{'single':'Single Machine'},'conflict':False,
         'validation_error':'A versão deve ser numérica.','submitted':{'document.version':'invalid <value>',
         'note:document.version':'Nota que deve continuar disponível','installation_name':'Nome ainda por guardar'}}

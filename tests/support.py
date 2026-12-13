@@ -83,7 +83,9 @@ def authenticate(client):
 
 
 def wait_ready(client,ident):
-    deadline=time.monotonic()+20
+    started=time.monotonic()
+    deadline=started+20
+    status={}
     while time.monotonic()<deadline:
         response=client.get(f'/installations/{ident}/status')
         status=response.json()
@@ -91,4 +93,5 @@ def wait_ready(client,ident):
             assert status['state']=='ready',status
             return
         time.sleep(.1)
-    raise AssertionError('Processing did not finish')
+    raise AssertionError(f"Processing did not finish after {time.monotonic()-started:.1f}s "
+                         f"(last stage: {status.get('stage') or status.get('state') or 'unknown'})")
