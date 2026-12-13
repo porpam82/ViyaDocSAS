@@ -1,5 +1,108 @@
 # ViyaDocSAS handover · 13 December 2026
 
+## Publication pending CI and future upload workflow
+
+- Actions 49172269595 on `7c424a6` was still in progress at the publication
+  check. The accepted correction, regression test and documentation remain
+  local. The saved validation results below were reviewed without rerunning them.
+- Future requirement only. Show Installation Name and collection upload on
+  the initial form. Remove the platform selector. Reuse archive validators
+  before queueing to detect SAS 9.4 or SAS Viya 4 deterministically from each
+  archive's contents without AI. Explain and reject mixed-platform uploads,
+  unsupported formats, corruption and ambiguous results. Cancellation and
+  configurable concurrent processing remain deferred as described below.
+
+## Compute/Grid service provenance · local correction, 13 December 2026
+
+- The saved three-machine v5.2.58 extraction reproduced the production gate
+  failure at report.py:1324. All three original archive hashes matched the
+  previous replay. Of 1,709 fields, 1,579 were confirmed. Only the LSF Service
+  Type in Compute/Grid 4.2.10 (`servers[].services.item.service_type`) failed.
+- The Grid mapping introduced in 82e1cce passed a complete discovery row to
+  the shared source resolver. Alongside the two valid registered references
+  (service unit and local component marker), it treated 23 file and two process
+  observations in the component's nested `sources` as report references.
+  All 25 lacked manifest IDs. Of these, 22 matched file hashes and three had
+  no digest. Neither registered reference had a hash mismatch.
+- The Grid mapping now cites the registered component source and fact alongside
+  the unit. It retains the full discovery inventory and confirmed status. No
+  manifest edits, identity changes, Collector upgrade or validation exceptions.
+  The new regression failed before the fix. All 18 focused checks passed after
+  it. The unmodified gate passed on the saved extraction with zero violations.
+  Both diagnostic projections stopped before pagination and DOCX publication.
+- Actions 49172269595 was in progress at the single requested check.
+
+### Single isolated replay and final mapping check
+
+- One authenticated local replay in the production-equivalent image with
+  read-only originals, isolated storage, networking disabled and normal limits.
+  Worker 572.755 s. First authenticated complete status 573.169 s from upload.
+  Extraction 388.15 s, preparation 26.55 s, DOCX construction 65.19 s,
+  internal checks 4.31 s before and 6.89 s after Writer, pagination 10.07 s,
+  publication preparation 34.90 s, final verification 1.82 s, evidence storage
+  18.16 s and publication 16.33 s. Remaining time covers worker transitions.
+- Local v1 published as valid_draft. HTTP 200 download identical to stored DOCX.
+  All 114 publication file hashes passed. Writer measured 67 pages and 65 TOC
+  links, all correct. ZIP timestamps differed but every measured package part
+  matched. Final DOCX/SVG identity passed. Three distinct 3.5.1 and 4.x blocks,
+  correctly scoped service tables and PDF headings. The gate checked 4,513
+  references across 1,579 confirmed fields with zero failures.
+- 28 services (3 Metadata, 11 Compute/Grid, 14 Middle Tier), 45 confirmed
+  configuration paths, 97 ports, 19 web mappings on Middle Tier only, 32 URLs,
+  three Plan and Depot references, 31 supplied cover products, three supplied
+  and two runtime groups. Author attribution, customer and environment retained.
+  Repositories, accounts, groups and VA applicability checked. The supplied
+  SID remains attributed to its original machine. Commercial details, applied
+  SID and complete startup evidence remain unverified. All three service
+  warnings and the non-blocking offline logo warning were retained.
+- A wider audit after publication found the same raw source list in the partial
+  architecture diagram, outside the confirmed-field gate. Ten records covered
+  roles and configuration coverage on all hosts and configuration roots on the
+  first two. Raw occurrences were 69, 424 and 352 respectively. A shared
+  component reference projection now handles both mappings. Rechecking the
+  saved extraction removed all 845 raw occurrences, preserved all 35 architecture
+  field values, statuses and fact IDs, and reproduced all four panel PNGs and
+  140 service cells exactly. No second DOCX generation. The original replay
+  artifacts remain immutable. Final focused set passed 26 tests including
+  Single Machine, service eligibility, ordering and component ownership.
+  Local changes only. Production remains on 7c424a6.
+
+## Production diagnostics on 7c424a6 · 13 December 2026
+
+- The owner confirmed the clarification count fell from 516 to 33. The previous
+  Word v1 remains available. Actions 49172269595 was in progress at the single check.
+- SAS 9.4 audits 26 (revision 5) and 32 (independent revision 1) both reached
+  word / internal_document_validation and raised ValueError (invalid_value).
+  Trace in app/ runs through jobs.py:188, platform_service.py:443,
+  platforms/sas94/processing.py:165 and platforms/sas94/report.py:1324.
+  Total, stage and substage times were 386091/62612/1366 ms and
+  380532/60630/1273 ms respectively. Both workers handled the error and exited 0.
+  The check rejected a confirmed field's source identifier or SHA-256 against
+  the input manifest before pagination. The exact field and branch were not logged.
+  The check predates v5.2.61. No evidence of a new mandatory Collector input.
+  Isolate the offending binding using existing v5.2.58 evidence, then correct
+  the producing mapping or leave unsupported data unresolved. Keep the gate.
+- Viya 4 audit 30 (revision 1) raised PackageError (invalid_value) during
+  validation / extraction. Trace in app/ runs through jobs.py:174,
+  platform_service.py:56, platforms/viya4/collector.py:50 and :24,
+  platforms/viya4/archive.py:7 and source_files.py:54. Total 684 ms, stage
+  and substage 449 ms, exit 0. At least one archive lacked the required
+  get-k8s-info layout. Its actual platform was not recorded.
+
+### Future queue work after generation reliability is restored
+
+The current worker holds an exclusive volume lock, claims one eligible job
+by oldest update time in SQLite and waits for its isolated child before taking
+another. Publication checks the job token and input revision.
+
+The owner requires authorised queued cancellation and controlled running
+cancellation preserving original collections, answers and published documents.
+Support configurable worker concurrency and queue management across users and
+installations. Isolate temporary directories, rendering, LibreOffice profiles,
+diagnostics and publication per job. Preserve individual progress and status
+and prevent competing publication for one installation. These changes remain
+deferred. See [Report Rules](docs/sas94/REPORT_RULES.md).
+
 ## Visual Analytics applicability and CI · 13 December 2026
 
 - Actions 49166546017 on `ddf6627` finished with 4,641 passed, one failed,

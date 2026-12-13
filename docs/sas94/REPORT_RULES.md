@@ -1,3 +1,21 @@
+## Future processing requirements for both platforms — 13 December 2026
+
+After reliable report generation is restored, implement these owner requirements
+separately from the existing report acceptance checklist.
+
+- Keep only Installation Name and collection upload on the initial form.
+  Remove manual platform selection. Before queueing, reuse the existing archive
+  validators to identify SAS 9.4 or SAS Viya 4 deterministically from the
+  contents of each collection, without AI. Reject mixed-platform uploads and
+  unsupported, corrupted or ambiguous archives with clear, specific messages.
+- Allow authorised users to cancel queued jobs and request controlled cancellation
+  of running jobs. Preserve original collections, answers and all published versions.
+- Support simultaneous report generation for multiple users and installations.
+  Provide configurable worker concurrency and queue management.
+- Isolate each job's temporary directories, report generation, LibreOffice profile,
+  diagnostics and publication. Keep progress and processing status per job.
+- Prevent conflicting simultaneous publication for the same installation.
+
 ## SAS 9.4 owner acceptance checklist — 12 December 2026
 
 These decisions govern all applicable architectures, CLI and browser. Use the private
