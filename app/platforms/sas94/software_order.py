@@ -108,7 +108,9 @@ class SoftwareOrderData:
         # explicit review decision still uses the shared resolution/audit rules.
         if (key == 'software_order.depot_space_required' and answer.get('provisional') is True
                 and decision not in {'observed', 'manual', 'unresolved'}):
-            measured = self.depot_usage()
+            measured = observed if observed['status'] != 'not_found' else None
+            if measured is None and self.commercial_record(key):
+                measured = observed
             if measured is not None:
                 return dict(measured, provisional_answer_superseded=True,
                             resolution={'type': 'provisional_answer_superseded',
@@ -139,7 +141,14 @@ class SoftwareOrderData:
                                status=record['status'], candidates=record.get('candidates'))
             return dict(record, method='derived', derivation=rule['rule'])
         if key == 'software_order.depot_space_required':
-            return self.depot_usage() or missing('No complete live Depot usage measurement.')
+            usage = self.depot_usage()
+            if usage is not None:
+                return usage
+            # Preserve unresolved multi-order coverage without using capacity as usage.
+            commercial = self.commercial_record(key)
+            if commercial and commercial['status'] == 'not_found':
+                return commercial
+            return missing('No complete live Depot usage measurement.')
         suffix = key.removeprefix('software_order.')
         column = LICENSE_COLUMNS.get(suffix)
         if any(f['status'] == 'conflict' for f in self.installed):

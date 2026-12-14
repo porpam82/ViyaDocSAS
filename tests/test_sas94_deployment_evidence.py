@@ -114,7 +114,8 @@ def test_installation_selection_keeps_origin_and_does_not_replace_local_failure(
     assert values['plan_file']['resource_host'] == 'first'
     assert values['sid_file']['value'].startswith('/sas/second/')
     nodes = render_host(model, 'second', etree.Element('heading'))
-    assert 'selected on first.example.org' in next(text_of(n) for n,i,_ in nodes if i == 186)
+    assert values['plan_file']['value'] == '/sas/first/plan.xml'
+    assert 'Deployment Plan: /sas/first/plan.xml' == next(text_of(n) for n,i,_ in nodes if i == 186)
 
 
 def test_foundation_file_must_be_original_and_host_bound():

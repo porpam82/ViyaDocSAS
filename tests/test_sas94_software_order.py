@@ -119,6 +119,8 @@ def test_revision_preserves_every_byte_outside_table_and_original_geometry(tmp_p
         table = _order_table(etree.fromstring(after))
         original = _order_table(etree.fromstring(t.read('word/document.xml')))
         hide_site_rows(original, omit_size=True)
+        # The approved repeating header is the sole addition to template geometry.
+        etree.SubElement(original.find('w:tr/w:trPr', NS), '{'+NS['w']+'}tblHeader')
         assert 'Por confirmar' not in text_of(table)
         assert 'Withheld — confidential' in text_of(table)
         assert text_of(table).count('To be confirmed') == 1

@@ -87,7 +87,9 @@ def setting_lines(observations):
         elif name=='sasauth.conf':value=str(key)+'='+str(value)
         else:value='-'+str(key)+' '+('"'+str(value)+'"' if any(c.isspace() for c in str(value)) else str(value))
         from .configuration_baseline import SENSITIVE, key_material
-        if SENSITIVE.search(value) or key_material(value):continue
+        # A parsed PAM stack type is syntax. Still screen the entire payload.
+        payload = value[5:] if row.get('pam_type') == 'auth' and value.startswith('auth ') else value
+        if SENSITIVE.search(value) or key_material(payload):continue
         identity=(row.get('source',{}).get('line'),value)
         if identity in seen:continue
         seen.add(identity)

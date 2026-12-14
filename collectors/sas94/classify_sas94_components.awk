@@ -330,7 +330,7 @@ function c_fallback(i, id,    b,typ) {
         if (b ~ /^(metadataserver|objectspawner|schedulingserver|deploymenttesterserver|remoteservices|irstudio|webinfdsvrc|tcruntime-ctl|hq-agent|hq-server|geode-locator)[.]sh$/) return "service_control"
         if (b == "olapserver.sh" && c_epath[i] ~ /\/[^\/]+\/OLAPServer\/OLAPServer[.]sh$/) return "service_control"
         if (b == "connectspawner_usermods.sh" && c_epath[i] ~ /\/ConnectSpawner\/ConnectSpawner_usermods[.]sh$/) return "shell_env"
-        if (b == "startup.prerequisites" && c_epath[i] ~ /\/Web\/WebAppServer\/[^/]+\/conf\/startup[.]prerequisites$/) return "properties"
+        if (b == "startup.prerequisites" && c_epath[i] ~ /\/Web\/WebAppServer\/[^\/]+\/conf\/startup[.]prerequisites$/) return "properties"
         if (b == "lsf_daemons" && c_epath[i] ~ /\/(etc|bin|sbin|init[.]d)\/lsf_daemons$/) return "service_control"
         if (b == "connectspawner.sh" && c_epath[i] ~ /\/ConnectSpawner\/ConnectSpawner[.]sh$/) return "service_control"
         if (b == "dipjobrunner.sh" && c_epath[i] ~ /\/Web\/Applications\/SASWIPSchedulingServices[^\/]*\/dip\/DIPJobRunner[.]sh$/) return "service_control"
