@@ -94,7 +94,8 @@ class LicenseData:
             grouped.setdefault(key, []).append(row)
         self.groups = [dict(rows[0], _license_rows=rows) for rows in grouped.values()]
         self.report_groups = supplied_licenses(resolver, deployment_orders(resolver), self.groups)
-        self.report_groups.extend(g for g in self.groups if g.get('evidence_class') == 'sas_session')
+        runtime = [g for g in self.groups if g.get('evidence_class') == 'sas_session']
+        self.report_groups = runtime + self.report_groups
 
     def describe_block(self, node, row):
         """Keep SID entitlements and SETINIT observations visibly source-specific."""
@@ -109,6 +110,12 @@ class LicenseData:
             prefix = 'Information for Tech Support site - '
             if text_of(node).startswith(prefix):
                 label = 'Runtime products (PROC SETINIT)' if runtime else 'Supplied entitlement (SID)'
+                if runtime and len(self.resolver.hosts) > 1:
+                    from .installation_distribution import DistributionData
+                    host = row.get('scope', {}).get('host')
+                    name = DistributionData(self.resolver).hostname(host).get('value') if host else None
+                    if name:
+                        label += ' — ' + name
                 replace_range(node, 0, len(prefix), label + ' — Tech Support site ')
             return
         # A session cannot supply the commercial order or contract reference.

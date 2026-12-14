@@ -69,13 +69,13 @@ def _public_operands(model, host, label, records):
             model.issues.append({'section': 'services', 'host': host, 'service': label,
                                  'kind': 'public_usage_conflict',
                                  'reason': 'Conflicting public usage lists; only recognized dispatch arguments are displayed.'})
-    # The 9.4 Deployment Agent uses a two-argument status operation. Require its
+    # An observed dispatcher proves the verb only. Require its
     # installed administration entry point and the actual stat dispatcher.
     if (label == 'SAS Deployment Agent' and 'stat' in declared and not signatures
             and all(item.get('source', {}).get('path', '').endswith(
                 '/SASDeploymentAgent/9.4/agentadmin.sh') for item in dispatch)):
-        selected.add('stat up')
-        reason += ' SAS Deployment Agent 9.4 documents stat up for its stat dispatcher.'
+        selected.add('stat')
+        reason += ' Literal agentadmin dispatch. Arguments require separate usage evidence.'
     ordered = ordered_operands(selected)
     if not ordered:
         return None

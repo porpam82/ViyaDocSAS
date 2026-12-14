@@ -1120,6 +1120,7 @@ def revise_logs(bundle, base_docx, output_docx):
     if len(positions) != len(hosts):
         raise ValueError('Log sections do not match the supplied hosts.')
     patches = []; audits = []
+    hosts = model.r.chapter_hosts([text_of(body[i]) for i in positions])
     for i, host in zip(positions, hosts):
         name = host.get('hostname') or host.get('fqdn')
         if name != 'unidentified' and not any(h and '(' + h + '):' in text_of(body[i]) for h in [name, host.get('fqdn')]):

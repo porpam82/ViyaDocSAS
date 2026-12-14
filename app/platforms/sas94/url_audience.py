@@ -12,6 +12,20 @@ def select_web_interfaces(rows):
     rules=json.loads(RULES.read_text())
     rule_source={'path':str(RULES.resolve()),'sha256':hashlib.sha256(RULES.read_bytes()).hexdigest()}
     selected=[];audit=[]
+    # Only the catalogue's entry aliases of a proven internal/external pair.
+    pairs = {}
+    for item in rows:
+        endpoint = item['url']
+        if endpoint.get('external_connections'):
+            try:
+                parsed = urlsplit(endpoint.get('value') or '')
+            except ValueError:
+                continue
+            if (not parsed.hostname or parsed.query or parsed.fragment or endpoint.get('ambiguous_owner')
+                    or endpoint.get('management_console')):
+                continue
+            key = (item['product'].get('value'), parsed.scheme, parsed.netloc.lower(), parsed.path.strip('/'))
+            pairs.setdefault(key,set()).update(endpoint['external_connections'])
     for original in rows:
         row=deepcopy(original)
         value=row['url'].get('value') or ''
@@ -22,6 +36,12 @@ def select_web_interfaces(rows):
         label=rules['interactive'].get(context)
         reason='Custom or insufficiently classified endpoint; retain for review.'
         category='unclassified'
+        if tail in rules['interactive_paths'].get(context,[]) and product == label:
+            parsed=urlsplit(value)
+            alternatives=pairs.get((product,parsed.scheme,parsed.netloc.lower(),context),set())
+            if (len(alternatives)==1 and not parsed.query and not parsed.fragment
+                    and not any(row['url'].get(k) for k in ('connection_name','management_console','ambiguous_owner'))):
+                row['url']['external_connections']=sorted(alternatives)
         if row['url'].get('external_connections'):
             category='internal_connection'
             reason='External Connection configured for the same Metadata application and service.'

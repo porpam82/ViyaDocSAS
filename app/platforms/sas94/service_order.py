@@ -81,8 +81,17 @@ def order(model, host, rows):
     pending = set(edges)
     ordered = []
 
+    from .product_names import instance_key
+    families = ('Metadata Server', 'OLAP Server', 'Object Spawner', 'CONNECT Spawner',
+                'Information Retrieval Studio', 'JMS Broker', 'Cache Locator', 'DIP Job Runner',
+                'Data Server', 'Web Server', 'Web Application Server', 'Environment Manager Server',
+                'Environment Manager Configuration', 'Environment Manager Agent', 'Deployment Agent')
+
     def priority(i):
-        return (preferred.index(labels[i]) if labels[i] in preferred else len(preferred), i)
+        label = labels[i] or ''
+        rank = next((n for n, family in enumerate(families) if family in label), len(families))
+        return (preferred.index(label) if label in preferred else len(preferred), rank,
+                instance_key(label) if 'Web Application Server' in label else (), i)
 
     while pending:
         ready = [i for i in pending if not (edges[i] & pending)]

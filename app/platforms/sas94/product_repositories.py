@@ -568,6 +568,7 @@ def revise_repositories(bundle, base_docx, output_docx):
     if len(positions) != len(hosts):
         raise ValueError('Repository sections do not match the supplied hosts.')
     patches = []; audits = []
+    hosts = model.r.chapter_hosts([text_of(body[i]) for i in positions])
     for i, host in zip(positions, hosts):
         name = host.get('hostname') or host.get('fqdn')
         from .installation_distribution import DistributionData

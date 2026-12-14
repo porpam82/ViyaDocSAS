@@ -80,7 +80,7 @@ def test_deployment_agent_status_requires_the_installed_94_admin_stat_dispatch()
               'source':{'path':'/example/SASDeploymentAgent/9.4/agentadmin.sh', 'line':6}}
     def supported():
         return _public_operands(m, 'node-a', 'SAS Deployment Agent', [record])['value']
-    assert supported() == 'start, stop, stat up'
+    assert supported() == 'start, stop, stat'
     record['source']['path'] = '/example/SASDeploymentAgent/9.4/agent.sh'
     assert supported() == 'start, stop'
     record['source']['path'] = '/example/SASDeploymentAgent/9.4/agentadmin.sh'

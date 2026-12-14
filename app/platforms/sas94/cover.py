@@ -20,7 +20,7 @@ from ...documents.text_ranges import text_of, replace_paragraph, replace_range, 
 from .template import DEFAULT_TEMPLATE, load_contract, normalize_field, section_for, requirement
 
 W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
-NS = {'w': W}
+NS = {'w': W, 'wp':'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing'}
 COVER_END = 46  # First explicit page break is in original paragraph 45.
 PRODUCT_START, PRODUCT_END = 13, 26
 DYNAMIC = {9, 11, 28, 44, 45, *range(PRODUCT_START, PRODUCT_END)}
@@ -364,7 +364,42 @@ def _fit_customer_logo(node, prototype, logo):
             element.set(axis, str(value))
     for axis, space in zip(('H', 'V'), (width - fitted[0], height - fitted[1])):
         path = '{*}position' + axis + '/{*}posOffset'
+        if anchor.find(path) is None:
+            continue
         anchor.find(path).text = str(int(frame.find(path).text) + space // 2)
+
+
+def cover_flow(paragraph, index):
+    """Keep the original paragraph identities while collapsing unused slots."""
+    w = '{'+W+'}'
+    if index < PRODUCT_START:
+        return
+    props = paragraph.find(w+'pPr')
+    if props is None:
+        return
+    compact = index in {26,27} or 30 <= index < 44 or (index < PRODUCT_END and not text_of(paragraph).strip())
+    if not compact and index not in {28,29,44,45}:
+        return
+    for tag in ('keepNext','spacing','jc'):
+        for old in props.findall(w+tag):
+            props.remove(old)
+    position = int(props.find(w+'pStyle') is not None)
+    if 28 <= index < 45:
+        props.insert(position,etree.Element(w+'keepNext'))
+        position += 1
+    spacing = {'line':'1','lineRule':'exact','before':'0','after':'0'} if compact else {
+        'line':'240','lineRule':'auto','before':'100','after':'60'}
+    props.insert(position,etree.Element(w+'spacing',{w+k:v for k,v in spacing.items()}))
+    if index in {28,29,44,45}:
+        props.insert(len(props)-int(props.find(w+'rPr') is not None),etree.Element(w+'jc',{w+'val':'left'}))
+    if index == 29:
+        picture = paragraph.find(".//{*}docPr[@name='customer.logo']/..")
+        if picture is not None:
+            picture.tag = '{'+NS['wp']+'}inline'
+            picture.attrib.clear()
+            for child in list(picture):
+                if etree.QName(child).localname not in {'extent','effectExtent','docPr','cNvGraphicFramePr','graphic'}:
+                    picture.remove(child)
 
 
 def translate_missing_logo(parts, tree, logo=None):
@@ -395,9 +430,11 @@ def translate_missing_logo(parts, tree, logo=None):
         if relname.endswith('.rels') and relname != 'word/_rels/document.xml.rels':
             if any(r.get('Target', '').endswith('image4.png') for r in etree.fromstring(data)):
                 raise ValueError('The customer-logo resource is shared with another DOCX part.')
-    for node in list(body)[:boundary]:
+    for i,node in enumerate(list(body)[:boundary]):
         if logo:
             _fit_customer_logo(node, prototype, logo)
+        origin = i if i < PRODUCT_START else max(PRODUCT_START, i - (boundary-COVER_END))
+        cover_flow(node,origin)
         for element in node.iter():
             if element.get('name') == 'customer.logo':
                 element.set('descr', logo['record']['value'] if logo else 'To be confirmed — Approved customer logo not supplied.')
@@ -440,15 +477,16 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
     # Restore the logical template sequence before re-expanding the product
     # list. An existing expanded cover can therefore grow or shrink repeatedly.
     cover_nodes = nodes[:PRODUCT_END] + nodes[PRODUCT_END + extra:boundary]
-    def static_xml(paragraph, *, expected=False):
+    def static_xml(paragraph, index, *, expected=False):
         snapshot = deepcopy(paragraph)
         if expected and logo:
             _fit_customer_logo(snapshot, neutral, logo)
+        cover_flow(snapshot,index)
         for element in snapshot.iter():
             if element.get('name') == 'customer.logo' and 'descr' in element.attrib:
                 element.set('descr', 'cover-owned customer-logo description')
         return etree.tostring(snapshot)
-    static_before = {i: static_xml(cover_nodes[i], expected=True) for i in range(COVER_END) if i not in DYNAMIC}
+    static_before = {i: static_xml(cover_nodes[i], i, expected=True) for i in range(COVER_END) if i not in DYNAMIC}
     for i in DYNAMIC:
         replacement = deepcopy(template_body[i])
         # Retain the current paragraph identity; reintroducing a template ID
@@ -491,7 +529,7 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
     result_xml = new_prefix + b'<w:tbl>' + original_tail
     result_tree = etree.fromstring(result_xml)
     for paragraph, origin in model.node_origins.items():
-        if origin in static_before and static_xml(paragraph) != static_before[origin]:
+        if origin in static_before and static_xml(paragraph, origin) != static_before[origin]:
             raise ValueError('A static cover element was changed.')
     from .document_validation import validate_cover_products
     cover_validation = validate_cover_products(result_tree, bundle)

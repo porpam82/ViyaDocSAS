@@ -34,7 +34,7 @@ def model(paths, *, components=(), host='node-a'):
 
 
 def component(root, *, process_path=None, host='node-a'):
-    source = {'path': root + '/sasv9.cfg', 'sha256': 'c' * 64, 'line': 1}
+    source = {'path': root + '/sasv9_local.cfg', 'sha256': 'c' * 64, 'line': 1}
     return {'status': 'confirmed', 'evidence_class': 'component_discovery',
             'identification_status': 'identified', 'locality': 'local',
             'scope': {'host': host}, 'paths': {'root': root}, 'source': source,
@@ -48,8 +48,8 @@ def component(root, *, process_path=None, host='node-a'):
 
 @pytest.mark.parametrize('root', SNAPSHOTS)
 def test_retained_settings_leave_current_table_but_keep_exact_source_in_mapping(root):
-    current = ROOT + '/sasv9.cfg'
-    retained = root + '/sasv9.cfg'
+    current = ROOT + '/sasv9_local.cfg'
+    retained = root + '/sasv9_local.cfg'
     data = model([current, retained])
     original = deepcopy(data.r.bundle)
     nodes, mapping = render('custom', data, 'node-a')
@@ -73,7 +73,7 @@ def test_parent_runtime_process_does_not_promote_retained_descendants(root):
     # Vault's timestamp directory is itself the exact snapshot boundary, so
     # use its installation parent rather than a process inside that snapshot.
     parent = ROOT if root.startswith(ROOT + '/') else '/synthetic/Lev1'
-    data = model([root + '/sasv9.cfg'], components=[component(parent, process_path=parent)])
+    data = model([root + '/sasv9_local.cfg'], components=[component(parent, process_path=parent)])
     assert data.custom('node-a') == []
     assert len(data.custom_candidates('node-a')) == 1
 
@@ -82,7 +82,7 @@ def test_parent_runtime_process_does_not_promote_retained_descendants(root):
 @pytest.mark.parametrize('use_parent', [False, True])
 def test_exact_snapshot_runtime_binding_is_preserved_in_current_word_mapping(root, use_parent):
     owner = str(PurePosixPath(root).parent) if use_parent else root
-    data = model([root + '/sasv9.cfg'], components=[component(owner, process_path=root + '/sasv9.cfg')])
+    data = model([root + '/sasv9_local.cfg'], components=[component(owner, process_path=root + '/sasv9_local.cfg')])
     _, mapping = render('custom', data, 'node-a')
     change = next(c for c in mapping['cells'] if c['field'].endswith('.change_text'))
     assert change['value'] == '-MEMSIZE 4G'
@@ -113,9 +113,9 @@ def test_unqualified_runtime_evidence_cannot_activate_a_snapshot(change):
     if change == 'no_command': row['processes'][0]['source'].pop('command')
     if change == 'unconfirmed_process': row['processes'][0]['status'] = 'candidate'
     if change == 'unattributed_process': row['processes'][0]['association'] = 'unconfirmed'
-    if change == 'adjacent_snapshot': row['processes'][0]['matched_path'] = root + '-other/sasv9.cfg'
+    if change == 'adjacent_snapshot': row['processes'][0]['matched_path'] = root + '-other/sasv9_local.cfg'
     if change == 'no_process': row['processes'] = []
-    data = model([root + '/sasv9.cfg'], components=[row])
+    data = model([root + '/sasv9_local.cfg'], components=[row])
     assert data.custom('node-a') == []
     assert data.issues[0]['kind'] == 'retained_configuration_evidence'
 
@@ -127,17 +127,17 @@ def test_unqualified_runtime_evidence_cannot_activate_a_snapshot(change):
     '/synthetic/configuration-backup/2026-12-01T01_02_03',
 ])
 def test_ordinary_active_configuration_and_ambiguous_folder_names_are_retained(directory):
-    data = model([directory + '/sasv9.cfg'])
+    data = model([directory + '/sasv9_local.cfg'])
     row, = data.custom('node-a')
     assert row['directory']['value'] == directory
-    assert row['type']['value'] == 'Modification'
-    assert row['reason']['value'] == 'Configuration'
+    assert row['type']['value'] == 'Current setting'
+    assert row['reason']['value'] is None
     assert not data.issues
 
 
 def test_offline_copy_bound_to_a_snapshot_is_not_promoted_by_its_staging_name():
-    copy = '/synthetic/staging/sasv9.cfg'
-    original = SNAPSHOTS[0] + '/sasv9.cfg'
+    copy = '/synthetic/staging/sasv9_local.cfg'
+    original = SNAPSHOTS[0] + '/sasv9_local.cfg'
     data = model([copy])
     data.r.inventory['configuration_file_references'] = []
     data.r.inventory['configuration_source_bindings'] = [
@@ -150,9 +150,9 @@ def test_offline_copy_bound_to_a_snapshot_is_not_promoted_by_its_staging_name():
 
 
 def test_explicit_manual_history_keeps_precedence_without_automatic_reclassification():
-    data = model([SNAPSHOTS[0] + '/sasv9.cfg'])
+    data = model([SNAPSHOTS[0] + '/sasv9_local.cfg'])
     data.r.facts.append({'key': 'report.custom_changes',
-        'value': 'Modification | ' + SNAPSHOTS[0] + ' | sasv9.cfg | Reviewed restoration | Owner confirmed',
+        'value': 'Modification | ' + SNAPSHOTS[0] + ' | sasv9_local.cfg | Reviewed restoration | Owner confirmed',
         'status': 'provided', 'scope': {'host': 'node-a'}, 'evidence_class': 'manual_user',
         'source': {'path': '/synthetic/owner.json', 'sha256': 'e' * 64, 'line': 1}})
     row, = data.custom('node-a')
@@ -164,7 +164,7 @@ def test_explicit_manual_history_keeps_precedence_without_automatic_reclassifica
 
 def test_configuration_and_runtime_evidence_stay_on_their_recorded_host():
     root = SNAPSHOTS[0]
-    data = model([root + '/sasv9.cfg'], components=[component(root, process_path=root, host='node-b')], host='node-b')
+    data = model([root + '/sasv9_local.cfg'], components=[component(root, process_path=root, host='node-b')], host='node-b')
     assert not data.custom('node-a')
     assert len(data.custom('node-b')) == 1
     assert len(data.custom('node-b.example')) == 1
@@ -175,16 +175,16 @@ def test_vault_timestamp_process_does_not_activate_a_different_snapshot():
     second = first.replace('01_02_03', '01_02_04')
     boundary = str(PurePosixPath(first).parent)
     owner = '/synthetic/Lev1'
-    data = model([first + '/sasv9.cfg', second + '/sasv9.cfg'],
+    data = model([first + '/sasv9_local.cfg', second + '/sasv9_local.cfg'],
                  components=[component(owner, process_path=boundary)])
     row, = data.custom('node-a')
     assert row['directory']['value'] == first
-    assert data.issues[0]['candidate']['source_path'] == second + '/sasv9.cfg'
+    assert data.issues[0]['candidate']['source_path'] == second + '/sasv9_local.cfg'
 
 
 def test_environment_manager_upgrade_backup_is_not_an_active_configuration():
     parent = '/srv/Lev1/Web/SASEnvironmentManager'
-    paths = [parent + '/' + root + '/agent/conf/sasv9.cfg'
+    paths = [parent + '/' + root + '/agent/conf/sasv9_local.cfg'
              for root in ('agent-backup_2026-07-02-7-36-16', 'agent-5.8.0-EE')]
     rows = model(paths).custom('node-a')
     assert [row['directory']['value'] for row in rows] == [paths[1].rsplit('/',1)[0]]

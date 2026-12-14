@@ -50,14 +50,14 @@ def test_installed_order_filters_supplied_groups_and_cover_but_preserves_runtime
     resolver = Resolver(bundle, {})
     model = LicenseData(resolver)
     assert len(model.groups) == 3
-    assert [g['order_number'] for g in model.report_groups] == ['TEST01', None]
+    assert [g['order_number'] for g in model.report_groups] == [None, 'TEST01']
     assert [p['name'] for p in supplied_products(resolver)] == ['Base SAS', 'SAS Metadata Server']
     order = SoftwareOrderData(resolver)
     assert order.resolve('software_order.order_number')['value'] == 'TEST01'
     assert order.resolve('software_order.order_date')['value'] == '2026-10-07'
     assert order.resolve('software_order.technical_support_sites[].display')['value'] == '12345678'
     assert order.resolve('software_order.installation_key')['status'] == 'withheld'
-    assert model.internal_reference(model.report_groups[0])['value'] == 'SAS 9.4 TS1M9, Rev. 940_26w38'
+    assert model.internal_reference(model.report_groups[1])['value'] == 'SAS 9.4 TS1M9, Rev. 940_26w38'
     inventory['licenses'].remove(sid)
     assert SoftwareOrderData(resolver).resolve('software_order.order_number')['value'] == 'TEST01'
     assert not supplied_products(resolver)

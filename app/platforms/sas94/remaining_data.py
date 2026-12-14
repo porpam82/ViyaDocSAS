@@ -5,6 +5,7 @@ import re
 from urllib.parse import urlsplit
 
 from .engagement import missing
+from .product_names import instance_key
 from .key_configuration import ConfigurationData
 from .report_metadata import Metadata
 
@@ -162,7 +163,7 @@ class RemainingData:
                     'port':rec(port['value'],[port,enabled],'Explicit actual web port or configured JMX port; not a listening-port check.')})
         from .port_assignments import component_ports
         rows.extend(component_ports(self,host))
-        return sorted(unique(rows),key=lambda r:(r['product'].get('value') or '',int(r['port'].get('value') or 0)))
+        return sorted(unique(rows),key=lambda r:(instance_key(r['product'].get('value')),int(r['port'].get('value') or 0)))
 
     def webapps(self,host):
         rows=[]
@@ -190,7 +191,7 @@ class RemainingData:
                 if enabled.get('value') not in {'true','yes','1'}:
                     server.update(status='inferred',highlight=True,reason='Server enablement is not confirmed.')
                 rows.append({'server':server,'product':self.product(oid,host)})
-        return sorted(unique(rows),key=lambda r:(r['server'].get('value') or '',r['product'].get('value') or ''))
+        return sorted(unique(rows),key=lambda r:(instance_key(r['server'].get('value')),r['product'].get('value') or ''))
 
     def libraries(self):
         from .library_locations import libraries
@@ -222,13 +223,22 @@ class RemainingData:
                        'reason':candidate['selection']['reason'],'candidate':candidate}
                 if issue not in self.issues:self.issues.append(issue)
                 continue
+            path=candidate['source_path']
+            name=PurePosixPath(path).name.lower()
+            if candidate['baseline'] or candidate['projected'] or name in {
+                    'sasenv_local','sasv9_local.cfg','sasv9_usermods.cfg','sasauth.conf','sasauth'}:
+                if not candidate['setting_lines']:
+                    continue
+            elif not candidate['web_heap']:
+                continue
             rows.append(custom_row(candidate))
-        return unique(rows)
+        return sorted(unique(rows),key=lambda row: instance_key(row['directory'].get('value')))
 
     def custom_candidates(self,host):
         """Current settings and original-file evidence, separate from change history."""
         from .key_configuration import absolute
         groups=defaultdict(list)
+        from .configuration_baseline import trusted_change
         from .custom_configuration import relevant, setting_lines, source_selection
         components=[row for row in self.r.inventory.get('discovered_components',[])
                     if self.scope.belongs(row.get('scope',{}).get('host'),host)]
@@ -237,11 +247,13 @@ class RemainingData:
             if fact.get('key')=='inventory.collection_files' and isinstance(fact.get('value'),dict):
                 file_references.append({**fact['value'],'record_status':fact['value'].get('status'),
                     **{k:fact.get(k) for k in ('status','scope','source','evidence_class')}})
-        for category in ('jvm_options','configuration','configuration_expressions','authentication','authentication_configuration'):
+        for category in ('configuration_instructions','jvm_options','configuration','configuration_expressions','authentication','authentication_configuration'):
             for row in self.r.inventory.get(category,[]):
                 source=row.get('source',{});path=source.get('path') or ''
                 if not path:continue
                 if not relevant(category,path,row):continue
+                if category=='configuration_instructions' and 'reference_sha256' in row and not trusted_change(row):
+                    continue
                 if row.get('status') not in self.scope.accepted or not self.scope.belongs(row.get('scope',{}).get('host'),host):continue
                 groups[(path,source.get('sha256'))].append(row)
         absence = defaultdict(list)
@@ -311,6 +323,14 @@ class RemainingData:
             else:
                 directory=missing('Original server path has not been established; retain the source copy in diagnostics.')
                 filename=rec(PurePosixPath(path).name,observations,'Supplied source filename; original directory is unresolved.')
+            projected=[row for row in observations if row.get('statement')]
+            baseline = next(({k:v for k,v in row.items() if k.startswith('reference_')}
+                             for row in projected if row.get('reference_sha256')),None)
+            web_heap = bool(any(r.get('option') in ('-Xms','-Xmx') for r in observations)
+                            and any('/Web/WebAppServer/' in p for p in (path,*roots))
+                            and re.fullmatch(r'setenv(?:\d+_\d+)?[.]sh',PurePosixPath(path).name,re.I))
+            if projected and not web_heap:
+                observations=projected
             settings={}
             for obs in observations:
                 key=obs.get('option') or obs.get('key')
@@ -320,6 +340,7 @@ class RemainingData:
                        and r.get('source',{}).get('path')==path and r.get('source',{}).get('sha256')==digest
                        and self.scope.belongs(r.get('scope',{}).get('host'),host)]
             result.append({'directory':directory,'filename':filename,'source_path':path,'source_sha256':digest,
+                           'web_heap':web_heap,'baseline':baseline,'projected':bool(projected),
                            'selection':source_selection([path,original.get('value') if original else None],
                                                        components,self.scope.accepted),
                            'setting_lines':setting_lines(observations), 'xms_absence':absence.get((path,digest), []),

@@ -268,6 +268,30 @@ class Resolver:
             positions.extend((found,) if isinstance(found, int) else found)
         return [self.facts[position] for position in sorted(positions)]
 
+    def chapter_hosts(self, headings):
+        """Bind revisions to the document's own order, including older reports."""
+        from .installation_distribution import DistributionData
+        if not self.hosts:
+            return [{'hostname': 'unidentified'}]
+        if len(headings) != len(self.hosts):
+            raise ValueError('Host section count mismatch.')
+        if len(headings) == 1:
+            return self.hosts
+        identities = DistributionData(self)
+        names = []
+        for machine in self.hosts:
+            host = machine.get('hostname') or machine.get('fqdn')
+            names.append((host, machine.get('fqdn'), identities.hostname(host).get('value')))
+        order = []
+        for heading in headings:
+            matches = [i for i, labels in enumerate(names) if any(
+                label and re.search(r'(?<![\w.-])' + re.escape(label) + r'(?![\w.-])', heading)
+                for label in labels)]
+            if len(matches) != 1 or matches[0] in order:
+                raise ValueError('Ambiguous or repeated host section identity.')
+            order.append(matches[0])
+        return [self.hosts[i] for i in order]
+
     def same_host(self, candidate, expected):
         """Match only exact names or aliases explicitly paired by the input."""
         if not candidate or not expected:
@@ -707,6 +731,19 @@ def _format_audit(before, after):
                 exact[kind].add(signature(e))
                 if kind == 'rPr':
                     missing_styles.add(signature(e, True))
+    from .cover import cover_flow, COVER_END
+    for root in before:
+        body = root.find('w:body',NS)
+        if body is None:
+            continue
+        for index, proto in enumerate(list(body)[:COVER_END]):
+            node = deepcopy(proto)
+            for t in node.findall('.//w:t',NS):
+                t.text = ''
+            cover_flow(node,index)
+            props = node.find('w:pPr',NS)
+            if props is not None:
+                exact['pPr'].add(signature(props))
     empty = etree.Element(f'{{{W}}}rPr', nsmap={'w': W})
     missing_styles.add(signature(empty, True))
     # The owner explicitly approved wider file directories in Custom Configuration.
@@ -717,14 +754,24 @@ def _format_audit(before, after):
         if table is None:return False
         rows=table.findall('w:tr',NS)
         return bool(rows) and [text_of(c) for c in rows[0].findall('w:tc',NS)]==custom_headers
-    custom_styles=defaultdict(set)
-    for root in before:
-        for table in root.iter(f'{{{W}}}tbl'):
-            if not custom_table(table):continue
-            prototype=deepcopy(table);custom_column_widths(prototype)
-            for element in prototype.iter():
-                kind=etree.QName(element).localname
-                if kind in {'tblGrid','tcPr'}:custom_styles[kind].add(signature(element))
+    def custom_geometry(table):
+        return tuple(signature(e) for e in table.xpath('./w:tblGrid | ./w:tr/w:tc/w:tcPr', namespaces=NS))
+
+    # Several historical tables have identical headings but different cell
+    # alignment. Only the catalogue prototype supplies repeated machine rows.
+    from .remaining_sections import catalog
+    originals = [table for root in before for table in root.iter(f'{{{W}}}tbl') if custom_table(table)]
+    original_geometry = {custom_geometry(table) for table in originals}
+    custom_prototype = None
+    if originals:
+        spec = catalog()['sections']['custom']
+        for origin, xml in zip(spec['original_indices'], spec['nodes']):
+            node = etree.fromstring(xml.encode())
+            if node.tag == f'{{{W}}}tbl' and custom_geometry(node) in original_geometry:
+                custom_prototype = node
+                custom_origin = origin
+                break
+    service_prototype = None
     service_headers=['Service Type','Script Location','Operands','Run As','Depends On']
     def service_table(table):
         if table is None:return False
@@ -735,6 +782,7 @@ def _format_audit(before, after):
     for root in before:
         for table in root.iter(f'{{{W}}}tbl'):
             if not service_table(table):continue
+            service_prototype=table
             prototype=deepcopy(table);service_column_widths(prototype);service_pagination(prototype)
             for index,row in enumerate(prototype.findall('w:tr',NS)):
                 service_row_styles[index==0].add(signature(row.find('w:trPr',NS)))
@@ -757,6 +805,26 @@ def _format_audit(before, after):
                 if kind in {'tblGrid','tcPr'}:library_styles[kind].add(signature(element))
     counts = Counter()
     for root in after:
+        expected_custom = {}
+        for table in root.iter(f'{{{W}}}tbl'):
+            if custom_prototype is not None and custom_table(table) and custom_geometry(table) not in original_geometry:
+                # Bind to this table's content and this column. Neither a width
+                # from a different host nor another cell's alignment is valid.
+                sample = deepcopy(custom_prototype)
+                custom_column_widths(sample, table)
+                expected_custom[table.find('w:tblGrid', NS)] = sample.find('w:tblGrid', NS)
+                rows = sample.findall('w:tr', NS)
+                for i, row in enumerate(table.findall('w:tr', NS)):
+                    prototype = rows[min(i, 1)]
+                    for cell, source in zip(row.findall('w:tc', NS), prototype.findall('w:tc', NS)):
+                        expected_custom[cell.find('w:tcPr', NS)] = source.find('w:tcPr', NS)
+            if service_prototype is not None and service_table(table):
+                sample = deepcopy(service_prototype)
+                service_column_widths(sample, table)
+                for element in sample.iter():
+                    kind = etree.QName(element).localname
+                    if kind in {'tblGrid', 'tcPr'}:
+                        service_styles[kind].add(signature(element))
         for e in root.iter():
             kind = etree.QName(e).localname
             if kind not in kinds:
@@ -774,9 +842,9 @@ def _format_audit(before, after):
                 actual = {etree.QName(child).localname: {etree.QName(k).localname: v for k, v in child.attrib.items()} for child in e}
                 valid = (drawing is not None and drawing.get('name', '').startswith('SAS94 Architecture panel ')
                          and len(e) == 2 and actual == expected)
-            if not valid and kind in custom_styles:
-                table=next(e.iterancestors(f'{{{W}}}tbl'),None)
-                valid=custom_table(table) and signature(e) in custom_styles[kind]
+            expected = expected_custom.get(e)
+            if expected is not None:
+                valid = signature(e) == signature(expected)
             if not valid and kind in service_styles:
                 table=next(e.iterancestors(f'{{{W}}}tbl'),None)
                 valid=service_table(table) and signature(e) in service_styles[kind]
@@ -784,19 +852,41 @@ def _format_audit(before, after):
                 table=next(e.iterancestors(f'{{{W}}}tbl'),None)
                 if service_table(table):
                     valid=signature(e) in service_row_styles[e.getparent() is table.find('w:tr',NS)]
+                if not valid and table is not None and table.getparent() is not None and table.getparent().tag==f'{{{W}}}body' and table.find(
+                        './/w:tr[1]//w:pStyle[@w:val="TableHeadingWhite"]', NS) is not None:
+                    header=e.getparent() is table.find('w:tr',NS)
+                    cleaned=deepcopy(e)
+                    for tag in (('cantSplit','tblHeader') if header else ('cantSplit',)):
+                        flag=cleaned.find('w:'+tag,NS)
+                        if flag is not None and not flag.attrib:
+                            cleaned.remove(flag)
+                    valid=(signature(cleaned) in exact[kind] or not len(cleaned) and not cleaned.attrib)
             if not valid and kind in library_styles:
                 table=next(e.iterancestors(f'{{{W}}}tbl'),None)
                 valid=library_table(table) and signature(e) in library_styles[kind]
             if not valid:
-                raise ValueError('Word formatting differs from its source prototypes: '+kind)
+                from ...job_diagnostics import FormattingAuditError
+                table = next(e.iterancestors(f'{{{W}}}tbl'), None)
+                if expected is not None:
+                    rule = 'custom_column_widths'
+                    prototype = f'custom.body[{custom_origin}]'
+                elif service_table(table):
+                    rule, prototype = 'service_layout', 'service_table'
+                elif library_table(table):
+                    rule, prototype = 'library_column_widths', 'library_table'
+                elif kind == 'pPr' and drawing is not None and drawing.get('name', '').startswith('SAS94 Architecture panel '):
+                    rule, prototype = 'inline_panel', 'architecture_paragraph'
+                else:
+                    rule, prototype = ('missing_highlight' if marked else 'source_signature'), 'source_prototypes'
+                raise FormattingAuditError(e, rule, prototype, expected)
             counts[kind] += 1
     return {'status': 'passed', 'checked_property_counts': dict(counts),
             'allowed_changes': ['Missing-only yellow highlighting and black text; dynamic row/block repetition.',
-                                'User-approved Custom Configuration widths: 11/36/13/27/13 percent; same total table width.',
-                                'User-approved Service Created widths: 22/35/13/8/22 percent; same total table width.',
+                                'Custom Configuration widths follow Change Text length using the catalogue table and original alignment.',
+                                'Service column widths adapt to account length with unchanged total table width.',
                                 'Service Created repeats its header and keeps each compact row together; no fixed height.',
                                 'User-approved SAS Library widths: 32/14/54 percent; same total table width.',
-                                'Page break before the Deployed Physical Architecture heading keeps its floating image inside the page.']}
+                                'Inline architecture panels use centred paragraphs with automatic line height.']}
 
 
 def _prepare_page_field_updates(tree, parts, *stories):
@@ -869,7 +959,13 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                     replace_range(p, m.start(), m.end(), '{{'+key+'}}')
             base_summary.append(clone)
             existing.update(normalize_field(k) for k in fields)
-    hosts = resolver.hosts or [{'hostname': 'unidentified', 'fqdn': None}]
+    from .architecture import ArchitectureData, apply_architecture
+    architecture_mapping = ArchitectureData(resolver).mapping()
+    def chapter_order(machine):
+        host = machine.get('hostname') or machine.get('fqdn')
+        return next((i for i, item in enumerate(architecture_mapping['hosts'])
+                     if host in item['aliases']), len(architecture_mapping['hosts']))
+    hosts = sorted(resolver.hosts, key=chapter_order) or [{'hostname': 'unidentified', 'fqdn': None}]
     from .licensing import LicenseData
     licence_model = LicenseData(resolver)
     licenses = licence_model.report_groups or [{}]
@@ -900,6 +996,10 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
             origin_rules[node]={'original_index':origin,'table':None}
             remaining_nodes.add(node)
         if mapping['status']=='not_applicable':
+            if key=='va':
+                heading=output_nodes.pop()
+                if origin_rules[heading].get('original_index')!=549:
+                    raise ValueError('Solution chapter boundary changed.')
             return
         if key == 'support':
             bindings = []
@@ -1198,12 +1298,14 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                             fill(row, row_scope, f'template-table-{rule["table"]}:row-{i+1}', values)
                         expansions.append({'template_table': rule['table'], 'host': context.get('host'), 'rows': len(items)})
                     elif rule['kind'] == 'installation_folders':
-                        # This is an optional location inventory. Preserve the
-                        # original section/header, without manufacturing a
-                        # missing product from its empty repeatable prototype.
-                        for candidate in candidates:
-                            node.remove(candidate)
+                        from .product_folders import EMPTY_FOLDERS
+                        from ...documents.text_ranges import replace_paragraph
+                        notice = deepcopy(candidates[0].find('w:tc/w:p',NS))
+                        replace_paragraph(notice,EMPTY_FOLDERS)
+                        body.replace(node,notice)
+                        empty_inventory_sections.add('4 SAS Product Bundle Installation Folders')
                         expansions.append({'template_table': rule['table'], 'host': context.get('host'), 'rows': 0})
+                        continue
             fill(node, context, f'template-table-{rule["table"]}')
         else:
             if origin_rule.get('original_index') == 341:
@@ -1226,8 +1328,6 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
         if re.fullmatch(r'word/(?:header|footer)\d+\.xml', name):
             roots[name] = etree.fromstring(parts[name])
             fill(roots[name], {}, name)
-    from .architecture import ArchitectureData, apply_architecture
-    architecture_mapping = ArchitectureData(resolver).mapping()
     for key, rid in [('customer.logo', 'rId11'), ('deployment.architecture_diagram', 'rId13')]:
         # Image replacement requires an independently supplied approved binary;
         # manual textual answers cannot substitute an image.
@@ -1302,6 +1402,10 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     from .toc import refresh_labels
     toc_mapping = refresh_labels(tree)
     page_fields = _prepare_page_field_updates(tree, parts, *(root for root in roots.values() if root is not tree))
+    from .remaining_sections import service_pagination
+    for table in body.findall('w:tbl', NS):
+        if table.find('.//w:tr[1]//w:pStyle[@w:val="TableHeadingWhite"]', NS) is not None:
+            service_pagination(table)
     parts['word/document.xml'] = _xml(tree)
     format_audit = _format_audit([etree.fromstring(original_parts[name]) for name in roots], list(roots.values()))
     format_audit['allowed_changes'].append('Section 3.4 uses source-backed overview and inline host panels; controlled styles and template binary unchanged.')

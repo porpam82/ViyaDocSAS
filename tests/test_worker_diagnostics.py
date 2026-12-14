@@ -120,3 +120,35 @@ def test_sas94_adapter_reaches_real_render_checkpoint(isolated_data, monkeypatch
     assert data['exception_class'] == 'PermissionError' and data['exception_detail'] == 'EACCES'
     assert 'app/platforms/sas94/report.py:' in data['traceback']
     assert 'PRIVATE_INPUT' not in json.dumps(data) and '/private/' not in json.dumps(data)
+
+
+def test_format_rejection_retains_only_structural_details(isolated_data, monkeypatch):
+    from copy import deepcopy
+    from lxml import etree
+    from app.platforms.sas94.remaining_sections import catalog, custom_column_widths
+    from app.platforms.sas94.report import NS, W, _format_audit
+
+    ident = db.create('workspace', 'Synthetic', 'archive')
+    db.update(ident, state='queued')
+    monkeypatch.setattr(jobs, 'extract_installation', lambda *args: {})
+
+    def render(*args, checkpoint, **kwargs):
+        checkpoint('internal_document_validation')
+        table = etree.fromstring(catalog()['sections']['custom']['nodes'][-1].encode())
+        changed = deepcopy(table)
+        changed.find('w:tr[2]/w:tc[4]//w:t', NS).text = 'PRIVATE_CONTENT'*10
+        custom_column_widths(changed)
+        changed.find('w:tr[2]/w:tc[2]/w:tcPr/w:tcW', NS).set('{'+W+'}w', 'PRIVATE_ATTRIBUTE')
+        _format_audit([table], [changed])
+
+    monkeypatch.setattr(jobs, 'render_installation', render)
+    jobs.process(ident)
+    data = failure(ident)
+    assert data['substage'] == 'internal_document_validation'
+    assert data['exception_class'] == 'FormattingAuditError'
+    assert data['exception_detail'] == (
+        'formatting_mismatch property=tcPr/tcW element=tbl[1]/tr[2]/tc[2] '
+        'prototype=custom.body[372]/tcPr rule=custom_column_widths')
+    message = db.get(ident)['error']
+    assert 'PRIVATE_' not in json.dumps(data) + message
+    assert 'Falha ao gerar o documento Word.' in message and 'tcPr' not in message

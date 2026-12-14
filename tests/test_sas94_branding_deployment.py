@@ -179,8 +179,6 @@ def test_cover_logo_fits_original_frame_without_changing_asset(pixels):
     anchor = tree.find(".//{*}docPr[@name='customer.logo']/..")
     extent = anchor.find('{*}extent')
     box = tuple(int(extent.get(axis)) for axis in ('cx', 'cy'))
-    offsets = [anchor.find('{*}position' + axis + '/{*}posOffset') for axis in 'HV']
-    origin = [int(el.text) for el in offsets]
     for _ in range(2):
         translate_missing_logo(parts, tree, logo)
         width, height = (int(extent.get(axis)) for axis in ('cx', 'cy'))
@@ -188,8 +186,8 @@ def test_cover_logo_fits_original_frame_without_changing_asset(pixels):
         assert width == box[0] or height == box[1]
         assert width / height == pytest.approx(pixels[0] / pixels[1], rel=0.00001)
         assert extent.attrib == anchor.find('.//{*}pic/{*}spPr/{*}xfrm/{*}ext').attrib
-        assert [int(el.text) for el in offsets] == [
-            origin[0] + (box[0] - width) // 2, origin[1] + (box[1] - height) // 2]
+        assert anchor.tag.endswith('}inline')
+        assert anchor.find('{*}positionV') is None
         assert not anchor.find('.//{*}srcRect').attrib
         assert parts['word/media/image4.png'] == logo['bytes']
 

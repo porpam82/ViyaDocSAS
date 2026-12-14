@@ -121,7 +121,7 @@ def _page(title, subtitle, lines, *, hosts=(), kind='host'):
             labels.append({'x': 40, 'y': y, 'text': segment, 'heading': False, 'logical': number})
             y += 36
         y += 4
-    return {'size': (1600, max(400, y + 55)), 'labels': labels, 'hosts': list(hosts), 'kind': kind}
+    return {'size': (1600, y + 28), 'labels': labels, 'hosts': list(hosts), 'kind': kind}
 
 
 def _render_page(plan):

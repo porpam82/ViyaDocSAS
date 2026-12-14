@@ -43,6 +43,9 @@ without filesystem evidence can change the destination.
     return str(PurePosixPath(re.sub(r'/+', '/', value)))
 
 
+EMPTY_FOLDERS = 'No independent installation folders were verified for the recorded products.'
+
+
 class ProductFolderData:
     """One folder presentation contract shared by generation and its mapping."""
 
@@ -299,10 +302,17 @@ def revise_product_folders(bundle, base_docx, output_docx):
     if len(positions) != len(hosts):
         raise ValueError('Product folder sections do not match source hosts.')
     changed = []; removed = []; prototypes = []; checks = []
+    hosts = resolver.chapter_hosts([text_of(nodes[i]) for i in positions])
     for index, host in zip(positions, hosts):
         name = host.get('hostname') or host.get('fqdn')
         if name != 'unidentified' and not any(h and '(' + h + '):' in text_of(nodes[index]) for h in [name, host.get('fqdn')]):
             raise ValueError('Product folder heading does not identify the expected host.')
+        if (not text_of(nodes[index + 2]) and nodes[index + 3].tag.endswith('}p')
+                and text_of(nodes[index + 3]) == EMPTY_FOLDERS
+                and text_of(nodes[index + 4]).startswith('SAS Product Hot Fixes installed (')
+                and not resolver.row_items({'table': 12, 'kind': 'installation_folders'}, {'host': name})):
+            checks.append({'host': name, 'product_folder_rows': 0, 'all_cell_values_preserved': True})
+            continue
         if text_of(nodes[index + 2]) or not nodes[index + 3].tag.endswith('}tbl'):
             raise ValueError('Unexpected original section structure.')
         following = next(i for i in range(index + 4, len(nodes)) if text_of(nodes[i]).startswith('SAS Product Hot Fixes installed ('))

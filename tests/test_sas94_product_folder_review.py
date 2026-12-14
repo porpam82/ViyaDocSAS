@@ -13,9 +13,13 @@ from tests.test_sas94_product_folder_contract import product, registry_bundle
 def folder_cells(document):
     with ZipFile(document) as archive:
         tree = etree.fromstring(archive.read('word/document.xml'))
-    table = next(table for table in tree.findall('.//w:tbl', NS)
+    table = next((table for table in tree.findall('.//w:tbl', NS)
                  if [text_of(c) for c in table.findall('w:tr', NS)[0].findall('w:tc', NS)]
-                 == ['SAS Product Bundle', 'Installation Folder'])
+                 == ['SAS Product Bundle', 'Installation Folder']),None)
+    if table is None:
+        from app.platforms.sas94.product_folders import EMPTY_FOLDERS
+        assert EMPTY_FOLDERS in text_of(tree)
+        return []
     return [[text_of(c) for c in row.findall('w:tc', NS)] for row in table.findall('w:tr', NS)[1:]]
 
 
@@ -120,3 +124,12 @@ def test_optional_product_location_is_editable_through_shared_web_report_path(tm
     covered = next(row for row in final['extracted']['_web_coverage']['fields'] if row.get('answer_key')==key)
     assert covered['status']=='provided'
     assert covered['resolution']['previous']['value'] is None
+
+
+def test_revision_preserves_optional_absence_notice(tmp_path):
+    from app.platforms.sas94.product_folders import revise_product_folders
+    bundle = registry_bundle(tmp_path/'input', entries=[('linux', 'Installed Update', None)])
+    generate_report(bundle, tmp_path/'base.docx')
+    result = revise_product_folders(bundle, tmp_path/'base.docx', tmp_path/'copy.docx')
+    assert result['validation']['changed_original_body_indices'] == []
+    assert folder_cells(tmp_path/'copy.docx') == []

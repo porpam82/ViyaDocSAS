@@ -50,7 +50,7 @@ def test_optional_sections_and_publication_check():
     for section, host in [('webapps',HOST),('va',None)]:
         nodes, mapping = render(section,data,host)
         assert mapping['status']=='not_applicable' and not mapping['cells']
-        assert len(nodes)==1 and nodes[0].tag.endswith('}p')
+        assert (not nodes if section=='va' else len(nodes)==1 and nodes[0].tag.endswith('}p'))
     nodes, _, rows = repositories(RepositoryData(data.r),HOST)
     assert not rows
     doc=etree.Element('{'+NS['w']+'}document')
@@ -177,7 +177,8 @@ def test_service_order_respects_levels_and_explicit_unit_order():
         entry['script']['configuration_level']=level
     entries[0]['depends_on'].update(mapping_basis='sas94_documented_dependencies',
                                    ordering_targets=['SAS Metadata Server'])
-    assert order(model(),HOST,entries)==[entries[1],entries[0],entries[2]]
+    assert order(model(),HOST,entries)==[entries[1],entries[2],entries[0]]
+    assert entries[0]['type']['presentation_order']['prerequisite_rows']==['SAS Metadata Server']
     entries[1]['depends_on']['after_units']=['other.service']
     entries[2]['script']['service_units']=['other.service']
     assert order(model(),HOST,entries)==entries[::-1]

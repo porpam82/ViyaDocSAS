@@ -1,4 +1,4 @@
-"""An incomplete service inventory must remain visible in the delivered DOCX."""
+"""Service coverage stays bound to its machine without a visible warning."""
 from copy import deepcopy
 from zipfile import ZipFile
 
@@ -9,7 +9,7 @@ from app.documents.text_ranges import text_of
 from app.platforms.sas94.remaining_sections import render
 from app.platforms.sas94.report import NS, generate_report
 from tests.test_sas94_service_quality import service_model, actions, WEB
-from tests.test_sas94_document_validation import mutate, rejected, validate, remove_highlight
+from tests.test_sas94_document_validation import mutate, rejected, validate
 
 
 NOTICE = 'Service inventory completeness requires confirmation.'
@@ -20,26 +20,26 @@ def service_table(root):
                 if text_of(table.find('w:tr/w:tc', NS)) == 'Service Type')
 
 
-def test_partial_service_list_has_a_notice_instead_of_an_empty_row():
+def test_partial_service_list_keeps_internal_assessment_instead_of_an_empty_row():
     nodes, mapping = render('services', service_model(), 'node-a')
     table = next(node for node in nodes if node.tag.endswith('tbl'))
     rows = table.findall('w:tr', NS)[1:]
     assert len(rows) == 1
     assert WEB in text_of(rows[0])
-    assert text_of(nodes[-2]) == NOTICE
-    assert nodes[-2].findall('.//w:highlight[@w:val="yellow"]', NS)
+    assert not text_of(nodes[-2])
+    assert not nodes[-2].findall('.//w:highlight[@w:val="yellow"]', NS)
     assert mapping['inventory_coverage']['coverage_status'] == 'partial'
     assert len(mapping['cells']) == 5
     assert mapping['omitted_empty_rows'] == 1
 
 
-def test_no_services_has_a_header_and_visible_notice_without_empty_data_rows():
+def test_no_services_has_a_header_and_internal_assessment_without_empty_data_rows():
     data = service_model()
     data.services = lambda host: []
     nodes, mapping = render('services', data, 'node-a')
     table = next(node for node in nodes if node.tag.endswith('tbl'))
     assert len(table.findall('w:tr', NS)) == 1
-    assert text_of(nodes[-2]) == NOTICE
+    assert not text_of(nodes[-2])
     assert mapping['inventory_coverage']['coverage_status'] == 'partial'
 
 
@@ -64,7 +64,7 @@ def test_legacy_manual_answer_on_coverage_placeholder_is_preserved():
     data.r.manual['servers[node-a].services.item.service_type@row:' + str(index)] = 'Customer Service'
     nodes, mapping = render('services', data, 'node-a')
     assert any(cell['value'] == 'Customer Service' for cell in mapping['cells'])
-    assert text_of(nodes[-2]) == NOTICE
+    assert not text_of(nodes[-2])
 
 
 def empty_manual_service_answers(data):
@@ -94,7 +94,7 @@ def test_explicit_empty_manual_service_row_remains_visible_and_editable():
     assert set(answers)<=set(records)
     descriptors={item['field']['key']:item['field'] for items in groups.values() for item in items}
     assert all(descriptors[key]['readonly'] is False for key in answers)
-    assert text_of(nodes[-2])==NOTICE
+    assert not text_of(nodes[-2])
 
 
 def test_actual_docx_preserves_pending_manual_service_and_later_completion(tmp_path):
@@ -144,7 +144,7 @@ def test_actual_docx_is_a_valid_explicit_draft_with_clean_service_cells(delivere
     with ZipFile(path) as archive:
         root = etree.fromstring(archive.read('word/document.xml'))
     table = service_table(root)
-    assert text_of(table.getprevious()) == NOTICE
+    assert NOTICE not in text_of(root)
     assert all(text_of(row).strip() for row in table.findall('w:tr', NS)[1:])
     row = next(row for row in table.findall('w:tr', NS)[1:] if WEB in text_of(row))
     assert not row.findall('.//w:highlight', NS)
@@ -153,9 +153,7 @@ def test_actual_docx_is_a_valid_explicit_draft_with_clean_service_cells(delivere
 
 @pytest.mark.parametrize('change,code', [
     ('blank_row', 'EMPTY_SERVICE_ROW'),
-    ('remove_notice', 'SERVICE_COVERAGE_NOTICE_MISMATCH'),
-    ('remove_highlight', 'EVIDENCE_HIGHLIGHT_MISMATCH'),
-    ('move_notice', 'SERVICE_COVERAGE_NOTICE_MISMATCH'),
+    ('restore_notice', 'SERVICE_COVERAGE_NOTICE_MISMATCH'),
 ])
 def test_publication_gate_rejects_hidden_or_displaced_service_gap(delivered, tmp_path, change, code):
     path, rendered = delivered
@@ -167,13 +165,8 @@ def test_publication_gate_rejects_hidden_or_displaced_service_gap(delivered, tmp
             for node in row.findall('.//w:t', NS):
                 node.text = ''
             table.append(row)
-        elif change == 'remove_highlight':
-            remove_highlight(paragraph)
         else:
-            if change == 'move_notice':
-                table.getparent().append(deepcopy(paragraph))
-            for node in paragraph.findall('.//w:t', NS):
-                node.text = ''
+            etree.SubElement(etree.SubElement(paragraph, '{'+NS['w']+'}r'), '{'+NS['w']+'}t').text = NOTICE
     rejected(mutate(tmp_path, path, alter), rendered, code)
 
 

@@ -180,6 +180,7 @@ def revise_hotfixes(bundle, base_docx, output_docx):
     if len(positions) != len(hosts):
         raise ValueError('Hotfix section count does not match source hosts.')
     changes = []; prototypes = []
+    hosts = model.r.chapter_hosts([text_of(nodes[i]) for i in positions])
     for index, host in zip(positions, hosts):
         name = host.get('hostname') or host.get('fqdn')
         if name != 'unidentified' and not any(h and '(' + h + '):' in text_of(nodes[index]) for h in [name, host.get('fqdn')]):

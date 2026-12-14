@@ -47,6 +47,9 @@ def test_every_supplied_name_reaches_actual_cover_and_licence_section(tmp_path, 
         original = etree.fromstring(template.read('word/document.xml')).find('w:body', NS)
         for index, paragraph in enumerate(products):
             prototype = original[PRODUCT_START + index if index < 13 else PRODUCT_START]
+            if index >= count:
+                assert paragraph.find('w:pPr/w:spacing',NS).get('{'+NS['w']+'}line') == '1'
+                continue
             for property_name in ('pPr', 'r/rPr'):
                 assert etree.tostring(paragraph.find('w:' + property_name.replace('/', '/w:'), NS), method='c14n', exclusive=True) == \
                        etree.tostring(prototype.find('w:' + property_name.replace('/', '/w:'), NS), method='c14n', exclusive=True)

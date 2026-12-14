@@ -137,6 +137,9 @@ class SummaryData:
             explicit=explicit_record(self.r,key)
             if explicit['status']!='not_found':return explicit
         if name=='web_authentication_provider':
+            verified=self.pick('sas.web_authentication_provider',host,CONFIG|{'operator_assertion','manual_user'})
+            if verified['status']!='not_found':
+                return verified
             path=Path(__file__).with_name('assets')/'general-summary-standard.json'
             return {'value':catalog()['defaults'][name],'status':'inferred','method':'report_default',
                     'highlight':True,'fact_ids':[], 'validation_status':'pending_visual_review',
@@ -147,6 +150,15 @@ class SummaryData:
                     'related_observations':[f for f in self.r.facts if f.get('key')=='configuration.webappsrv.authentication.type'
                                             and self.r.same_host(f.get('scope',{}).get('host'),host)]}
         if name=='machine_name':return self.machine(host)
+        if name in {'technical_support_site_numbers','sas_operating_system'}:
+            from .licensing import LicenseData
+            model = LicenseData(self.r)
+            runtime = [g for g in model.groups if g.get('evidence_class')=='sas_session'
+                       and self.r.same_host(g.get('scope',{}).get('host'),host)]
+            if runtime:
+                column = 'site_number' if name=='technical_support_site_numbers' else 'platform'
+                return self.combine([model.value(g,column) for g in runtime], ', ',
+                                    'Host-specific PROC SETINIT.')
         if name=='technical_support_site_numbers':
             r=self.order_field('order.sid.setnumid',host)
             return self.licence_field('site_number',host) if r['status']=='not_found' else r
@@ -163,6 +175,17 @@ class SummaryData:
             if not revision.get('value'):
                 return dict(release,value=release['value']+' Rev. '+MISSING,status='partial',reason=revision.get('reason'))
             return self.record(release['value']+' Rev. '+revision['value'],[release,revision],derivation=GUIDANCE[name])
+        if name in {'sas_root_directory','sas_configuration_file','sas_executable'}:
+            products = [p for p in self.r.rows('products',host)
+                        if p.get('status') in self.accepted and p.get('evidence_class')=='installation_registry']
+            if (products and all(p.get('derivation')=='current_registry_input_join_v1' for p in products)
+                    and not any(p.get('product_id')=='base' or p.get('name')=='Base SAS' for p in products)
+                    and not any(self.pick(keys,host)['status']!='not_found' for keys in (
+                        {'sas.root','sas.root_directory','configuration.SASROOT'},
+                        {'sas.executable','sas.paths.executable','sas.config_file','sas.paths.batch_config',
+                         'sas.paths.foundation_config','sas.paths.foundation_nls_config'}))):
+                return dict(self.record('Not applicable',products,derivation='Current registry has no Base SAS and no local Foundation path was supplied.'),
+                            status='not_applicable',highlight=False)
         if name=='sas_root_directory':
             rec=self.pick({'sas.root','sas.root_directory','configuration.SASROOT'},host)
             if rec['status']!='not_found':return rec
@@ -335,6 +358,7 @@ def revise_summary(bundle,base_docx,output_docx,*,manual_answers=None):
     model=SummaryData(Resolver(bundle,manual_answers));hosts=model.r.hosts or [{'hostname':'unidentified'}]
     if len(positions)!=len(hosts):raise ValueError('Summary count does not match source hosts.')
     changes=[];prototypes=[]
+    hosts = model.r.chapter_hosts([text_of(nodes[i]) for i in positions])
     for index,host in zip(positions,hosts):
         name=host.get('hostname') or host.get('fqdn')
         identities=[name,host.get('fqdn'),model.machine(name).get('value')]

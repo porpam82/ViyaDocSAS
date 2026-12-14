@@ -355,6 +355,45 @@ class ConfigurationData:
                       collection_action='Collect the original path and file inventory for ' + spec['relative_file'] + ' on ' + host + '; retain host, path, hash and read status. A renamed offline copy alone does not establish its installed path.')
         return record
 
+    def selected_files(self, host):
+        """Supplement template slots only from current, captured original files."""
+        from .custom_configuration import source_selection
+        from .report import _source_record
+        components = [row for row in self.r.inventory.get('discovered_components', [])
+                      if self.belongs(row.get('scope',{}).get('host'),host)]
+        files = {}
+        for fact in self.r.facts_by_key({'inventory.collection_files'}):
+            item = fact.get('value') or {}
+            if (not isinstance(item,dict) or fact.get('status') not in self.accepted
+                    or not self.belongs(fact.get('scope',{}).get('host'),host)
+                    or item.get('content_status')!='original' or item.get('status')!='completed'
+                    or not absolute(item.get('path')) or not item.get('sha256')):
+                continue
+            files[item['path'],item['sha256']] = fact
+        labels = {'sasauth':'SAS Authentication (PAM)','sasauth.conf':'SAS Authentication',
+                  'sasenv_local':'SAS Foundation','sasv9_local.cfg':'SAS Foundation',
+                  'level_env_usermods.sh':'SAS Configuration Level'}
+        for category in ('configuration_instructions','configuration','authentication_configuration',
+                         'configuration_expressions','jvm_options'):
+            for row in self.r.inventory.get(category,[]):
+                ref=row.get('source') or {}
+                path=ref.get('path')
+                inventory=files.get((path,ref.get('sha256')))
+                if not inventory or row.get('status') not in self.accepted or not self.belongs(row.get('scope',{}).get('host'),host):
+                    continue
+                name=PurePosixPath(path).name
+                if name not in labels and category!='configuration_instructions' and not (
+                        name=='setenv.sh' and '/Web/WebAppServer/' in path or name.endswith(('_usermods.cfg','_usermods.sas','_usermods.sh'))):
+                    continue
+                if not source_selection([path],components,self.accepted)['included_in_current_configuration']:
+                    continue
+                label=labels.get(name)
+                if not label:
+                    parent=PurePosixPath(path).parent
+                    label = ('SAS Web Application Server '+parent.parent.name if name=='setenv.sh'
+                             else 'SAS '+re.sub(r'(?<=[a-z])(?=[A-Z])',' ',parent.name))
+                yield label,_source_record(path,[row,inventory],derivation='Host and digest match the captured original configuration file.')
+
     def groups(self, host):
         data = catalog(); groups = {}; seen = set()
         components = self.components(host)
@@ -387,6 +426,14 @@ class ConfigurationData:
                 seen.add(signature)
                 groups.setdefault(spec['group'], []).append({'product': product, 'path': path, 'component': component,
                                                               'required_file': spec['relative_file'], 'origin_table': spec['origin_table']})
+        paths={row['path'].get('value') for rows in groups.values() for row in rows}
+        for product,record in self.selected_files(host):
+            if record.get('value') in paths or not record.get('value'):
+                continue
+            paths.add(record['value'])
+            groups.setdefault('Additional Configuration files',[]).append({
+                'product':product,'path':record,'component':None,
+                'required_file':record['value'],'origin_table':455})
         if not groups:
             groups['Additional Configuration files'] = [{'product': MISSING, 'path': missing('No local component specification can be selected from the supplied evidence.'),
                 'required_file': None, 'component': None, 'origin_table': 455}]
@@ -413,8 +460,9 @@ class ConfigurationData:
                 product,path = row['cells']['product'],row['cells']['path']
                 groups.setdefault(group,[]).append({'product':product.get('value') or MISSING,'product_record':product,
                     'path':path,'answer_key':path['answer_key'],'component':None,'required_file':None,'origin_table':455})
-        from .product_names import normalize_product_row
-        return [(name, [normalize_product_row(row) for row in groups[name]])
+        from .product_names import normalize_product_row, instance_key
+        return [(name, sorted([normalize_product_row(row) for row in groups[name]],
+                               key=lambda item: instance_key(item['product'])))
                 for name in data['group_order'] if name in groups]
 
     def mapping(self):
@@ -533,6 +581,7 @@ def revise_configuration(bundle, base_docx, output_docx):
     if len(positions) != len(hosts):
         raise ValueError('Configuration sections do not match the supplied hosts.')
     patches = []; audits = []
+    hosts = model.r.chapter_hosts([text_of(body[i]) for i in positions])
     for i, host in zip(positions, hosts):
         name = host.get('hostname') or host.get('fqdn')
         if name != 'unidentified' and not any(h and '('+h+'):' in text_of(body[i]) for h in [name,host.get('fqdn')]):

@@ -324,7 +324,31 @@ class DistributionData:
         if field=='sid_file' and record['status']=='not_found' and not any(
                 f.get('value') and self.r.same_host(f.get('scope',{}).get('host'),host)
                 for f in self.r.facts_by_key(keys)):
-            return self.supplied_sids(host) or record
+            local = self.supplied_sids(host)
+            if local:
+                return local
+            from .licensing import deployment_orders
+            orders = deployment_orders(self.r,host)
+            numbers = {f['value'] for f in orders if f.get('status') in self.accepted}
+            media = self.path('media_location',host)
+            if numbers and media.get('value') and not any(f.get('status')=='conflict' for f in orders):
+                for machine in self.r.hosts:
+                    owner = machine.get('hostname') or machine.get('fqdn')
+                    if not owner or self.r.same_host(owner,host):
+                        continue
+                    origin = self.path('media_location',owner)
+                    if origin.get('value') != media['value']:
+                        continue
+                    other = deployment_orders(self.r,owner)
+                    if numbers != {f['value'] for f in other}:
+                        continue
+                    supplied = self.supplied_sids(owner)
+                    identity = self.hostname(owner)
+                    if supplied and identity.get('value'):
+                        return dict(self.record('See supplied SID files on '+identity['value'],
+                                    [supplied,identity,origin,media,*orders],derivation='Same installed order and historical Depot. Application unknown.'),
+                                    resource_basis='shared_entitlements',resource_host=owner)
+            return record
         return record
 
     def products(self,host):
@@ -402,7 +426,12 @@ def render_host(model,host,heading):
                 if m[1]=='plan_file' and rec.get('resource_basis') in {'historical_plan','matched_plan'}:
                     value+=' (retained copy, original unverified)' if rec['resource_basis']=='historical_plan' else ' (matching candidate)'
                 if m[1]=='sid_file' and rec.get('resource_basis')=='supplied_entitlements':
-                    value='Supplied for the installed order (applied file unverified)\n'+value
+                    value='Supplied SID files (applied file unverified)\n'+value
+                elif m[1]=='sid_file':
+                    value=('Supplied SID files: '+value+' (applied file unverified)' if rec.get('resource_basis')=='shared_entitlements'
+                           else 'SID file (application unverified): '+value)
+                if m[1]=='plan_file':
+                    value='Deployment Plan: '+value
                 shift_bound_ranges([record for _, _, record in entries],m.start(),m.end(),value)
                 replace_range(node,m.start(),m.end(),value)
                 entries.append((m[1],value,dict(rec,rendered_character_ranges=[[m.start(),m.start()+len(value.replace('\n',''))]])))
@@ -444,6 +473,7 @@ def revise_distribution(bundle,base_docx,output_docx,*,manual_answers=None):
     hosts=model.r.hosts or [{'hostname':'unidentified'}]
     if len(headings)!=len(hosts):raise ValueError('Host count differs from the base report; regenerate explicitly for the new topology.')
     replacements=[]
+    hosts = model.r.chapter_hosts([text_of(body[i]) for i in headings])
     for h,index in zip(hosts,headings):
         name=h.get('hostname') or h.get('fqdn') or 'unidentified'
         # Prevent assigning a different case/host just by list position.

@@ -182,6 +182,9 @@ def test_full_generation_uses_existing_product_paragraphs_and_original_propertie
         assert text_of(body[14]) == 'SAS Visual Analytics (on SAS 9.x)'
         assert not any(text_of(p) for p in list(body)[15:26])
         for index in range(13, 26):
+            if index >= 15:
+                assert body[index].find('w:pPr/w:spacing',NS).get('{'+NS['w']+'}line') == '1'
+                continue
             assert etree.tostring(body[index].find('w:pPr', NS)) == etree.tostring(prototype[index].find('w:pPr', NS))
             assert body[index].xpath('.//w:rFonts/@w:ascii', namespaces=NS) == prototype[index].xpath('.//w:rFonts/@w:ascii', namespaces=NS)
         assert body[46].tag.endswith('tbl')

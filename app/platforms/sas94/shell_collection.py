@@ -1009,6 +1009,11 @@ def read_shell_collection(path):
         facts.append(fact)
         if len(facts) > MAX_RECORDS:
             raise ValueError('Shell fact count limit')
+    from .configuration_baseline import project
+    for name, record in project(payloads, originals, envelope, facts):
+        facts.append(_fact(record,envelope,payload=name,line=record['source'].get('line'),source_hashes=source_hashes))
+        if len(facts)>MAX_RECORDS:
+            raise ValueError('Shell fact count limit')
     if not verification['verified']:
         events.append({'kind': 'package_hash_verification', 'status': 'not_available',
                        'reason': 'Collector had no SHA-256 tool; membership and sizes checked, source authenticity not established.'})

@@ -140,6 +140,13 @@ def normalize_product_row(row):
     return result
 
 
+def instance_key(value):
+    """Sort numbered instances by integer parts, retaining text suffixes."""
+    import re
+    return tuple((len(part.lstrip('0')),part.lstrip('0')) if part.isdecimal() else part.casefold()
+                 for part in re.split(r'(\d+)', value or ''))
+
+
 def normalize_service_record(record):
     """Present a service name after resolving edits; retain original identity.
 

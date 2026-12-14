@@ -21,6 +21,39 @@ STAGES = {
 WORD_STEPS = {'docx_rendering', 'pagination', 'internal_document_validation', 'publication_preparation'}
 
 
+class FormattingAuditError(ValueError):
+    """Report only controlled OOXML names and ordinal positions, never XML or values."""
+
+    def __init__(self, element, rule, prototype, expected=None):
+        from lxml import etree
+
+        def name(node):
+            tag = etree.QName(node).localname
+            return tag if tag in {
+                'tblPr', 'tblGrid', 'trPr', 'tcPr', 'pPr', 'rPr', 'tbl', 'tr', 'tc', 'p', 'r',
+                'tcW', 'gridCol', 'vAlign', 'spacing', 'jc', 'keepNext', 'pageBreakBefore',
+                'trHeight', 'cantSplit', 'tblHeader', 'color', 'sz', 'highlight', 'rFonts',
+            } else 'other'
+
+        kind = name(element)
+        super().__init__('Word formatting differs from its source prototypes: ' + kind)
+        position = []
+        for ancestor in element.iterancestors():
+            tag = name(ancestor)
+            if tag in {'tbl', 'tr', 'tc', 'p', 'r'}:
+                index = 1 + sum(1 for _ in ancestor.itersiblings(ancestor.tag, preceding=True))
+                position.append(f'{tag}[{index}]')
+        prop = kind
+        if expected is not None:
+            from itertools import zip_longest
+            for actual, source in zip_longest(element, expected):
+                if actual is None or source is None or actual.tag != source.tag or actual.attrib != source.attrib:
+                    prop += '/' + name(actual if actual is not None else source)
+                    break
+        self.detail = (f'formatting_mismatch property={prop} element={"/".join(reversed(position)) or "root"} '
+                       f'prototype={prototype}/{kind} rule={rule}')
+
+
 def milliseconds():
     return time.monotonic_ns() // 1_000_000
 
@@ -49,6 +82,8 @@ def exception_fields(error):
         detail = 'invalid_index'
     elif isinstance(error, AttributeError):
         detail = 'missing_attribute'
+    elif cls is FormattingAuditError:
+        detail = error.detail
     elif isinstance(error, ValueError):
         detail = 'invalid_value'
     locations = deque(maxlen=12)

@@ -241,7 +241,7 @@ def validate_document(document, *, fields=None, expected_hosts=None, identity=No
         else:
             try:
                 _check_package(parts, roots, finding)
-                _check_structure(document_root, body, expected_hosts, finding, checks)
+                _check_structure(document_root, body, expected_hosts, finding, checks, fields)
                 _check_technical_tables(document_root, fields, expected_hosts, finding, checks)
                 _check_remaining_technical_tables(document_root, expected_hosts, finding, checks)
                 _check_service_coverage(document_root, fields, finding)
@@ -346,7 +346,7 @@ def _check_package(parts, roots, finding):
             finding('TEMPLATE_RESOURCE_CHANGED')
 
 
-def _check_structure(root, body, expected_hosts, finding, checks):
+def _check_structure(root, body, expected_hosts, finding, checks, fields=None):
     starts = root.findall('.//w:bookmarkStart', NS)
     ends = root.findall('.//w:bookmarkEnd', NS)
     if Counter(item.get('{'+W+'}id') for item in starts) != Counter(item.get('{'+W+'}id') for item in ends):
@@ -361,6 +361,9 @@ def _check_structure(root, body, expected_hosts, finding, checks):
                         if text_of(paragraph).strip() == label] for _, label in _chapter_labels()}
     last_position = -1
     for origin, label in _chapter_labels():
+        if origin == 549 and not texts[label] and not texts['SAS Visual Analytics'] and not any(
+                (record.get('normalized_field') or '').startswith('visual_analytics.') for record in fields or ()):
+            continue
         minimum = (expected_hosts or 1) if origin == 333 else 1
         if texts[label] < minimum:
             finding('MANDATORY_CHAPTER_MISSING', chapter=origin)
@@ -406,7 +409,8 @@ def _check_technical_tables(root, fields, expected_hosts, finding, checks):
             if family == 'logs' and value == MISSING:
                 finding('UNRESOLVED_OPTIONAL_LOG_ROW', table=number, row=index)
         products = [text_of(row.find('w:tc', NS)).casefold() for row in rows[1:] if row.find('w:tc', NS) is not None]
-        sort_keys = products
+        from .product_names import instance_key
+        sort_keys = list(map(instance_key,products)) if family=='configuration_files' else products
         if family == 'logs':
             from .log_locations import log_sort_key
             sort_keys = [log_sort_key(text_of(cells[0]), text_of(cells[1])) for row in rows[1:]
@@ -416,6 +420,9 @@ def _check_technical_tables(root, fields, expected_hosts, finding, checks):
     if expected_hosts is not None:
         for family in HEADERS.values():
             count = table_counts[family]
+            if family == 'installation_folders':
+                from .product_folders import EMPTY_FOLDERS
+                count += sum(text_of(p).strip()==EMPTY_FOLDERS for p in root.findall('w:body/w:p',NS))
             if family == 'repositories':
                 from .product_repositories import EMPTY_REPOSITORIES
                 count += sum(text_of(p).strip() == EMPTY_REPOSITORIES
@@ -523,7 +530,6 @@ def _check_service_coverage(root, fields, finding):
     """Bind each host's coverage assessment to the notice beside its table."""
     if fields is None:
         return
-    from .remaining_sections import SERVICE_COVERAGE_NOTICE
     records=[record for record in fields
              if record.get('normalized_field')=='servers[].services.inventory_coverage']
     tables=[(number,table) for number,table in enumerate(root.findall('.//w:tbl',NS),1)
@@ -561,10 +567,10 @@ def _check_service_coverage(root, fields, finding):
         if status not in {'partial','recorded'}:
             finding('SERVICE_COVERAGE_PROVENANCE_MISSING',table=number)
             continue
-        notice=SERVICE_COVERAGE_NOTICE if status=='partial' else ''
+        notice=''
         if text_of(paragraph)!=notice or _record_text(record)!=notice:
             finding('SERVICE_COVERAGE_NOTICE_MISMATCH',table=number)
-        _check_highlight(paragraph,{'highlight':status=='partial'},finding,table=number)
+        _check_highlight(paragraph,{'highlight':False},finding,table=number)
         if status=='partial':
             finding('SERVICE_INVENTORY_COVERAGE_UNVERIFIED','warning',table=number)
 

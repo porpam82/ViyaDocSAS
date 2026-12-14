@@ -69,7 +69,7 @@ def test_sas_cfg_values_are_candidates_not_proof_of_modification(tmp_path):
     row,=m.custom('node-a');assert row['filename']['value']=='sasv9_local.cfg'
     assert row['directory']['value'] is None
     assert row['change']['value']=='-WORK /scratch/work\n-MEMSIZE 7G\n-SORTSIZE 3G'
-    assert row['reason']['value']=='Configuration'
+    assert row['reason']['value'] is None
     observed,=m.custom_candidates('node-a')
     assert observed['current_settings']['MEMSIZE']['value']=='7G'
 
@@ -105,7 +105,7 @@ export LD_LIBRARY_PATH=$ORACLE_HOME/lib:$LD_LIBRARY_PATH
     b=_adapt_collection({'schema':'sas94-collection-v1','client':'Example','environment':'TEST','facts':facts}, {'path':'capture.json','sha256':'c'*64})
     m=RemainingData(Resolver(b,{}));row,=m.custom('node-a')
     assert row['change']['value'].splitlines()==[l.replace('export ','').replace('"','') for l in text.splitlines()]
-    assert row['reason']['value']=='Configuration'
+    assert row['reason']['value'] is None
     assert len(b['inventories']['configuration_expressions'])==4
     assert not any('$' in r['value'] for r in b['inventories']['configuration'])
     assert all(s.get('line') for s in row['change']['sources'])
@@ -130,7 +130,7 @@ def test_pam_extended_controls_and_arguments_survive_import():
     m=RemainingData(Resolver(consolidate([b,reference('/etc/pam.d/sasauth')]),{}));row,=m.custom('node-a')
     assert row['change']['value']==text.rstrip()
     assert row['directory']['value']=='/etc/pam.d'
-    assert row['type']['value']=='Modification'
+    assert row['type']['value']=='Current setting'
 
 
 def test_binding_requires_matching_snapshot_and_host(tmp_path):
@@ -177,7 +177,7 @@ def test_metadata_display_omits_banner_but_preserves_options_and_full_evidence(m
     cell=next(n for n in nodes if n.tag.endswith('}tbl')).findall('w:tr',NS)[1].findall('w:tc',NS)[3]
     assert ''.join((n.text or '') if n.tag.endswith('}t') else '\n' for n in cell.xpath('.//w:t | .//w:br',namespaces=NS))==expected
     assert not row['change'].get('highlight')
-    assert row['reason']['value']=='Configuration'
+    assert row['reason']['value'] is None
 
 
 def test_observed_heap_units_and_explicit_change_review(tmp_path):
@@ -189,7 +189,7 @@ def test_observed_heap_units_and_explicit_change_review(tmp_path):
     assert row['change']['highlight']
     b=add_manual_answers(m.r.bundle,{'report.custom_changes':{'host':'node-a','value':' | /srv/bin | setenv.sh | xmx 8192m | '}})
     row,=RemainingData(Resolver(b,{})).custom('node-a')
-    assert row['type']['value']=='Modification' and row['reason']['value']=='Performance'
+    assert row['type']['value']=='Modification' and row['reason']['value'] is None
     assert row['change']['highlight']
 
 
@@ -239,3 +239,43 @@ def test_initial_heap_absence_requires_complete_same_file_evidence(tmp_path, mon
     row = custom_row(candidate)
     assert 'xms not established by this collection' in row['change']['value']
     assert row['change']['highlight']
+
+
+def test_dynamic_file_directory_uses_the_rendered_prototype_and_local_content():
+    from copy import deepcopy
+    from lxml import etree
+    from app.platforms.sas94.remaining_sections import catalog, custom_column_widths
+    from app.platforms.sas94.report import NS, W, _format_audit
+    from app.platforms.sas94.template import DEFAULT_TEMPLATE
+
+    with ZipFile(DEFAULT_TEMPLATE) as archive:
+        template = etree.fromstring(archive.read('word/document.xml'))
+    # Multiple tables in the full template have the same header but different
+    # vertical alignment. Repeated machine chapters all use the same source.
+    spec = catalog()['sections']['custom']
+    source = etree.fromstring(spec['nodes'][spec['original_indices'].index(372)].encode())
+    directory = 'w:tr[2]/w:tc[2]/w:tcPr'
+    width = '{'+W+'}w'
+    assert source.find(directory+'/w:tcW', NS).get(width) == '2252'
+    tables = []
+    for length, expected in ((91, '1250'), (90, '1500')):
+        table = deepcopy(source)
+        table.find('w:tr[2]/w:tc[4]//w:t', NS).text = 'x'*length
+        table.append(deepcopy(table.findall('w:tr', NS)[1]))
+        custom_column_widths(table)
+        props = table.find(directory, NS)
+        assert props.find('w:tcW', NS).get(width) == expected
+        assert props.find('w:vAlign', NS).get('{'+W+'}val') == 'center'
+        tables.append(table)
+    assert _format_audit([template], tables)['status'] == 'passed'
+    for mutation in ('wrong_width', 'other_host_width', 'alignment', 'grid'):
+        altered = deepcopy(tables[0])
+        props = altered.find(directory, NS)
+        if mutation == 'alignment':
+            props.remove(props.find('w:vAlign', NS))
+        elif mutation == 'grid':
+            altered.find('w:tblGrid/w:gridCol', NS).set(width, '123')
+        else:
+            props.find('w:tcW', NS).set(width, '1500' if mutation == 'other_host_width' else '1251')
+        with pytest.raises(ValueError, match='formatting differs'):
+            _format_audit([template], [tables[1], altered])

@@ -173,5 +173,6 @@ def test_actual_docx_with_only_optional_unresolved_products_has_no_placeholder_r
     tables = [table for table in document.findall('.//w:tbl', NS)
               if [text_of(cell) for cell in table.findall('w:tr', NS)[0].findall('w:tc', NS)]
               == ['SAS Product Bundle', 'Installation Folder']]
-    assert len(tables) == 1
-    assert len(tables[0].findall('w:tr', NS)) == 1
+    from app.platforms.sas94.product_folders import EMPTY_FOLDERS
+    assert not tables
+    assert text_of(document).count(EMPTY_FOLDERS)==1

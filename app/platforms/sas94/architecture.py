@@ -51,9 +51,9 @@ COMPONENT_ROLES = {
     **{kind: 'Compute' for kind in ('workspace_server', 'pooled_workspace_server',
        'stored_process_server', 'batch_server', 'object_spawner', 'connect_server',
        'connect_spawner', 'olap_server', 'scheduling_server')},
-    **{kind: 'Midtier' for kind in ('web_app_server', 'web_server', 'web_database',
+    **{kind: 'Midtier' for kind in ('web_app_server', 'web_server',
        'cache_locator', 'jms_broker', 'remote_services', 'environment_manager')},
-    'postgresql_data_server': 'Database', 'lsf_control': 'Grid Control',
+    'web_database': 'Database', 'postgresql_data_server': 'Database', 'lsf_control': 'Grid Control',
     'lsf_execution': 'Grid Node', 'lsf_cluster': 'Grid (controller/node role not specified)',
     'sas_grid_server': 'Grid (controller/node role not specified)',
     'lasr_server': 'LASR', 'visual_analytics': 'Visual Analytics', 'vaar': 'VAAR',
@@ -71,6 +71,14 @@ def evidence_state(rows):
 
 def _english(record, reason):
     return record if record.get('value') is not None else dict(record, reason=reason)
+
+
+def machine_order(machine):
+    roles = [row['value'] for row in machine['roles']]
+    for rank, labels in enumerate((('Metadata',), ('Compute', 'Grid Control'), ('Grid Node',), ('Midtier', 'Web'))):
+        if any(role.startswith(labels) for role in roles):
+            return rank
+    return 4
 
 
 class ArchitectureData:
@@ -241,7 +249,10 @@ class ArchitectureData:
                            'web_instances': instances, 'registry_component_count':len(registry),
                            'configuration_coverage': coverage,
                            'component_placement_evidence': [row for row, _ in components]})
-        return result
+        from .product_names import instance_key
+        for machine in result:
+            machine['web_instances'].sort(key=lambda row: instance_key(row['value']))
+        return sorted(result, key=machine_order)
 
     def mapping(self):
         r = self.resolver
@@ -416,18 +427,12 @@ def apply_architecture(parts, tree, mapping):
     props = heading.find(w + 'pPr')
     if props is None:
         props = etree.Element(w + 'pPr'); heading.insert(0, props)
-    if props.find(w + 'pageBreakBefore') is None:
-        props.append(etree.Element(w + 'pageBreakBefore'))
     for number, page in enumerate(pages, 1):
         paragraph = etree.Element(w + 'p')
         panel_props = etree.SubElement(paragraph, w + 'pPr')
         etree.SubElement(panel_props, w + 'spacing', {w + 'before': '120', w + 'after': '120',
                                                      w + 'line': '240', w + 'lineRule': 'auto'})
         etree.SubElement(panel_props, w + 'jc', {w + 'val': 'center'})
-        # Page breaks are content runs, leaving controlled paragraph styles intact.
-        if number > 1:
-            run = etree.SubElement(paragraph, w + 'r')
-            etree.SubElement(run, w + 'br', {w + 'type': 'page'})
         drawing = etree.SubElement(etree.SubElement(paragraph, w + 'r'), w + 'drawing')
         picture = deepcopy(prototype)
         picture.tag = '{' + NS['wp'] + '}inline'

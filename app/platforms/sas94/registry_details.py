@@ -87,12 +87,22 @@ def enrich_current_registry(bundle, package_id):
                 history[(host, source['path'], source['sha256'], identity)].append(fact)
     if not generations:
         return
+    # Original-mode analysis timestamps the indexed TXT at collection time.
+    # Reuse the release join's integrity, command and package checks. Never
+    # accept timestamp drift on a plain formatted inventory.
+    from .licensing import LicenseData
+    from .report import Resolver
+    model = LicenseData(Resolver(bundle, {}))
+    current = {f['id']: f for f in bundle['facts'] if f.get('key') == 'inventory.products'}
     counts = Counter((_capture(row), _identity(row)) for row in products)
     selected, joined, issues = [], 0, []
     for row in list(products):
         selected.append(row)
         capture, identity = _capture(row), _identity(row)
         receipts = generations.get(capture, [])
+        if capture and not receipts and row.get('fact_id') in current:
+            receipts = [proof for key, group in generations.items() if key[:-1] == capture[:-1]
+                        for proof in group if model._release_capture(current[row['fact_id']], proof)]
         if not receipts or not identity or row.get('derivation') == MARKER:
             continue
         reason = None

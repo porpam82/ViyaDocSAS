@@ -1,4 +1,4 @@
-"""Section 4.1.9: observed settings with explicitly authorized report defaults.
+"""Section 4.1.9: selected current settings and attributable changes.
 
 Values are source observations; defaults are reporting policy, not a measured
 before/after change. No client paths or example configuration live here.
@@ -12,6 +12,8 @@ from .engagement import missing
 
 def relevant(category,path,row):
     name=PurePosixPath(path).name.lower()
+    if category=='configuration_instructions':
+        return isinstance(row.get('statement'),str) and bool(row['statement'])
     if category=='jvm_options':return True
     if category in {'authentication','authentication_configuration'}:return name=='sasauth' and bool(row.get('pam_type'))
     if name=='sasenv_local':return category in {'configuration','configuration_expressions'}
@@ -75,13 +77,17 @@ def setting_lines(observations):
         path=row['source']['path'];name=PurePosixPath(path).name.lower()
         if row.get('option'):continue  # JVM display is deliberately only Xmx/Xms.
         key=row.get('key');value=row.get('value')
-        if row.get('pam_type'):
+        if row.get('statement'):
+            value=row['statement']
+        elif row.get('pam_type'):
             value=' '.join(str(v) for v in (row['pam_type'],row.get('control'),
                              row.get('module') or row.get('include_reference'),row.get('arguments')) if v)
         elif value is None:continue
         elif name=='sasenv_local':value=str(key)+'='+str(value)
         elif name=='sasauth.conf':value=str(key)+'='+str(value)
         else:value='-'+str(key)+' '+('"'+str(value)+'"' if any(c.isspace() for c in str(value)) else str(value))
+        from .configuration_baseline import SENSITIVE, key_material
+        if SENSITIVE.search(value) or key_material(value):continue
         identity=(row.get('source',{}).get('line'),value)
         if identity in seen:continue
         seen.add(identity)
@@ -111,9 +117,6 @@ def heap_text(option,value):
 def apply_defaults(row):
     setenv=bool(re.fullmatch(r'setenv(?:[0-9]+_[0-9]+)?\.sh',row['filename'].get('value') or '',re.I))
     if not row['type'].get('value'):row['type']=policy('Modification','defaults.type')
-    if not row['reason'].get('value'):
-        row['reason']=policy('Performance' if setenv else 'Configuration',
-                             'defaults.setenv.reason' if setenv else 'defaults.other.reason')
     if setenv:
         row['change'].update(highlight=True,review_required=True,
                              review_reason='Always highlighted for the user to confirm the JVM sizing.')
@@ -160,14 +163,22 @@ def custom_row(candidate):
                 'directory':candidate['directory'], 'filename':candidate['filename'],
                 'change':change, 'reason':rec('Change not established', evidence,
                                                'No baseline or attributed change record.')}
-    elif name.lower()=='sasv9_usermods.cfg' and candidate.get('source_text',{}).get('value') is not None:
+    elif (name.lower()=='sasv9_usermods.cfg' and not candidate.get('projected')
+          and candidate.get('source_text',{}).get('value') and len(candidate['source_text']['value']) < 2048):
+        from .configuration_baseline import SENSITIVE, key_material
         change=usermods_display(candidate['source_text'])
+        if SENSITIVE.search(change.get('value') or '') or key_material(change.get('value') or '') or any(
+                not line.strip().startswith('-') for line in change['value'].splitlines() if line.strip()):
+            change=rec('\n'.join(v['value'] for v in lines),lines,'Selected active options only.')
     elif lines:
         change=rec('\n'.join(v['value'] for v in lines),lines,'Source-backed settings; user requests their display as the custom-configuration entry.')
         if any(v.get('highlight') for v in lines):change['highlight']=True
-        if name.lower()=='sasv9_usermods.cfg':
+        if name.lower()=='sasv9_usermods.cfg' and not candidate.get('projected'):
             change.update(highlight=True,reason='Complete original text has not been collected; this is a selected-field reconstruction.')
     else:change=missing('No permitted source settings collected.')
     if candidate.get('selection'):change['configuration_selection']=candidate['selection']
-    return apply_defaults({'type':policy('Modification','defaults.type'),'directory':candidate['directory'],
-            'filename':candidate['filename'],'change':change,'reason':missing('No explicit reason.')})
+    if candidate.get('baseline'):
+        change['baseline']=candidate['baseline']
+    kind = 'Modification' if candidate.get('baseline') else 'Current setting'
+    return {'type':rec(kind,lines or [change]),'directory':candidate['directory'],
+            'filename':candidate['filename'],'change':change,'reason':missing('No attributed reason supplied.')}

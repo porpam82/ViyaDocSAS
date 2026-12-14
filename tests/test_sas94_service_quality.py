@@ -133,4 +133,4 @@ def test_actual_service_table_has_clean_text_and_field_level_highlighting(tmp_pa
     assert not any(term in text_of(table) for term in
                    ('flow unresolved', 'External:', 'level_env.sh', 'start2_tag', 'sas.servers:'))
     _, mapping = render('services', data, 'node-a')
-    assert tuple(mapping['layout']['column_percentages'].values()) == (22, 35, 13, 8, 22)
+    assert tuple(mapping['layout']['column_percentages'].values()) == (21, 32, 15, 11, 21)

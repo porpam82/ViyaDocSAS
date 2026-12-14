@@ -15,7 +15,6 @@ from .remaining_data import RemainingData
 from .template import load_contract
 
 MISSING='To be confirmed'
-SERVICE_COVERAGE_NOTICE='Service inventory completeness requires confirmation.'
 HEADINGS={'ports':'SAS Product port assignments (','webapps':'SAS Applications by Web Application Server (',
  'custom':'Custom Configuration (','services':'Service Definitions (','libraries':'SAS Libraries Assigned in Metadata',
  'identities':'User IDs assigned to SAS Products','groups':'Groups Created','va':'SAS Solution Configuration Information',
@@ -82,10 +81,12 @@ def fill_cell(cell,record,*,missing_text=MISSING,clear_highlight=False):
             mark.set('{'+NS['w']+'}val','yellow')
 
 
-def custom_column_widths(table):
+def custom_column_widths(table, content=None):
     """User-approved 4.1.9 proportions; retain total width and existing styles."""
     from .report import NS
-    percentages=(11,36,13,27,13)
+    paragraphs = content if content is not None else table
+    long_change = any(len(text_of(cell))>90 for cell in paragraphs.xpath('./w:tr/w:tc[4]',namespaces=NS))
+    percentages=(16,25,15,32,12) if long_change else (16,30,16,25,13)
     columns=table.findall('w:tblGrid/w:gridCol',NS)
     if len(columns)!=5:raise ValueError('Custom configuration must retain its five columns.')
     total=sum(int(c.get('{'+NS['w']+'}w')) for c in columns)
@@ -100,10 +101,13 @@ def custom_column_widths(table):
             'total_width_twips':total,'basis':'User requested more File Directory space; other table and text styles preserved.'}
 
 
-def service_column_widths(table):
+def service_column_widths(table, content=None):
     """Widen service/dependency labels without changing overall table geometry."""
     from .report import NS
-    percentages=(22,35,13,8,22)
+    paragraphs = content if content is not None else table
+    longest = max((len(text_of(c)) for c in paragraphs.xpath('./w:tr/w:tc[4]',namespaces=NS)),default=0)
+    user = max(11,min(19,longest+3))
+    percentages=(21,43-user,15,user,21)
     columns=table.findall('w:tblGrid/w:gridCol',NS)
     if len(columns)!=5:raise ValueError('Service table must retain its five columns.')
     total=sum(int(c.get('{'+NS['w']+'}w')) for c in columns)
@@ -137,6 +141,28 @@ def library_column_widths(table):
             'total_width_twips':total,'basis':'Owner requested wider library labels and the SAS Library header; table style and structure retained.'}
 
 
+def service_display(records):
+    """Project names only, after binding answers to the original row identity."""
+    from .product_names import normalize_service_record
+    label, _, _, account, dependencies = records
+    if account.get('mapping_basis') == 'script_account_declaration':
+        account['display_value'] = (account.get('value') or '').removesuffix(' (script SERVERUSER)')
+    names = dependencies.get('display_value', dependencies.get('value')) or ''
+    if dependencies.get('mapping_basis') == 'sas94_documented_dependencies':
+        names = '\n'.join(dependencies['ordering_targets'] + dependencies['remote_prerequisites'])
+    if dependencies.get('after_units') is not None and 'display_value' not in dependencies:
+        names = ''
+    if label.get('value') == 'LSF' or names in ('Not established', 'None listed by SAS'):
+        names = ''
+    visible = []
+    for name in names.splitlines():
+        if name.startswith(('After:', 'Requires:', 'Wants:', 'Start Cache Locator first')):
+            continue
+        name = name.removeprefix('SAS prerequisite: ').removeprefix('For full functionality: ')
+        visible.append(normalize_service_record({'value':name}).get('display_value', name))
+    dependencies['display_value'] = '\n'.join(dict.fromkeys(visible))
+
+
 def service_pagination(table):
     """Repeat the header and keep each compact service row together.
 
@@ -151,6 +177,10 @@ def service_pagination(table):
         props=row.find('w:trPr',NS)
         if props is None:
             props=etree.Element(w+'trPr');row.insert(0,props)
+        if index and (len(text_of(row))>=1200 or len(row.findall('.//w:br',NS))>=15):
+            for flag in props.findall(w+'cantSplit'):
+                props.remove(flag)
+            continue
         for name in ('cantSplit','tblHeader') if index==0 else ('cantSplit',):
             node=props.find(w+name)
             if node is None:
@@ -215,8 +245,8 @@ def render(key,model,host=None):
                            for issue in model.issues))
         mapping['inventory_coverage']={
             'field':('servers['+host+'].' if host else '')+'services.inventory_coverage',
-            'value':SERVICE_COVERAGE_NOTICE if incomplete else '',
-            'status':'inferred' if incomplete else 'confirmed','highlight':incomplete,
+            'value':'',
+            'status':'inferred' if incomplete else 'confirmed','highlight':False,
             'coverage_status':'partial' if incomplete else 'recorded',
             'method':'rule_based_coverage','sources':[],'fact_ids':[],'editable':False,'review_prompt':False,
             'reason':'Startup membership coverage is assessed separately from individual service fields.'}
@@ -239,13 +269,11 @@ def render(key,model,host=None):
             # Preserve the numbered heading and its navigation target.
             replace_range(nodes[0],0,len(text_of(nodes[0])),notice)
             mapping.update(status='not_applicable',pending_cells=0,statuses={})
-            return nodes[:1],mapping
+            return ([] if key=='va' else nodes[:1]),mapping
     if key=='urls':
         from .url_audience import select_web_interfaces
         rows,mapping['url_selection']=select_web_interfaces(rows)
     table=next(n for n in nodes if n.tag.endswith('tbl'))
-    if key=='custom':mapping['layout']=custom_column_widths(table)
-    if key=='services':mapping['layout']=service_column_widths(table)
     if key=='libraries':mapping['layout']=library_column_widths(table)
     if spec['columns'] is None:
         cells=[r.findall('w:tc',NS)[1] for r in table.findall('w:tr',NS)[1:]]
@@ -278,6 +306,8 @@ def render(key,model,host=None):
             identity={column:{'value':value.get('value'),'fact_ids':sorted(value.get('fact_ids',[])),
                               'sources':value.get('sources',[])} for column,value in row.items()}
             records=[mapped_record(model,key,index,column,row[column],host,row_identity=identity) for column in columns]
+            if key=='services':
+                service_display(records)
             if key=='services' and not any(str(record.get('display_value',record.get('value')) or '').strip()
                                            for record in records):
                 if any(record.get('manual_row_id') for record in records):
@@ -300,17 +330,17 @@ def render(key,model,host=None):
                 else:fill_cell(cell,record)
                 mapping['cells'].append(record)
             table.append(clone)
+    if key=='custom':
+        mapping['layout']=custom_column_widths(table)
     if key=='services':
+        mapping['layout']=service_column_widths(table)
         service_pagination(table)
-        mapping['layout'].update(repeat_header=True,keep_rows_together=True)
+        mapping['layout'].update(repeat_header=True,keep_rows_together=all(r.find('w:trPr/w:cantSplit',NS) is not None for r in table.findall('w:tr',NS)))
         # The approved template already has a spacer directly before the table.
         # Reuse it, preserving node counts, styles and field/table coordinates.
         paragraph=nodes[nodes.index(table)-1]
         if paragraph.tag!='{'+NS['w']+'}p' or text_of(paragraph).strip():
             raise ValueError('Service coverage paragraph differs from the approved template.')
-        notice=mapping['inventory_coverage']['value']
-        replace_range(paragraph,0,len(text_of(paragraph)),notice)
-        if notice:highlight_phrases(paragraph,notice)
     statuses=Counter(c['status'] for c in mapping['cells'])
     pending=sum(not c.get('value') or bool(c.get('highlight')) for c in mapping['cells'])
     mapping.update(status='partial' if pending else 'recorded',pending_cells=pending,statuses=dict(statuses))
@@ -345,6 +375,7 @@ def revise_remaining(bundle,base_docx,output_docx,*,manual_answers=None,sections
         starts=[i for i in range(start+1,len(body)) if text_of(body[i]).startswith(HEADINGS[key])
                 or key=='services' and text_of(body[i]).startswith('Service Created (')]
         if len(starts)!=len(hosts):raise ValueError('Host section count mismatch: '+key)
+        hosts = model.r.chapter_hosts([text_of(body[i]) for i in starts])
         for i,h in zip(starts,hosts):
             host=h.get('hostname') or h.get('fqdn')
             from .installation_distribution import DistributionData
@@ -363,7 +394,15 @@ def revise_remaining(bundle,base_docx,output_docx,*,manual_answers=None,sections
                 patches.append((i,i+1,[heading]))
     for key in ('libraries','identities','groups','va','balancing','urls','backup','support'):
         if key not in selected:continue
-        i=next(i for i in range(start+1,len(body)) if text_of(body[i]).strip()==HEADINGS[key])
+        i=next((i for i in range(start+1,len(body)) if text_of(body[i]).strip()==HEADINGS[key]),None)
+        if i is None and key=='va':
+            nodes,mapping=render(key,model)
+            if nodes:
+                raise ValueError('New solution evidence requires rebuilding the numbered document.')
+            mappings.append(mapping)
+            continue
+        if i is None:
+            raise ValueError('Expected section heading is absent.')
         if key=='backup':
             end=next(j for j in range(i+1,len(body)) if text_of(body[j]).strip()=='Additional Support')
             # Preserve the current blank/section-break nodes following the prose.
@@ -373,7 +412,7 @@ def revise_remaining(bundle,base_docx,output_docx,*,manual_answers=None,sections
         elif key=='support':
             end=next(j+1 for j in range(i+1,len(body)) if text_of(body[j]).startswith('SAS offers public courses'))
         else:end=next(j for j in range(i+1,len(body)) if body[j].tag.endswith('tbl'))+1
-        nodes,mapping=render(key,model);patches.append((i+1,end,nodes));mappings.append(mapping)
+        nodes,mapping=render(key,model);patches.append((i if key=='va' and not nodes else i+1,end,nodes));mappings.append(mapping)
     patches.sort(key=lambda p:p[0])
     if any(b>c for (_,b,_),(c,_,_) in zip(patches,patches[1:])):raise ValueError('Overlapping section revisions.')
     after=before
