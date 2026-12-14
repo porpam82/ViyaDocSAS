@@ -82,9 +82,9 @@ def authenticate(client):
     return client
 
 
-def wait_ready(client,ident):
+def wait_ready(client,ident,*,timeout=20):
     started=time.monotonic()
-    deadline=started+20
+    deadline=started+timeout
     status={}
     while time.monotonic()<deadline:
         response=client.get(f'/installations/{ident}/status')

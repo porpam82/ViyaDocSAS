@@ -101,6 +101,9 @@ def test_replacement_of_invalid_main_source_preserves_original_bytes(isolated_da
 
 @pytest.mark.parametrize('topology,count',[('single',1),('multi-tier',3),('grid',5)])
 def test_sas94_topologies_multi_collection_web_edit_word_history_without_excel(isolated_data,tmp_path,topology,count):
+    # Each Grid revision includes five chapters, Writer pagination and final
+    # verification. CI reached verification at the default end-to-end deadline.
+    timeout = 60 if topology == 'grid' else 20
     packages=sas_packages(tmp_path,count)
     with TestClient(app) as client:
         authenticate(client);token=csrf(client.get('/'))
@@ -108,7 +111,7 @@ def test_sas94_topologies_multi_collection_web_edit_word_history_without_excel(i
             'name':'Synthetic '+topology,'customer':'Synthetic example','environment':'TEST'},
             files=[('archive',(name,content,'application/zip')) for name,content in packages])
         assert result.status_code==200,result.text
-        ident=str(result.url).split('/')[-1];wait_ready(client,ident)
+        ident=str(result.url).split('/')[-1];wait_ready(client,ident,timeout=timeout)
         job=db.get(ident)
         assert len(job['collections'])==count and len(job['extracted']['hosts'])==count
         assert job['extracted']['_web_identity']['status']=='ready'
@@ -126,7 +129,7 @@ def test_sas94_topologies_multi_collection_web_edit_word_history_without_excel(i
         saved=db.get(ident)
         assert saved['answers'][key]['note']=='Synthetic operator note' and saved['generation']==1
         response=client.post(f'/installations/{ident}/generate',data={'csrf':token,'revision':saved['revision']})
-        assert response.status_code==200;wait_ready(client,ident)
+        assert response.status_code==200;wait_ready(client,ident,timeout=timeout)
         assert db.get(ident)['generation']==2
         import os
         artifact_root=os.environ.get('VIYADOC_TEST_ARTIFACT_DIR')
