@@ -231,6 +231,30 @@ class SummaryData:
                 suffix={'sas_hotfix_directory':'/InstallMisc/HotFixes','sas_executable':'/SASFoundation/9.4/sas',
                         'sas_configuration_file':'/SASFoundation/9.4/sasv9.cfg'}[name]
                 path=home['value'].rstrip('/')+suffix
+                if name=='sas_executable':
+                    from .licensing import LicenseData
+                    import shlex
+                    launchers=[]
+                    for session in LicenseData(self.r).groups:
+                        if (session.get('evidence_class')!='sas_session' or session.get('status')!='confirmed'
+                                or session.get('scope',{}).get('host')!=session.get('reported_session_host')
+                                or not self.r.same_host(session.get('reported_session_host'),host)):
+                            continue
+                        command=session.get('source',{}).get('command')
+                        if not isinstance(command,list) or len(command)!=1:continue
+                        try:
+                            args=shlex.split(command[0])
+                        except ValueError:
+                            continue
+                        if args[:1]==['cd'] and args[2:3]==['&&']:args=args[3:]
+                        if args and args[0].startswith('/'):launchers.append((args[0],session))
+                    if {p for p,_ in launchers}=={path}:
+                        return self.record(path,[s for _,s in launchers],derivation='Local SAS runtime query launcher.')
+                if name=='sas_hotfix_directory':
+                    instructions=self.pick('configuration.cfgwizard.hotFixConfigure.instructions.file',host)
+                    if (instructions['status']=='confirmed'
+                            and instructions['value']==path+'/Documents/HotFixInstructions.html'):
+                        return self.record(path,[home,instructions],derivation='Configured HotFix directory in local wizard instructions.')
                 if name=='sas_configuration_file':
                     captures=[f for f in self.r.facts_by_key({'inventory.collection_files'})
                               if f.get('status') in self.accepted and f.get('evidence_class')=='collection_inventory'

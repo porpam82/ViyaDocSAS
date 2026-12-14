@@ -1,10 +1,10 @@
-# SAS 9.4 Collector — v5.2.61
+# SAS 9.4 Collector — v5.2.62
 
-Copie `SAS94_Collector_v5.2.61.tar.gz` para o servidor SAS. Na pasta do arquivo:
+Copie `SAS94_Collector_v5.2.62.tar.gz` para o servidor SAS. Na pasta do arquivo:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.61.tar.gz &&
-cd SAS94_Collector_v5.2.61 &&
+tar -xzf SAS94_Collector_v5.2.62.tar.gz &&
+cd SAS94_Collector_v5.2.62 &&
 sh collect_sas94.sh
 ```
 
@@ -238,7 +238,7 @@ Na aplicação, a interpretação dos originais requer POSIX sh e AWK. A imagem 
 inclui o AWK e os parsers confiáveis de ficheiros, sistema e resultados SAS. O parser tem limites de tempo e saída;
 nenhum script proveniente do pacote é executado.
 
-## Fluxo e estados da v5.2.61
+## Fluxo e estados da v5.2.62
 
 O servidor é identificado antes dos menus de tiers e ambiente. A seleção de
 Metadata (isolada ou combinada) e Single Machine ativa uma única identificação

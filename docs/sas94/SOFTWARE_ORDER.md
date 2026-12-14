@@ -81,11 +81,11 @@ The report owner requested two explicit changes after the initial v11 review:
   the customer/project name entered in the collector, with the same provenance.
   It is an organisation label under the unchanged template heading; no personal
   contact is inferred. An attributed field-specific answer can override it.
-- **Space Required for Software Depot** accepts observed occupied space from
-  `du -sh`, with a complete `du -sk` measurement as fallback. Rendered measurements
-  say **(occupied)**. The unchanged template label does not turn this into a
-  vendor minimum-size claim. Host/path conflicts need explicit selection;
-  offline copied directories and partial scans cannot fill this field.
+- **Software Depot Size** uses complete occupied space from the selected
+  live Depot (`du -sh`, numeric `du -sk` fallback). Omit absent usage.
+  Keep conflicts for review. Order email is optional. Its recommended
+  capacity cannot populate this field. Historical decisions below are
+  retained for reference and do not override the current mapping.
 
 For Lloyds only, the report owner supplied **20GB** provisionally for the current
 revision. It is a manual answer marked `provisional: true`, highlighted yellow,
@@ -154,7 +154,7 @@ from this table. No installation values come from the original example document.
 | Order Date | Resolved from the matching order e-mail; media timestamps, transport headers and SID birthday remain excluded |
 | Site Number | Explicit commercial Site Number from the order e-mail; do not duplicate the SID technical site or use plan SiteID=00 |
 | Contracts Site Number | Explicit contract-site identifier from the order e-mail or customer contract contact |
-| Space Required for Software Depot | Documented 18.7GB requirement supersedes provisional 20GB. Future Depot disk usage is retained separately; it is only a labelled fallback when no requirement is known. |
+| Space Required for Software Depot | Historical only. Documented 18.7GB requirement superseded provisional 20GB. Future Depot disk usage is retained separately; it is only a labelled fallback when no requirement is known. |
 | SAS Installation Representative (customer) | Reuse the collector's customer/project name; no separate contact question or licence-site substitution. |
 | SAS Installation Key | Intentionally withheld; do not request or collect it |
 

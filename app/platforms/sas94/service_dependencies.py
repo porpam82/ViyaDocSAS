@@ -60,6 +60,15 @@ def apply_documented_dependencies(model, host, rows):
             continue
         required = PREREQUISITES.get(name, ())
         sources = [versions[0], row['type']]
+        extra = {}
+        if name == WEB and row['script'].get('value') and hasattr(model,'_service_members'):
+            for target, refs in configured_targets(model,row,host):
+                extra.setdefault(target,refs)
+            if extra:
+                previous = rec('SAS prerequisite: '+CACHE,[*sources,installed[CACHE]],
+                               'Original guide entry.') if CACHE in installed else dependency
+                required = tuple(dict.fromkeys([*(t for t in required if t in installed), *extra]))
+                sources.extend(item for refs in extra.values() for item in refs)
         if name == CACHE and not local_web and local_job_runner and WEB in installed:
             # Table 6.1 distinguishes the server-tier locator on a separate
             # compute machine from middle-tier locator instances.
@@ -87,3 +96,43 @@ def apply_documented_dependencies(model, host, rows):
         row['depends_on']['ordering_targets'] = [target for target in required if target in local]
         row['depends_on']['remote_prerequisites'] = [target for target in required if target not in local]
         row['depends_on'].update(mapping_basis='sas94_documented_dependencies', documentation=GUIDE, runtime_tested=False)
+        if extra:
+            row['depends_on'].update(configured_targets=list(extra),previous_identity=previous,
+                derivation='Configured service endpoints plus applicable SAS guidance. Startup sequence unverified.')
+
+
+def configured_targets(model, row, host):
+    """Only add a named service at the configured instance endpoint."""
+    from .web_routes import routes
+    from pathlib import PurePosixPath
+    path = str(PurePosixPath(row['script']['value']).parent.parent / 'conf/server.xml')
+    index, pairs = routes(model)
+    def local(f):
+        return f['source']['path']==path and model.scope.belongs(f['scope']['host'],host)
+
+    def target(name, owner):
+        return [s for h, services in model._service_members.items() if model.scope.belongs(owner,h)
+                for s in services if s['type'].get('value')==name and s['script'].get('value')]
+
+    web = 'SAS Web Server Configuration'
+    for connector, member, contexts in pairs:
+        if local(connector) and contexts:
+            matches = [s for s in target(web,member['scope']['host']) if
+                       s['script']['value'].split('/Web/WebServer/')[0]==member['source']['path'].split('/Web/WebServer/')[0]]
+            if len(matches)==1:
+                yield web, [connector,member,contexts[0],matches[0]['type']]
+    database = 'SAS Decision Manager Common Data Server'
+    kinds = {'SharedServices':(DATA,'iomsrv.webinfdsvrc.port'),
+             'DecisionManagerDS':(database,'dcmcomdsvrc.port'), 'ModelManagerDS':(database,'dcmcomdsvrc.port'),
+             'DMServices':('SAS Advanced Analytics Common Data Server','aacmndbsvrc.port'),
+             'JMS':('SAS JMS Broker','webappsrv.jms.server.port')}
+    for f in index['resource']:
+        endpoint = f['value']
+        if not local(f) or endpoint['name'] not in kinds:
+            continue
+        name, key = kinds[endpoint['name']]
+        services = target(name, endpoint['host'])
+        ports = [p for p in model.r.facts_by_key({'configuration.'+key}) if
+                 model.scope.belongs(endpoint['host'],p['scope']['host']) and p['evidence_class']=='file_configuration']
+        if (len(services)==1 and ports and all(p['status']=='confirmed' and str(p['value'])==endpoint['port'] for p in ports)):
+            yield name, [f,ports[0],services[0]['type']]

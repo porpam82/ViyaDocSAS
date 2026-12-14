@@ -182,3 +182,45 @@ def custom_row(candidate):
     kind = 'Modification' if candidate.get('baseline') else 'Current setting'
     return {'type':rec(kind,lines or [change]),'directory':candidate['directory'],
             'filename':candidate['filename'],'change':change,'reason':missing('No attributed reason supplied.')}
+
+
+def technical_purpose(records):
+    """Describe the active syntax after resolving saved answers, without asserting intent."""
+    from .remaining_data import rec
+    _, directory, filename, change, reason = records
+    if (reason.get('status') not in {'not_found', 'confirmed'}
+            or reason.get('value') not in (None, '', 'Change not established')
+            or not change.get('value')):
+        return
+    name = (filename.get('value') or '').lower()
+    path = (directory.get('value') or '').lower().rstrip('/')
+    text = re.sub(r'/\*.*?\*/', '', change['value'], flags=re.S)
+    text = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith(('#', '*')))
+    purposes = []
+    def add(pattern, description):
+        if re.search(pattern, text, re.I | re.M):
+            purposes.append(description)
+
+    add(r'^\s*(?:export\s+)?SASMAKEHOMEDIR\s*=\s*["\x27]?1["\x27]?\s*(?:;|#|$)',
+        'Enable automatic user home directory creation.')
+    for component, label in [('metadataserver', 'SAS Metadata Server'), ('objectspawner', 'SAS Object Spawner'),
+                             ('connectspawner', 'SAS/CONNECT')]:
+        if path.endswith('/' + component):
+            add(r'-netencryptalgorithm\s+["\x27]?(?:ssl|tls)\b',
+                'Enable TLS encryption for ' + label + ' communications.')
+    if name == 'sasauth.conf':
+        add(r'^\s*methods\s*=\s*pam\b', 'Enable PAM authentication.')
+    if name == 'sasauth':
+        add(r'^\s*-?(?:auth|account|session|password)\s+\S+', 'Configure PAM authentication for SAS.')
+    add(r'\boptions\s+[^;]*\bDATESTYLE\s*=\s*DMY\b', 'Configure day-month-year date interpretation.')
+    add(r'-objectserverparms\b[^\n]*\bserver\s*=[^\n]*Logical OLAP Server', 'Configure the logical OLAP server association.')
+    if name == 'sasenv_local':
+        add(r'^\s*(?:export\s+)?\w+=(?=\S).*oracle|^\s*(?:export\s+)?ORACLE_HOME=\S', 'Enable Oracle client connectivity.')
+        add(r'^\s*(?:export\s+)?\w*ODBC\w*=\S|^\s*(?:export\s+)?\w+=.*odbc', 'Enable ODBC connectivity.')
+    for option, description in [('work', 'temporary workspace location'), ('utilloc', 'utility file location'),
+                                ('memsize', 'session memory limits'), ('sortsize', 'sorting memory limits')]:
+        add(r'^\s*-' + option + r'\s+\S+', 'Configure SAS ' + description + '.')
+    add(r'^\s*-?Xm[sx]\s*\d+[kmgt]?\b', 'Configure JVM heap memory.')
+    record = rec('\n'.join(purposes) or 'Custom configuration', change, 'Technical purpose of selected configuration only.')
+    if record.get('value'):
+        reason.update(record, highlight=not purposes)

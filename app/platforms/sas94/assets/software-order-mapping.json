@@ -12,8 +12,8 @@
     "Order XML time, depot creation time, SID birthday and filesystem timestamps are not treated as the commercial Order Date.",
     "Operating Systems describes the ordered/licensed platform, not the measured Linux distribution.",
     "By report-owner instruction, the customer representative slot reuses the customer name entered in the collector; this does not identify an individual contact.",
-    "By report-owner instruction, the depot-space slot may show observed occupied disk space, explicitly labelled occupied. The original template label remains unchanged; this is not a vendor minimum-size claim. A provisional manual override is highlighted for review and is never a global default.",
-    "Commercial order date and commercial/contract site identifiers require the corresponding Software Order E-mail or an attributed answer. An explicitly requested Installation Key is read from the matching original e-mail into the document; diagnostics retain its source reference rather than duplicating the value."
+    "Software Depot Size reports occupied space. Provisional manual answers require review.",
+    "Order email is optional. Preserve the confidential Installation Key policy."
   ],
   "fields": [
     {
@@ -27,15 +27,15 @@
       "field": "software_order.order_date",
       "element": "Order Date",
       "rule": "Explicit commercial order date only. No inference from media generation time, SID birthday or installation timestamps.",
-      "collection": "Read the Date field inside the SAS Software Order e-mail's Order Summary (.msg Unicode plain body or .eml plain body), with matching order/site context. Never use the transport Date header. An attributed answer is also supported; no Linux measurement supplies this date.",
-      "missing_action": "Obtain Order Date from the Software Order E-mail or the SAS order representative."
+      "collection": "Matching order_ext.xml order_date or labelled order summary HTML. Matching Order Summary mail and attributed answers are optional.",
+      "missing_action": "Check the matching commercial order date or obtain an attributed answer."
     },
     {
       "field": "software_order.installation_key",
       "element": "SAS Installation Key",
       "rule": "On explicit report-owner request, render the Installation Key from the matching parsed order e-mail after verifying its original hash, order and technical site. Ordinary evidence exports do not include the value.",
       "collection": "Report workstation: software-order --installation-key-from-order-email PATH reads the selected label directly into the document. The source path, hash and body-line locator are retained in the mapping.",
-      "missing_action": "Provide the applicable order e-mail for the requested document. Without an explicit document-inclusion request, the ordinary generation path retains its existing withheld default."
+      "missing_action": "Withheld by default. No collection required."
     },
     {
       "field": "software_order.expiration_date",
@@ -81,9 +81,9 @@
     },
     {
       "field": "software_order.depot_space_required",
-      "element": "Space Required for Software Depot",
-      "rule": "Prefer the matching order e-mail's explicitly labelled Space Required for SAS Software Depot. It supersedes a provisional manual answer; an explicit non-provisional override remains authoritative. If no documented requirement exists, a complete live du measurement can fill the slot labelled occupied. Required space and occupied space remain distinct; do not sum distinct depots.",
-      "collection": "Import selected labels from the supplied SAS Software Order .msg/.eml at the report workstation. The Linux collector separately runs bounded du -sh and du -sk against the full Depot, retaining numeric usage and provenance. Offline copies do not establish the SAS host's occupied size.",
+      "element": "Software Depot Size",
+      "rule": "Use complete live du -sh occupied space, falling back to allocated bytes from du -sk. Never substitute recommended capacity or sum different Depots. Preserve explicit operator decisions.",
+      "collection": "Bounded du -sh and du -sk on the selected Depot host. Offline copies cannot establish occupied space.",
       "missing_action": "Run the collector against the full Depot path or provide an attributed size with units. Resolve multiple depot/host observations explicitly. Temporary case values are not defaults for other customers."
     },
     {

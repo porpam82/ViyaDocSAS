@@ -547,3 +547,56 @@ floating diagram being clipped; it is not permission to redesign other pages.
    formatting, and produce a new case delivery with actual provenance.
 6. Mark implemented, partial and unreviewed behavior accurately. Never turn a
    current case answer into a global default.
+
+## Microsoft Word v3 review • superseding presentation decisions
+
+Apply the [v3 matrix](ACCEPTANCE_MATRIX.md#word-v3-review) in all SAS 9.4
+topologies including Single Tier, Multi-Tier, LSF and SWO. Earlier snapshots
+remain historical. The owner has reopened the listed items.
+
+* C05–07. Label the complete cover catalogue as supplied licence entitlements
+  when sourced from SID. Lead with per-host runtime products and distinguish
+  supplementary SID blocks. A registered product or an applied site alone
+  cannot establish a runtime product. Preserve complete typed SETINIT sections,
+  product spelling, expiry, site, line and digest. Keep installed order,
+  maintenance, commercial ship event and active licensing independent. Required
+  Show **Software Depot Size** from complete selected live Depot usage
+  (`du -sh`, then numeric `du -sk`). Omit unavailable measurements. Never
+  substitute recommended capacity. Order email is optional for every field.
+  Preserve XML, HTML, SID and Installation Key confidentiality rules.
+* C09–10. Display concise installation-time paths without diagnostic suffixes.
+  Repeat the actual supplied paths as shared only for a matching order and
+  Depot with retained ownership. Identify unknown applied SID separately.
+  Confirm configured HotFix directories and runtime launchers only from local
+  matching evidence. Keep unverified defaults yellow, including global web
+  authentication until independently confirmed.
+* C17–18. Preserve attributed reasons. Map active settings to technical purposes
+  for home creation, component TLS, PAM, date interpretation, logical OLAP,
+  Oracle and ODBC connectivity, workspace and utility paths, session and sorting
+  memory limits and JVM heap. Highlight an unknown purpose as “Custom
+  configuration”. Preserve the six-case WAS heap exception for all evidenced
+  instances and exclude unchanged defaults.
+* C19. Show agentadmin.sh stat up only when the installed control forwards and
+  accepts up. Without argument evidence retain the proven verb. Use documented
+  wrapper branches only. Preserve service-specific and system accounts before
+  using unique host registry administration evidence for applicable SAS
+  controls. Show usernames only. Never transfer that fallback to OS or Grid
+  controls. Keep LSF dependencies empty. Check each startup.prerequisites
+  first. Name only installed targets supported by the guide or by instance
+  routing, named resource, owner and port evidence. Record the distinction
+  between configured dependencies, startup requirements and observed state.
+* C04, C23. Keep resource and licence titles with following content, preserve
+  bookmarks and avoid empty paragraphs ahead of inherited chapter breaks.
+  Validate in Microsoft Word without a fixed page target. Use an external
+  route only for an equivalent endpoint. A related context, negative location
+  match or another application on the same origin is insufficient.
+
+### Current controls across SAS 9.4 topologies
+
+Apply the local administration account rule to verified SAS-managed
+SchedulingServer/SchedulingServer.sh controls. Preserve explicit exceptions.
+LSF requires independent account and operand evidence. Leave dependencies blank.
+Collector 5.2.62 includes current ConnectSpawner_usermods.sh, per-instance
+startup.prerequisites and lsf_daemons. Exclude historical and backup copies.
+Use existing private originals or filtered static extracts. Never run these
+files or infer dependencies from file presence.

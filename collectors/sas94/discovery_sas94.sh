@@ -342,6 +342,12 @@ report_file_allowed() {
   rf_lower=$DISCOVERY_LOWER_VALUE
   rf_base=${rf_lower##*/}
   case $rf_base in
+    connectspawner_usermods.sh|startup.prerequisites|lsf_daemons)
+      case $rf_lower in
+        */original/*|*/originals/*|*/backup/*|*/backups/*|*/old/*|*/archive/*|*/archives/*|*/history/*|*/historical/*|*/bak/*|*/orig/*|*.bak/*|*.old/*|*.orig/*|*.backup/*|*/backup[_-]*/*|*/original[._-]*/*|*.original/*|*/backup.*/*|*/archive[._-]*/*|*/history[._-]*/*|*/old[._-]*/*) return 1;;
+      esac;;
+  esac
+  case $rf_base in
     *.log|*.log.*|*.out|*.out.*|*_log|*_log.*)
       # Inventory is metadata only in both content modes. Never let a legacy
       # log parser or original-copy selection read operational contents.
@@ -370,7 +376,7 @@ discovery_report_candidate() {
     *[aA][uU][tT][oO][eE][xX][eE][cC]*.[sS][aA][sS]|\
     [sS][aA][sS]|[sS][aA][sS][eE][nN][vV]*|[sS][aA][sS].[sS][eE][rR][vV][eE][rR][sS]*|\
     [lL][sS][fF].*|[lL][sS][bB].*|[mM][eE][tT][aA][dD][aA][tT][aA][jJ][oO][uU][rR][nN][aA][lL].[dD][aA][tT]|\
-    [aA][cC][tT][iI][vV][eE][mM][qQ]|[hH][tT][tT][pP][dD][cC][tT][lL]|\
+    startup.prerequisites|lsf_daemons|[aA][cC][tT][iI][vV][eE][mM][qQ]|[hH][tT][tT][pP][dD][cC][tT][lL]|\
     *.[lL][oO][gG]|*.[lL][oO][gG].*|*.[oO][uU][tT]|*.[oO][uU][tT].*|*_[lL][oO][gG]|*_[lL][oO][gG].*) ;;
     *) return 1;;
   esac
@@ -399,7 +405,7 @@ discovery_report_candidate() {
     *.cfg|*.conf|*.xml|*.properties|*.response|*.responsefile|*.sid|*sas94_*.txt|\
     *deploymentregistry.txt|sas.servers|sas.servers.pre|sas.servers.mid|\
     *autoexec*.sas|*.sh|sasenv*|\
-    lsf.shared|lsf.cluster.*|lsb.queues|lsb.hosts|lsb.params|metadatajournal.dat|backupserver.ini) return 0;;
+    startup.prerequisites|lsf_daemons|lsf.shared|lsf.cluster.*|lsb.queues|lsb.hosts|lsb.params|metadatajournal.dat|backupserver.ini) return 0;;
   esac
   # Only the depot catalog admits arbitrary SID text below sid_files. Let that
   # catalog decide after name eligibility, including overlapping root views.
@@ -1005,7 +1011,7 @@ discovery_file_views() {
         *:batchserver*.sh|*:sasbatch*.sh|*:objectspawner*.sh|*:connectspawner*.sh|*:connectserver*.sh|\
         *:olapserver*.sh|*:gridserver*.sh|*:schedulingserver*.sh|*:deploymenttesterserver.sh|\
         *:remoteservices.sh|*:irstudio.sh|*:webinfdsvrc*.sh|*:aacmndbsvrc*.sh|*:dcmcomdsvrc*.sh|*:tcruntime-ctl.sh|*:hq-agent.sh|*:hq-server.sh|\
-        *:geode-locator.sh|*:dipjobrunner.sh|*:activemq|*:httpdctl|*:*autoexec*.sas|*:lsf.shared|*:lsf.cluster.*|*:lsb.queues|*:lsb.hosts|*:lsb.params) ;;
+        *:geode-locator.sh|*:dipjobrunner.sh|*:activemq|*:httpdctl|*:*autoexec*.sas|*:lsf_daemons|*:startup.prerequisites|*:lsf.shared|*:lsf.cluster.*|*:lsb.queues|*:lsb.hosts|*:lsb.params) ;;
         *) continue;;
       esac
     fi
@@ -1179,7 +1185,7 @@ discovery_native_home() {
       'OLAPServer*.sh' 'GridServer*.sh' 'SchedulingServer*.sh' DeploymentTesterServer.sh \
       RemoteServices.sh IRStudio.sh 'webinfdsvrc*.sh' 'aacmndbsvrc*.sh' 'dcmcomdsvrc*.sh' \
       tcruntime-ctl.sh hq-agent.sh hq-server.sh geode-locator.sh DIPJobRunner.sh activemq httpdctl '*autoexec*.sas' \
-      lsf.shared 'lsf.cluster.*' lsb.queues lsb.hosts lsb.params BackupServer.ini; do
+      lsf_daemons startup.prerequisites lsf.shared 'lsf.cluster.*' lsb.queues lsb.hosts lsb.params BackupServer.ini; do
       set -- "$@" -o -iname "$dn_pattern"
     done
   set -- "$@" ')' -exec /bin/sh "$S94_PRIVATE/discovery-find-emitter.sh" "$S94_PRIVATE" extracts "$MAX_FILE_BYTES" '{}' + ')'

@@ -108,7 +108,7 @@ class SoftwareOrderData:
         # explicit review decision still uses the shared resolution/audit rules.
         if (key == 'software_order.depot_space_required' and answer.get('provisional') is True
                 and decision not in {'observed', 'manual', 'unresolved'}):
-            measured = self.commercial_record(key) or self.depot_usage()
+            measured = self.depot_usage()
             if measured is not None:
                 return dict(measured, provisional_answer_superseded=True,
                             resolution={'type': 'provisional_answer_superseded',
@@ -139,9 +139,7 @@ class SoftwareOrderData:
                                status=record['status'], candidates=record.get('candidates'))
             return dict(record, method='derived', derivation=rule['rule'])
         if key == 'software_order.depot_space_required':
-            measured = self.commercial_record(key) or self.depot_usage()
-            if measured is not None:
-                return measured
+            return self.depot_usage() or missing('No complete live Depot usage measurement.')
         suffix = key.removeprefix('software_order.')
         column = LICENSE_COLUMNS.get(suffix)
         if any(f['status'] == 'conflict' for f in self.installed):
@@ -338,12 +336,18 @@ class SoftwareOrderData:
         return mapping
 
 
-def hide_site_rows(table, *, license_block=False, omit_size=False):
+def hide_site_rows(table, *, license_block=False, omit_size=False, size=None):
     from .report import NS
+    size_labels = {'Space Required for Software Depot', 'Software Depot space occupied', 'Software Depot Size'}
     for row in table.findall('w:tr', NS):
         label = text_of(row.find('w:tc', NS)).strip().rstrip(':')
+        if size and label in size_labels:
+            replacement = 'Software Depot Size'
+            paragraph = row.find('w:tc/w:p', NS)
+            start = text_of(paragraph).index(label)
+            replace_range(paragraph, start, start+len(label), replacement)
         if (label == 'Contracts Site Number' or (not license_block and label == 'Site Number')
-                or (omit_size and label == 'Space Required for Software Depot')):
+                or (omit_size and label in size_labels)):
             table.remove(row)
 
 
@@ -384,8 +388,8 @@ def revise_software_order(bundle, base_docx, output_docx, *, manual_answers=None
     mapping = model.page_mapping()
     records = {f['field']: f['record'] for f in mapping['fields']}
     omit_size = records['software_order.depot_space_required']['status'] == 'not_found'
-    hide_site_rows(target, omit_size=omit_size)
-    hide_site_rows(prototype, omit_size=omit_size)
+    hide_site_rows(target, omit_size=omit_size, size=records['software_order.depot_space_required'])
+    hide_site_rows(prototype, omit_size=omit_size, size=records['software_order.depot_space_required'])
     if not omit_size and len(target.findall('w:tr', NS)) == len(prototype.findall('w:tr', NS))-1:
         row = next(tr for tr in prototype.findall('w:tr', NS) if 'software_order.depot_space_required' in text_of(tr))
         target.insert(prototype.index(row), deepcopy(row))

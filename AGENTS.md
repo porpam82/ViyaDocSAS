@@ -52,3 +52,9 @@ affected IDs and update their implementation, validation and gaps in the matrix
 and handover. Record automated checks, Word review and owner approval separately.
 Never use customer constants, private baseline files, AI at runtime, fixed page
 counts or weaker source ID and SHA-256 checks to satisfy a criterion.
+
+For Word acceptance findings, reopen the affected matrix IDs. Trace original
+bytes through import, resolution and the actual rendered Word cells, including
+highlight, order, scoped answers and source hashes. A populated row, passing
+parser or LibreOffice preview cannot close a Microsoft Word finding. Preserve
+the old evidence and record any missing or unverified links explicitly.

@@ -1,3 +1,9 @@
+# Validação — SAS94 Collector v5.2.62
+
+Dois casos sintéticos em test_sas94_current_controls passaram nos modos
+original e extracts. Confirmaram os três ficheiros atuais, a exclusão de
+cópias históricas e a leitura estática. Sem recolha real.
+
 # Validação — SAS94 Collector v5.2.61
 
 Verificações locais dirigidas da v5.2.61 — 53 casos passaram. Um caso

@@ -71,23 +71,24 @@ def test_selected_mail_fields_have_body_provenance_without_secrets(tmp_path, kin
     assert date['sources'][0]['line'] == 8
     assert '/Order Summary/Date;' in date['sources'][0]['locator']
     assert date['sources'][0]['sha256']
-    assert model.resolve('software_order.depot_space_required')['value'] == '18.7GB'
+    assert model.commercial_record('software_order.depot_space_required')['value'] == '18.7GB'
+    assert model.resolve('software_order.depot_space_required')['value'] is None
     assert model.resolve('software_order.site_number')['value'] is None
     assert model.resolve('software_order.contracts_site_number')['value'] is None
     serialized = json.dumps(data) + json.dumps(model.page_mapping())
     assert 'PRIVATE_' not in serialized
 
 
-def test_documented_requirement_replaces_provisional_answer_and_precedes_occupied_size(tmp_path):
+def test_occupied_size_precedes_commercial_capacity_and_provisional_answer(tmp_path):
     licensed = bundle(tmp_path / 'sid')
     data = consolidate([licensed, input_mail(tmp_path)])
     data['facts'].append(depot_fact(data, '22G'))
     answers = {'software_order.depot_space_required':{'value':'20GB','provisional':True}}
     record = SoftwareOrderData(Resolver(data, answers)).resolve('software_order.depot_space_required')
-    assert record['value'] == '18.7GB'
+    assert record['value'] == '22G (occupied)'
     assert record['provisional_answer_superseded'] is True
     assert record['status'] == 'confirmed' and not record.get('highlight')
-    assert record['sources'][0]['path'].endswith('order.msg')
+    assert record['sources'][0]['command'] == ['du -sh /sas/depot']
 
 
 @pytest.mark.parametrize('body', [BODY.replace('TEST01', 'OTHER01'), BODY.replace('12345678', '87654321')])

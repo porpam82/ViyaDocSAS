@@ -246,7 +246,11 @@ function f_setting(k, v, locator, line,    obj,l) {
     }
     if (mode == "suggestions" && tolower(k) ~ /^(metaserver|metaport|metarepository)$/ && !safe(v))
         f_suggestion_conflicts[tolower(k)] = 1
-    if (!f_allowed(k) || !safe(v) || !safe(k) || (f_install_properties && !f_literal(v))) {
+    # Restrict prerequisite extracts to literal named endpoints.
+    if (source ~ /\/startup[.]prerequisites$/ &&
+        (tolower(k) !~ /^(webserver|cachelocator|sharedservices|jms|decisionmanagerds|modelmanagerds|dmservices)$/ ||
+         v !~ /^[A-Za-z0-9_.-]+:[0-9]+$/ || int(substr(v,index(v,":")+1)) < 1 || int(substr(v,index(v,":")+1)) > 65535)) { f_omitted++; return }
+    if ((source !~ /\/startup[.]prerequisites$/ && !f_allowed(k)) || !safe(v) || !safe(k) || (f_install_properties && !f_literal(v))) {
         f_omitted++
         if (f_install_properties) f_partial = 1
         return

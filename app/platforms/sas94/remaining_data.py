@@ -477,6 +477,8 @@ class RemainingData:
         # an identical legacy URI/origin row is merged into its source evidence.
         from .product_urls import prefer_external
         prefer_external(rows)
+        from .web_routes import proxy_urls
+        proxy_urls(self,rows)
         rows.sort(key=lambda row: (row['url'].get('root_endpoint_confirmed') is False,
                                    not row['url'].get('connection_name')))
         return sorted(unique(rows),key=lambda r:(r['product'].get('value') or '',r['url'].get('value') or ''))

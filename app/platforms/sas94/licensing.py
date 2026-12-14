@@ -110,6 +110,8 @@ class LicenseData:
             prefix = 'Information for Tech Support site - '
             if text_of(node).startswith(prefix):
                 label = 'Runtime products (PROC SETINIT)' if runtime else 'Supplied entitlement (SID)'
+                if not runtime and any(g.get('evidence_class') == 'sas_session' for g in self.report_groups):
+                    label = 'Supplementary — ' + label
                 if runtime and len(self.resolver.hosts) > 1:
                     from .installation_distribution import DistributionData
                     host = row.get('scope', {}).get('host')
@@ -117,6 +119,8 @@ class LicenseData:
                     if name:
                         label += ' — ' + name
                 replace_range(node, 0, len(prefix), label + ' — Tech Support site ')
+                from .report import keep_heading
+                keep_heading(node)
             return
         # A session cannot supply the commercial order or contract reference.
         # Suppress common details only for a unique matching supplied group.
@@ -211,7 +215,7 @@ class LicenseData:
             name, expires, cpu = (product.get(key) for key in ('name', 'expiry_date', 'cpu'))
             lines = product.get('lines')
             if (not isinstance(name, str) or len(name) > 256
-                    or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 .,/&()_+:-]*', name)
+                    or (name != 'SAS/SHARE*NET' and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 .,/&()_+:-]*', name))
                     or name.casefold() in names or not isinstance(expires, str)
                     or not re.fullmatch(r'\d{2}[A-Z]{3}\d{4}', expires)
                     or not isinstance(cpu, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{0,63}', cpu)

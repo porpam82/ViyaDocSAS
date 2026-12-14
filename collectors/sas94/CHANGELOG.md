@@ -1,4 +1,9 @@
-# CHANGELOG — SAS94 Collector v5.2.61
+# CHANGELOG — SAS94 Collector v5.2.62
+
+## v5.2.62 — Current service configuration
+
+- Include current CONNECT Spawner usermods, Web Application Server startup prerequisites and LSF daemon control scripts in existing bounded discovery.
+- Exclude historical copies. Preserve original and filtered modes. No new commands.
 
 ## v5.2.61 — Automatic installation resources
 

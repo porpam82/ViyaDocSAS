@@ -1,5 +1,82 @@
 # ViyaDocSAS handover · 13 December 2026
 
+## Approved follow-up · local only · Collector 5.2.62
+
+Supersedes earlier Depot, account and capture notes. Software Depot Size
+uses measured usage, with numeric fallback. Email optional. Saved evidence
+shows 29G occupied and 27/28 accounts including verified Scheduling Server.
+LSF has no proven account or actions. Keep its dependency cell empty.
+Current CONNECT usermods, WAS prerequisites and lsf_daemons now have static
+capture rules. Extracts preserve only supported safe fields. Eleven targeted
+cases passed including synthetic capture in both modes and service table rows.
+Obtain fresh evidence before closing missing script and order content gaps.
+No live run, full generation or publication. Word review remains pending.
+
+## Word v3 owner review · acceptance reopened · local changes only
+
+The production output from 333f134 remains unaccepted. See the [field and
+instance matrix](docs/sas94/ACCEPTANCE_MATRIX.md#word-v3-review) for C04–07,
+C09–10, C17–19 and C23. Earlier C20 publication remains historical and intact.
+No real document regeneration, Collector change, baseline promotion or release.
+
+The preserved local report and original v5.2.58 inputs were available. The
+exact reviewed Word file and historic LEX binary were not. Compared the
+approved LEX source record in SOFTWARE_ORDER.md. The private field audit and
+path register stay outside Git. Source search and parsing details follow.
+
+* The three SASHome/deploymntreg/registry.xml observations (line 5) and
+  ConfigData/status.xml records (line 3) identify the installed order. Matched
+  Depot/sid_files text originals supply EXPIRE (21), NAME (19), SITE (19–20)
+  and OSNAME (20). All reached the prior order table. Key withheld by policy.
+  The live measurement is occupied usage. Required capacity needs the explicit
+  commercial statement (LEX mail line 21), date needs Order Summary Date
+  (LEX line 23) or matching media. Neither was established.
+* No order.xml, order_ext.xml, soi.html or ordersummary.html in the originals.
+  v5.2.61 discovery_sas94.sh searches SASHome/SASDeploymentManager/*/order_data/
+  ORDER and Depot/order_data/ORDER for XML, Depot/install_doc/ORDER for HTML.
+  Synthetic parser checks cover /order/description/@v, /order_ext/@order_date,
+  labelled cells and /order/@ship_event with number and maint_level. No
+  qualifying event in captured registry, logs or properties. Preserve TS1M9.
+  Absence from the capture cannot establish absence on the live installation.
+* Compute SETINIT line 29 contains SAS/SHARE*NET. The parser rejected the
+  product grammar and discarded the section. The private analysis grammar
+  and consumer now recognise this literal only. Whole Compute query validation
+  still reports partial in the isolated subset. The independently confirmed
+  SETINIT product projection is complete and source-bound (78 versus 3 on
+  Metadata). The public licence and cover labels distinguish SID inventory.
+* Shared Depot and installed order match. No verified applied SID path.
+  Wizard hotFixConfigure.instructions.file and the same-host runtime launcher
+  establish the two configured paths. The 31 component authentication settings
+  do not prove global web authentication. No applicable Middle Tier Foundation.
+* Projected Word tables show 19 technical purposes plus one highlighted
+  fallback for ObjectSpawner.sh, six highlighted heap pairs, 26 administration
+  usernames, and three verified agentadmin.sh stat up entries. A former
+  opt-in-only account test conflicted with the new rule. The revised test
+  retains explicit proposal and systemd precedence. SchedulingServer.sh
+  forwards to SAS_COMMAND without management verbs or a fixed caller. The
+  LSF unit does not establish a username or child interface. No specific
+  lsf_daemons content rule found. v5.2.61 file_catalog.tsv covers
+  <level>/<application>/OLAPServer/OLAPServer.sh and
+  <level>/ConnectSpawner/ConnectSpawner.sh, previously inventory only.
+  Agent helper usage is static, with the special branch still unresolved.
+* No startup.prerequisites bytes for any of the six instances. The matrix
+  records the independently configured routing and service joins. The exact
+  Theme Designer path has a matched proxy. A negative LocationMatch for Flex
+  provides no equivalent endpoint. Keep the recorded Flex address.
+* One bookmark-only spacer followed a service table before DocBHead1 inherited
+  pageBreakBefore. No explicit late page break or section break identified.
+  Heading3 inherited keepNext, but resource and site labels lacked it.
+  No local keepLines chain or fixed row heights demonstrated the Word defect.
+  The spacer correction preserves bookmarks. Microsoft Word pagination,
+  heading placement and final owner review remain open.
+
+Focused checks covered 64 distinct cases including the revised account rule,
+the Word v3 regressions and affected synthetic generation paths. The final
+48-case selection passed. Targeted original-file import and table fragments
+checked mapped source IDs and hashes. No complete new document audit or
+Microsoft Word visual verification. A fresh analysis of originals will be
+needed to populate new projections from old cached evidence.
+
 ## C20 corrected · 13 December 2026 · authorised for publication
 
 The owner accepted the completed isolated replay. The sole publication

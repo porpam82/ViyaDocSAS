@@ -58,7 +58,14 @@ def selected_delegate_operands(model, host, row, evidence):
         return None
     observations = facts('sas.service.delegate_path_observation',path,wrapper['value']['sha256'])
     delegate_lines = {fact['source']['line'] for fact in delegates}
-    if (not observations or any(observation.get('evidence_class') != 'filesystem_observation'
+    # Legacy captures predate the optional path probe. Permit only a branch-specific
+    # documented static interface, never override direct or failed observations.
+    legacy = (not observations and not row['operands'].get('value')
+              and not any(f.get('source',{}).get('path') == path and model.scope.belongs(f.get('scope',{}).get('host'),host)
+                          for f in model.r.facts_by_key({'sas.service.delegate_path_observation'}))
+              and any(p.get('collection_id') == capture[0] and p.get('sha256') == capture[2]
+                      and p.get('collector_version') == '5.2.58' for p in evidence.packages))
+    if ((not observations and not legacy) or any(observation.get('evidence_class') != 'filesystem_observation'
             or observation['source']['line'] not in delegate_lines
             or not isinstance(observation.get('value'),dict)
             or observation['value'].get('schema') != 'service-delegate-path-v1'
@@ -120,6 +127,8 @@ def selected_delegate_operands(model, host, row, evidence):
     result.update(mapping_basis='documented_selected_delegate_usage', complete=False,
                   runtime_tested=False, delegation_branches=branches,
                   branch_coverage='partial' if any(branch['status']=='unresolved' for branch in branches) else 'documented')
+    if legacy:
+        result.update(mapping_basis='configured_delegate_usage', path_verified=False)
     if result['branch_coverage'] == 'partial':
         model.issues.append({'section': 'services', 'host': host,
                              'service': row['type'].get('value'), 'kind': 'partial_delegate_usage',

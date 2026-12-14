@@ -22,7 +22,7 @@ No row signifies final owner acceptance.
 | C06 | Resolve installed order first, then matching number, date, description, revision or ship event and Internal Reference | Commercial file gap in older captures | Existing commercial and order_summary parser, shell_collection, order evidence | All | A commercial projections | Checked XML and HTML synthetically. Gap for absent commercial metadata. Never derive from timestamps or maintenance |
 | C07 | Distinguish installed order, active per-host SETINIT and supplied SID. Preserve distinct sites and products, never substitute unknown runtime products | Supplied inventory first and ambiguous summary | licensing report groups, general_summary, existing entitlement resolution | All | A, setinit_products, licensing | Checked site priority, missing runtime remains unproven |
 | C08 | Metadata, Compute or controller, additional nodes, Middle Tier, others. One chapter per machine. Show evidenced roles and distinguish configured from running | Web database implied Middle Tier, separate forced pages | architecture component roles and order, physical_diagram, report | All | A, architecture, physical_diagram | Checked roles, visual for sparse and large panels. No inferred connections |
-| C09 | Label historical Depot, Plan, supplied and applied SID separately. Share verified resources once with source ownership | Local-only SID display and unnamed gaps | installation_distribution, existing shared plan resolution | All | A, deployment_evidence | Checked three references. Gap for applied SID |
+| C09 | Label historical Depot, Plan, supplied and applied SID separately. Show applicable shared paths with source ownership | Local-only SID display and unnamed gaps | installation_distribution, existing shared plan resolution | All | A, deployment_evidence | Checked three references. Gap for applied SID |
 | C10 | Distinguish SASHome and local Foundation root, executable, configuration. Yellow only for uncertain values and C18 | Inconsistent applicability and provider status | general_summary, existing registry and field status | All | A | Checked. Inferred executable, hotfix and provider still require evidence |
 | C11 | Bind installed bundle to unique local XML path, deduplicate and explain absent tables | Timestamp mismatch between current generation and capture | registry_details reuses verified receipt, product_folders, document_validation | All | A, product_folder_contract, product_folder_review | 444 current TXT associations verified against XML. See latest replay evidence for prior inventory discrepancy |
 | C12 | Show distinct relevant component names and actual local paths including custom files, exclude binaries | Inventory path not joined to custom selection | key_configuration uses same-host inventory and source_selection | All | A | Checked 58 confirmed, no missing projected custom path |
@@ -32,7 +32,7 @@ No row signifies final owner acceptance.
 | C16 | Compare safe active statements, ignore syntax-only noise, examples and empty assignments, never execute code | Missing syntax and comparison path | configuration_baseline, existing native parsers | All | A multiline, compatibility, changes | Checked supported subset. Open for arbitrary syntax, unbound generated values and original references |
 | C17 | Type, File Directory, Filename, Change Text, Reason for Change. Group by file, redact secrets, preserve certificate paths. Use Modification only with proof, otherwise Current setting, no invented reason | Unfiltered settings and restrictive widths | custom_configuration, remaining_sections | All | A, custom_configuration | Checked content subset, visual for long groups |
 | C18 | All configured WAS Xmx and Xms per instance, numeric order, yellow, no fabricated options | Preserve approved exception when filtering JVM defaults | custom_configuration, product_names, remaining_sections | WAS only | custom_configuration, A | Checked six pairs. Individual edits unproven |
-| C19 | Five-column service contract below, no generic warning in Word | Technical evidence annotations leaked into display and stat expanded incorrectly | service_details, service_order, remaining_sections, existing inventory | All | A, service_quality, service_operand_review, service_coverage_document, service_presentation | Checked 28 services. Gaps for operands and accounts. Visual pending |
+| C19 | Five-column service contract below, no generic warning in Word | Technical annotations leaked and stat argument evidence was lost | service_details, service_order, remaining_sections, existing inventory | All | A, service_quality, service_operand_review, service_coverage_document, service_presentation | Checked 28 services. Gaps for operands and accounts. Visual pending |
 | C20 | Use verified Web Server logs directory, retain PostgreSQL filename, group WAS by instance, remove duplicates and binaries | Stale display_value retained the filename | log_locations.report_projection synchronises value and display_value, preserving configured_file and provenance | Applicable services | A web logs, log_destination_contract rendered cell, grouping and PostgreSQL | Corrected and checked on three rendered tables. Word review pending |
 | C21 | Omit unconfigured WAS tables. Keep custom mappings and unknown WAR evidence without guessing. Numeric instances across configuration, services, ports, mappings, diagrams and logs | Lexical ordering in several projections | product_names.instance_key, existing log grouping and applicability | WAS only | A, report_applicability | Checked ordering examples, full mappings pending |
 | C22 | Omit entire empty solution chapter and TOC entry. Require real VA deployment. Preserve later chapter numbering | Mandatory parent and placeholder even without solutions | remaining_sections, report, document_validation | All | report_applicability, document_validation | Checked positive and negative. Rebuild numbered document if a previously omitted chapter becomes applicable |
@@ -115,7 +115,7 @@ comparison before labelling a change. Retain all other evidence privately.
 | C14.1c | Foundation utilities sasauth.conf and OS PAM sasauth | Reuse authentication and module parsing on each host | Both checked on Metadata and Compute, omitted arguments remain private |
 | C14.2a | Object Spawner usermods certificate home, certificate, key, CA chain and USERMODS TLS arguments | Missing variable expressions, select active assignments | Checked five assignments. Comment present, original disabled instruction unproven |
 | C14.2b | ObjectSpawner.sh SPWNNAME and CMD_OPTIONS including dnsmatch and sspi | Standard script needs an original for comparison | Current values verified, precise edits open |
-| C14.2c | CONNECT Spawner and Server TLS, CA and USERMODS_OPTIONS | Usermods projection reused | Synthetic checked. Server configuration present, Spawner scripts absent from inspected captures |
+| C14.2c | CONNECT Spawner and Server TLS, CA and USERMODS_OPTIONS | Usermods projection reused | Synthetic checked. Server configuration present, Spawner contents absent in 5.2.58. Current usermods capture tested in both modes with test_sas94_current_controls |
 | C14.2d | Workspace and other application autoexec usermods DATESTYLE | SAS options syntax lacked projection | Two observations checked |
 | C14.2e | OLAP logical server objectserverparms | Preserve selected option independently of application name, level and identifier | Verified matching classfactory and servercomponent to server change by inspection. Automatic historical attribution open |
 | C14.2f | Foundation sasenv_local OpenSSL, Oracle, ODBC, libraries and environment | Reuse selected expressions | Checked current settings, no blanket edit claim |
@@ -170,3 +170,50 @@ C25 preserves the detailed future processing requirements in REPORT_RULES.md.
 Avoid duplicate extraction during pre-queue platform detection. Optimise
 extraction and evidence processing only in separate work that preserves
 correctness and integrity.
+
+## Word v3 review
+
+**Open for owner review.** This section supersedes earlier completion labels
+for the IDs below. All rows apply to every supported SAS 9.4 topology when the
+component is present. Checks used the preserved local equivalent and isolated
+Word XML fragments. Production v3 and the old LEX binary were unavailable.
+The approved LEX trace in SOFTWARE_ORDER.md is the comparison reference.
+V3 denotes test_sas94_word_v3.py. No customer paths or values belong here.
+
+| ID | Owner criterion and cause | Evidence and shared correction | Regression and rendered result | Open limitation |
+|---|---|---|---|---|
+| C06.1 | Installed number before commercial metadata | Registry COMMON last_order and ConfigData/status.xml, software_order.report_orders | acceptance and prior T05, number present | No application claim |
+| C06.2 | Explicit Order Date | LEX Order Summary Date, order_ext XML order_date or labelled HTML. Missing commercial input | acceptance commercial fixtures, prior T05 confirmation marker | v5.2.61 searches matching media if available |
+| C06.3 | Description bound to installed order | order.xml /order/description/@v or labelled HTML absent. general_summary.order_field | acceptance commercial fixtures, unresolved on all hosts | Template slot is General Summary |
+| C06.4 | Withhold Installation Key | software_order policy, no diagnostic extraction | software_order synthetic generation, withheld | Intentional |
+| C06.5–8 | Expiration, site name, technical site and OS | Three matched supplied SID sources, EXPIRE and SITEINFO NAME, SITE, OSNAME via software_order | licensing, prior T05 contains all four | Supplied order context only |
+| C06.9 | Software Depot Size uses occupied space | software_order previously preferred commercial capacity. Select live du -sh then numeric fallback. Email optional | test_sas94_order_email, word_v3 and saved projection confirm label and usage | Omit unavailable measurement |
+| C06.10 | Preserve maintenance without guessing revision | engagement.media_revision requires /order/@ship_event with number and maint_level. No such input | acceptance commercial projection, maintenance retained, revision unresolved | v5.2.61 searches matching order_data, no guarantee |
+| C05, C07 | Label supplied catalogue and lead with actual runtime products | SETINIT punctuation rejected the whole section. raw_sas_results and licensing allow the exact product spelling. cover labels entitlement scope | V3, cover, licensing. Runtime sections contain 3 and 78 products, then three supplementary groups | Applied SID filename unknown |
+| C09 | Concise installation paths and shared SID | installation_distribution previously substituted an owner reference. Same order and Depot retain original SID sources | acceptance shared ownership, installation_distribution, three supplied paths per machine and separate applied confirmation | No assertion of local copies |
+| C10 | Highlight only uncertainty | general_summary previously used home defaults despite matching wizard instructions and runtime launch commands | general_summary and fragments, three unmarked HotFix paths, two unmarked launchers, other launcher inapplicable | Component host authentication does not prove global provider. All three remain yellow |
+| C17–18 | Technical purposes and JVM highlight | Missing reason mapping. custom_configuration and remaining_sections after saved answers | V3 and fragments, 19 recognised purposes, one yellow fallback, six yellow heap pairs | CONNECT Spawner original absent, synthetic coverage only. No baseline promotion |
+| C19.1 | Preserve stat up syntax | shell_collection verifies the guard and forwarded arguments, service_details previously saw only stat | V3, service_operand_review. All three display start, stop, stat up | Other versions require their own evidence |
+| C19.2 | Scoped administration usernames | service_details previously required manual opt-in. Prefer overrides then unique local registry for qualified SAS controls | V3, service_details and fragments. 3/3, 10/11, 14/14 after including verified Scheduling Server in managed controls. test_sas94_current_controls checks rendered usernames | LSF has no proven account in old capture |
+| C19.3 | Source-bound operands | service_delegates now uses legacy static selected helper usage apart from path observation | service_delegate_resolution and fragments. Three agents show start, stop, restart, status, dump, ping, setup | Special branch unresolved. OLAP and CONNECT child bytes missing. Scheduling forwards arguments. LSF control absent in old capture. 5.2.62 synthetic script usage and rendered LSF row tested in test_sas94_current_controls |
+| C19.4 | Per-instance targets across hosts | Guide gave only Cache Locator. web_routes and service_dependencies join exact member, connector, property and named resources to discovered services | V3 and six rendered rows below. LSF blank | 5.2.58 lacks prerequisite contents. 5.2.62 synthetic capture tested in both modes. Actual syntax and runtime remain unverified |
+| C04 | Prevent empty pages and orphan titles | report removes a bookmark-only spacer before an inherited chapter break and links titles. No explicit late page break found | V3 and document_validation. One matching spacer in prior document. Resource and licence title keepNext present | Word page 70 cause remains unproven. Word review required |
+| C23 | External equivalent only | Metadata pair missing for these contexts. web_routes requires matching origin pair, exact ProxyPass, backend and connector | V3, acceptance. Theme Designer external. Flex retains internal route | No equivalent Flex proxy mapping established |
+
+All six instance paths follow `<level>/Web/WebAppServer/<instance>/conf/startup.prerequisites`.
+The original path inventory contains names only. No prerequisite bytes, parser
+records or dependable file-specific v5.2.61 selector were found. The following
+are configured relationships, independent of reference ports and startup order.
+
+| Validation instances only | Rendered names in addition to SAS Cache Locator, SAS Web Server and SAS Web Infrastructure Platform Data Server |
+|---|---|
+| SASServer1_1, SASServer2_1, SASServer13_1 | SAS JMS Broker |
+| SASServer7_1 | SAS Decision Manager Common Data Server |
+| SASServer11_1 | SAS JMS Broker and SAS Decision Manager Common Data Server |
+| SASServer14_1 | No additional resolved target |
+
+The Web Server uses sas.conf BalancerMember and context, server.xml Connector
+and catalina.properties. SharedServices matches the remote WIP database,
+DecisionManagerDS and ModelManagerDS match the remote Decision Manager database.
+JMS comes from brokerURL and configured broker port. No matching DMServices
+service was established. Other unresolved databases stay outside the table.

@@ -38,14 +38,17 @@ FIELD_NAMES={
        'visual_analytics.product_repository','visual_analytics.services_version','visual_analytics.data_builder_version']}
 
 
-def mapped_record(model,key,index,column,record,host=None,row_identity=None):
+def mapped_record(model,key,index,column,record,host=None,row_identity=None,previous_identity=None):
     field=FIELD_NAMES[key][column]
     if host:field='servers['+host+'].'+field
     legacy_key=field+('@row:'+str(index) if catalog()['sections'][key]['columns'] else '')
     from .report import scoped_answer_key
     answer_key=(field+'@row:'+record['manual_row_id'] if record.get('manual_row_id') else
                 scoped_answer_key(field,row_identity) if row_identity is not None else legacy_key)
-    record=model.r.manual_record(answer_key,record,field=field,aliases=(legacy_key,))
+    aliases=(legacy_key,)
+    if previous_identity is not None and not record.get('manual_row_id'):
+        aliases=(scoped_answer_key(field,previous_identity),legacy_key)
+    record=model.r.manual_record(answer_key,record,field=field,aliases=aliases)
     if key=='services' and column=='type':
         from .product_names import normalize_service_record
         record=normalize_service_record(record)
@@ -303,9 +306,20 @@ def render(key,model,host=None):
             rows=[{c:missing('No source-backed row is available for this section.') for c in columns}]
         for index,row in enumerate(rows):
             clone=deepcopy(prototype)
-            identity={column:{'value':value.get('value'),'fact_ids':sorted(value.get('fact_ids',[])),
-                              'sources':value.get('sources',[])} for column,value in row.items()}
-            records=[mapped_record(model,key,index,column,row[column],host,row_identity=identity) for column in columns]
+            def identity(items):
+                return {column:{'value':value.get('value'),'fact_ids':sorted(value.get('fact_ids',[])),
+                                'sources':value.get('sources',[])} for column,value in items.items()}
+            current=identity(row)
+            previous=None
+            if key in {'services','urls'}:
+                old={k:v.get('previous_identity',v.get('internal_endpoint',v)) for k,v in row.items()}
+                if any(old[k] is not row[k] for k in old):
+                    previous=identity(old)
+            records=[mapped_record(model,key,index,column,row[column],host,row_identity=current,
+                                   previous_identity=previous) for column in columns]
+            if key=='custom':
+                from .custom_configuration import technical_purpose
+                technical_purpose(records)
             if key=='services':
                 service_display(records)
             if key=='services' and not any(str(record.get('display_value',record.get('value')) or '').strip()

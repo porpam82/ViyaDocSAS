@@ -31,6 +31,9 @@ scheduling_log_config	compute	config	SchedulingServer/logconfig*.xml	xml	compone
 scheduling_cfg	compute	config	SchedulingServer/sasv9*.cfg	cfg	component	yes	Selected scheduling logging configuration and options
 scheduling_start	compute	config	SchedulingServer/SchedulingServer*.sh	service_control	component	yes	Static permitted launcher settings; no execution; unresolved expressions reported; selected literal argument-dispatch labels for Operands
 olap_start	compute	config	*/OLAPServer/OLAPServer.sh	service_control	component	yes	Configured OLAP service control path and selected public operands; never execute; service membership requires reached controller evidence
+connect_spawner_usermods	compute	config	ConnectSpawner/ConnectSpawner_usermods.sh	shell_env	component	yes	Current CONNECT Spawner environment, never executed
+web_startup_prerequisites	middle-tier	config	Web/WebAppServer/*/conf/startup.prerequisites	properties	component	yes	Current instance startup prerequisite properties
+lsf_daemons_control	grid	grid	lsf_daemons	service_control	component	yes	Current LSF administration control, never executed
 connect_spawner_start	compute	config	ConnectSpawner/ConnectSpawner.sh	service_control	component	yes	Configured SAS CONNECT Spawner path and selected public operands; never execute; service membership requires reached controller evidence
 dip_jobrunner_start	middle-tier	config	Web/Applications/SASWIPSchedulingServices*/dip/DIPJobRunner.sh	service_control	component	yes	Configured WIP Scheduling Services DIP Job Runner control path and public operands; never execute or collect job contents
 workspace_cfg	compute,workspace	config	*/WorkspaceServer/sasv9.cfg	cfg	component	yes	Workspace SAS options and paths

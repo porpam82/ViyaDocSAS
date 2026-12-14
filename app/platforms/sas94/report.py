@@ -704,6 +704,36 @@ def _xml(root):
     return etree.tostring(root, xml_declaration=True, encoding='UTF-8', standalone=True)
 
 
+def _remove_chapter_spacers(body):
+    # DocBHead1 inherits pageBreakBefore. A bookmark-only paragraph after
+    # a full table can occupy its own page immediately before that break.
+    for title in body.findall('w:p', NS):
+        if title.find('w:pPr/w:pStyle[@w:val="DocBHead1"]', NS) is None:
+            continue
+        spacer = title.getprevious()
+        if (spacer is None or spacer.tag != f'{{{W}}}p' or spacer.getprevious() is None
+                or spacer.getprevious().tag != f'{{{W}}}tbl'
+                or any(child.tag not in {f'{{{W}}}pPr', f'{{{W}}}bookmarkStart'} for child in spacer)
+                or any(child.tag != f'{{{W}}}pStyle' for child in spacer.findall('w:pPr/*', NS))):
+            continue
+        for mark in reversed(spacer.findall('w:bookmarkStart', NS)):
+            title.insert(1, mark)
+        body.remove(spacer)
+
+
+def _linked_heading(paragraph):
+    text = text_of(paragraph).strip()
+    return (text in {'SAS Installation Resources:', 'SAS Installation Media:', 'Licensed Software Components'}
+            or text.startswith(('Runtime products (PROC SETINIT)', 'Supplied entitlement (SID)',
+                                'Supplementary — Supplied entitlement (SID)')))
+
+
+def keep_heading(paragraph):
+    props = paragraph.find('w:pPr', NS)
+    if props is not None and _linked_heading(paragraph) and props.find('w:keepNext', NS) is None:
+        props.insert(int(props.find('w:pStyle', NS) is not None), etree.Element(f'{{{W}}}keepNext'))
+
+
 def _format_audit(before, after):
     """Compare every emitted formatting property against real prototypes."""
     kinds = {'tblPr', 'tblGrid', 'trPr', 'tcPr', 'pPr', 'rPr'}
@@ -842,6 +872,12 @@ def _format_audit(before, after):
                 actual = {etree.QName(child).localname: {etree.QName(k).localname: v for k, v in child.attrib.items()} for child in e}
                 valid = (drawing is not None and drawing.get('name', '').startswith('SAS94 Architecture panel ')
                          and len(e) == 2 and actual == expected)
+            if not valid and kind=='pPr' and _linked_heading(e.getparent()):
+                cleaned=deepcopy(e)
+                flag=cleaned.find('w:keepNext',NS)
+                if flag is not None and not flag.attrib and not len(flag):
+                    cleaned.remove(flag)
+                    valid=signature(cleaned) in exact[kind]
             expected = expected_custom.get(e)
             if expected is not None:
                 valid = signature(e) == signature(expected)
@@ -942,7 +978,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     prepare_document_name(original_tables[1])
     from .software_order import SoftwareOrderData, _order_table, hide_site_rows
     size = SoftwareOrderData(resolver).resolve('software_order.depot_space_required')
-    hide_site_rows(_order_table(tree), omit_size=size['status'] == 'not_found')
+    hide_site_rows(_order_table(tree), omit_size=size['status'] == 'not_found', size=size)
     # Union the real original summary labels into the complete reusable family.
     base_summary = original_tables[10]
     existing = {normalize_field(k) for k in TAG.findall(text_of(base_summary))}
@@ -1398,6 +1434,9 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
             raise ValueError('Generic template text changed around a variable field.')
         if any(fragment.strip() for fragment in fragments):
             generic_count += 1
+    _remove_chapter_spacers(body)
+    for paragraph in body.findall('w:p',NS):
+        keep_heading(paragraph)
     apply_architecture(parts, tree, architecture_mapping)
     from .toc import refresh_labels
     toc_mapping = refresh_labels(tree)

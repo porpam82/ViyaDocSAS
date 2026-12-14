@@ -60,12 +60,12 @@ def manual(key,value,host='node-a'):
             'evidence_class':'operator_assertion','source':{'file':'owner.json','locator':'Explicit owner instruction'}}
 
 
-def test_installer_account_is_only_an_opt_in_yellow_proposal_and_systemd_wins():
+def test_installer_admin_for_configured_controller_with_proposal_and_systemd_precedence():
     path='/customer/Lev9/ObjectSpawner/ObjectSpawner.sh'
     installer={'key':'sas.installer_account','value':'sas-install','host':'node-a','status':'confirmed',
                'evidence_class':'installation_registry','source':{'file':'registry.xml','line':7}}
     facts=startup_facts(controller(path))+[installer]
-    assert next(r for r in model(facts).services('node-a') if r['script']['value']==path)['run_as']['value'] is None
+    assert next(r for r in model(facts).services('node-a') if r['script']['value']==path)['run_as']['value']=='sas-install'
     facts.append(manual('report.run_as_from_installer','yes'))
     row=next(r for r in model(facts).services('node-a') if r['script']['value']==path)
     assert row['run_as']['value']=='sas-install' and row['run_as']['highlight']

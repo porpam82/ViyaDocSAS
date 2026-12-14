@@ -233,7 +233,7 @@ class DistributionData:
                     derivation='Installation-wide Collector selection on Metadata. Local availability unverified.')
 
     def supplied_sids(self,host):
-        """Show depot entitlements once, at the source, without asserting application."""
+        """Keep original ownership when showing shared depot entitlements, without asserting application."""
         from .licensing import deployment_orders, supplied_licenses
         orders=deployment_orders(self.r,host)
         depot=self.pick({'sas.depot','sas.paths.depot'},host,{'manual_user','operator_assertion'})
@@ -345,7 +345,7 @@ class DistributionData:
                     supplied = self.supplied_sids(owner)
                     identity = self.hostname(owner)
                     if supplied and identity.get('value'):
-                        return dict(self.record('See supplied SID files on '+identity['value'],
+                        return dict(self.record(supplied['value'],
                                     [supplied,identity,origin,media,*orders],derivation='Same installed order and historical Depot. Application unknown.'),
                                     resource_basis='shared_entitlements',resource_host=owner)
             return record
@@ -415,27 +415,26 @@ def render_host(model,host,heading):
             entries=[]
             for m in reversed(list(re.finditer(r'\{\{([^{}]+)\}\}',text_of(node)))):
                 rec=records[m[1]];value=str(rec.get('value') or MISSING).replace('{{','{ {').replace('}}','} }')
-                if m[1]=='plan_file' and rec.get('resource_basis')=='shared_resource':
-                    owners=', '.join(model.hostname(h).get('value') or MISSING for h in rec['resource_hosts'])
-                    value+=f' (recorded on {owners})'
-                if m[1]=='media_location' and rec.get('resource_basis') in {'historical_media','recorded_installer_location'}:
-                    value+=' (recorded installation location)'
-                if m[1]=='plan_file' and rec.get('resource_basis')=='installation_input':
-                    owner=model.hostname(rec['resource_host']).get('value') or MISSING
-                    value+=f' (installation plan selected on {owner})'
-                if m[1]=='plan_file' and rec.get('resource_basis') in {'historical_plan','matched_plan'}:
-                    value+=' (retained copy, original unverified)' if rec['resource_basis']=='historical_plan' else ' (matching candidate)'
-                if m[1]=='sid_file' and rec.get('resource_basis')=='supplied_entitlements':
-                    value='Supplied SID files (applied file unverified)\n'+value
-                elif m[1]=='sid_file':
-                    value=('Supplied SID files: '+value+' (applied file unverified)' if rec.get('resource_basis')=='shared_entitlements'
-                           else 'SID file (application unverified): '+value)
+                basis=rec.get('resource_basis')
+                if m[1]=='media_location' and basis in {'historical_media','recorded_installer_location'}:
+                    value='Installation Depot: '+value
+                if m[1]=='sid_file':
+                    if basis in {'shared_entitlements','supplied_entitlements'}:
+                        label='Shared supplied SID files' if basis=='shared_entitlements' else 'Supplied SID files'
+                        value=label+':\n'+value+'\nApplied SID: '+MISSING
+                    else:
+                        value='Installation SID: '+value
                 if m[1]=='plan_file':
                     value='Deployment Plan: '+value
+                    if basis in {'historical_plan','matched_plan'}:
+                        value+=' ('+MISSING+')'
                 shift_bound_ranges([record for _, _, record in entries],m.start(),m.end(),value)
                 replace_range(node,m.start(),m.end(),value)
                 entries.append((m[1],value,dict(rec,rendered_character_ranges=[[m.start(),m.start()+len(value.replace('\n',''))]])))
             highlight_phrases(node,MISSING)
+            if index in {182,185}:
+                from .report import keep_heading
+                keep_heading(node)
             if index==179:
                 # Keep the existing heading bookmark/ID and its navigation target.
                 starts=heading.findall('w:bookmarkStart',NS);ends=heading.findall('w:bookmarkEnd',NS)

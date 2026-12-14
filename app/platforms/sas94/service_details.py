@@ -74,14 +74,17 @@ def _public_operands(model, host, label, records):
     if (label == 'SAS Deployment Agent' and 'stat' in declared and not signatures
             and all(item.get('source', {}).get('path', '').endswith(
                 '/SASDeploymentAgent/9.4/agentadmin.sh') for item in dispatch)):
-        selected.add('stat')
-        reason += ' Literal agentadmin dispatch. Arguments require separate usage evidence.'
+        up = all(item.get('stat_up_handler') is True for item in dispatch)
+        selected.add('stat up' if up else 'stat')
+        reason += ' Verified stat argument handler.' if up else ' Literal agentadmin dispatch only.'
     ordered = ordered_operands(selected)
     if not ordered:
         return None
     record = rec(', '.join(ordered), evidence, reason)
     record.update(complete=False, runtime_tested=False, mapping_basis=basis,
                   declared_dispatch_actions=sorted(declared))
+    if 'stat up' in selected and not signatures:
+        record['previous_identity'] = dict(record,value=', '.join(ordered_operands((selected-{'stat up'})|{'stat'})))
     return record
 
 
@@ -169,6 +172,8 @@ def enrich(model, host, rows):
             from .service_delegates import selected_delegate_operands
             delegated = selected_delegate_operands(model, host, row, declared_evidence)
             if delegated:
+                if delegated.get('mapping_basis')=='configured_delegate_usage':
+                    delegated['previous_identity']=row['operands']
                 row['operands'] = delegated
         # Preserve declared controller accounts separately: a SERVERUSER value
         # alone does not prove the caller or effective identity of the child.
@@ -192,6 +197,26 @@ def enrich(model, host, rows):
                         'Configured service script account. Effective process ownership was not observed.')
                     row['run_as'].update(mapping_basis='script_account_declaration', runtime_tested=False)
             row['run_as']['configuration_declarations'] = account_declarations
+        if (row['run_as'].get('status') == 'not_found' and not account_declarations
+                and not defaults and not confirmed and installers):
+            from .service_runtime import ACCOUNT
+            accounts = {f.get('value') for f in installers if isinstance(f.get('value'), str)}
+            managed = (row['script'].get('mapping_basis') in {'configured_instance','static_declared_reference'}
+                       and path and (label.startswith(('SAS ', 'SAS/')) or
+                            (label == 'Operating System Services Scheduling Server'
+                             and path.endswith('/SchedulingServer/SchedulingServer.sh'))))
+            agent = (label == 'SAS Deployment Agent' and actual
+                     and path.endswith('/SASDeploymentAgent/9.4/agentadmin.sh'))
+            conflict = any(f.get('status')=='conflict' and model.scope.belongs(f['scope']['host'],host)
+                           for f in model.r.facts_by_key({'sas.installer_account'}))
+            if ((managed or agent) and not conflict and len(accounts) == 1 and all(
+                    f.get('evidence_class') == 'installation_registry'
+                    and f.get('status') == 'confirmed' and isinstance(f.get('value'), str) and f['value'] in accounts
+                    and ACCOUNT.fullmatch(f['value']) for f in installers)):
+                previous=row['run_as']
+                row['run_as'] = rec(next(iter(accounts)), [*installers, row['script']],
+                    'Local SAS installation administration account for configured SAS control.')
+                row['run_as'].update(mapping_basis='installation_administration', runtime_tested=False, previous_identity=previous)
         if (defaults or confirmed) and not row['run_as'].get('value'):
             accounts = {f['value'] for f in installers if isinstance(f.get('value'), str)}
             if len(accounts) == 1:

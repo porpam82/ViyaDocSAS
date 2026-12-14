@@ -814,12 +814,30 @@ def _verify_originals(payloads, inventory, envelope):
     return originals
 
 
+def _agent_stat_up(content):
+    """Recognise the literal forwarded stat argument and its accepting guard."""
+    lines = [line.strip() for line in content.decode('ascii', errors='replace').splitlines()
+             if line.strip() and not line.lstrip().startswith('#')]
+    return (lines.count('agent_stat () {') == lines.count('stat)') == 1
+            and lines[lines.index('agent_stat () {') + 1:lines.index('agent_stat () {') + 2]
+            == ['if [ "$1" != "up" ] && [ "$1" != "down" ] ; then']
+            and lines[lines.index('stat)') + 1:lines.index('stat)') + 4]
+            == ['shift', 'read_pid', 'agent_stat "$@" "-v"'])
+
+
 def _original_facts(payloads, originals, envelope, source_hashes, events):
     deadline = time.monotonic() + PACKAGE_PARSE_TIMEOUT
     for name, entry in sorted(originals.items()):
         if entry['parser'].startswith(('system:', 'command:', 'sas:')):
             continue
         source = entry['source']
+        if (source.get('file', '').endswith(('/conf/server.xml','/conf/sas.conf','/conf/catalina.properties'))
+                and _digest_value(source.get('sha256')) == _hash(payloads[name])):
+            from .web_routes import configured_routes
+            for value, ref in configured_routes(source['file'],payloads[name]):
+                row = {'key':'inventory.web_routes','value':value,'host':entry['host'],
+                       'source':dict(source,**ref),'status':'confirmed','evidence_class':'file_configuration'}
+                yield _fact(row,envelope,payload=name,line=ref['line'],source_hashes=source_hashes)
         if (entry['parser'] == 'xml' and source.get('file', '').endswith('/ConfigData/status.xml')
                 and _digest_value(source.get('sha256')) == _hash(payloads[name])):
             from .parsers import configured_orders, xml_tree
@@ -856,6 +874,10 @@ def _original_facts(payloads, originals, envelope, source_hashes, events):
                     or source.get('collected_utc') != original['collected_utc']
                     or row.get('host') not in (entry['host'], None)):
                 raise ValueError('Original file parser source differs from verified index')
+            if (row.get('key') == 'sas.service.actions'
+                    and source.get('file', '').endswith('/SASDeploymentAgent/9.4/agentadmin.sh')
+                    and _agent_stat_up(payloads[name])):
+                row['value']['stat_up_handler'] = True
             fact = _fact(row, envelope, payload=name, line=source.get('line', 1),
                          source_hashes=source_hashes)
             fact['validation'].update(parser_location='analysis_machine', parser_output_line=number)

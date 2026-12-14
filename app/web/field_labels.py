@@ -46,7 +46,7 @@ _NAMES = {
     'site_number': 'Número do site', 'site_name': 'Nome do site',
     'contracts_site_number': 'Site de contratos', 'technical_support_site_number': 'Site de suporte técnico',
     'technical_support_site_numbers': 'Sites de suporte técnico',
-    'depot_space_required': 'Espaço necessário para o depot',
+    'depot_space_required': 'Tamanho do Software Depot',
     'customer_representative': 'Representante do cliente', 'internal_reference': 'Referência interna',
     'dates': 'Datas da intervenção', 'deployment_summary': 'Resumo da implementação',
     'preparation_summary': 'Preparação', 'collaboration_and_migration': 'Colaboração e migração',

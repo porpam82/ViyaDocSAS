@@ -23,7 +23,7 @@ W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 NS = {'w': W, 'wp':'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing'}
 COVER_END = 46  # First explicit page break is in original paragraph 45.
 PRODUCT_START, PRODUCT_END = 13, 26
-DYNAMIC = {9, 11, 28, 44, 45, *range(PRODUCT_START, PRODUCT_END)}
+DYNAMIC = {9, 11, 12, 28, 44, 45, *range(PRODUCT_START, PRODUCT_END)}
 MONTHS = ('January February March April May June July August September October November December').split()
 MISSING = 'To be confirmed'
 DEPLOYMENT_TYPES = {'Single Machine Deployment', 'Multi-Machine Deployment'}
@@ -274,6 +274,8 @@ def prepare_cover(nodes, resolver, *, version=None, logo=None):
         raise ValueError('The cover does not match the supported template contract.')
     model = CoverData(resolver, version=version, logo=logo)
     model.node_origins = {node: index for index, node in enumerate(nodes[:COVER_END])}
+    if model.has_supplied_products:
+        replace_paragraph(nodes[12], 'Supplied licence entitlements')
     model.product_indices = {}
     products = list(nodes[PRODUCT_START:PRODUCT_END])
     additions = []
