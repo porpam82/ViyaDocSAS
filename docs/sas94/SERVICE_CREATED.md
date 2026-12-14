@@ -1,5 +1,9 @@
 # 4.1.10 — Service Created
 
+For current presentation apply [C19](ACCEPTANCE_MATRIX.md) over historical
+examples. Keep evidence gaps in review, display only supported account and
+service names and leave LSF dependencies empty.
+
 ## Configured services on every machine · 13 December 2026
 
 This supersedes earlier controller-only membership rules. Preserve qualified

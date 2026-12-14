@@ -1,5 +1,9 @@
 # 4.1.9 — Custom Configuration
 
+Apply [C13–C18](ACCEPTANCE_MATRIX.md) over historical fixed widths and
+blanket inclusion of observed settings. Use adaptive widths and retain the
+highlighted heap exception specifically for configured SAS Web Application Servers.
+
 Preserve the original introduction, five columns, fonts, borders and colours.
 The user-approved widths are 11% Type, 36% File Directory, 13% Filename,
 27% Change Text and 13% Reason, with total table width unchanged. Revise this

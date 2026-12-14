@@ -1,3 +1,13 @@
+## Consolidated report acceptance · 13 December 2026
+
+The [acceptance matrix](ACCEPTANCE_MATRIX.md) is part of these rules.
+Apply C01–C29 together with all sixteen original requirements below. The newer
+owner instructions take precedence where earlier examples require fixed widths,
+a single cover page, a page per architecture panel, a service warning in Word,
+all observed options as changes, or an empty solution chapter. Keep historical
+decisions for traceability. Add a permanent ID and regression case when behaviour
+is approved. Record open evidence and manual review separately.
+
 ## Future processing requirements for both platforms — 13 December 2026
 
 After reliable report generation is restored, implement these owner requirements

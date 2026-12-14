@@ -1,5 +1,186 @@
 # ViyaDocSAS handover · 13 December 2026
 
+## C20 corrected · 13 December 2026 · authorised for publication
+
+The owner accepted the completed isolated replay. The sole publication
+blocker recorded below is resolved. The shared SAS 9.4 log projection now
+sets both value and display_value to the verified Web Server logs directory.
+The configured filename, original sources, machine ownership and manual
+overrides are preserved.
+
+The new rendered-cell regression reproduced the stale filename before the
+fix. Four focused tests passed after correction. Using the saved extraction
+and the actual log renderer, compared all three tables against the accepted
+DOCX. Exactly one of 56 rows changed, solely the Web Server destination.
+All six PostgreSQL filenames, application log groups, other cells, source
+references and projected evidence values matched. No full replay or live
+collection. The archived DOCX remains unchanged. The owner will review a
+new production document in Microsoft Word, including live logo positioning.
+All C01–C29 criteria, the original 16 rules and prior evidence gaps remain.
+
+## Final isolated replay · 13 December 2026 · C20 blocks publication
+
+One authorised run using the original three v5.2.58 archives completed.
+Local valid_draft only. No retry, code correction, commit, push or deployment.
+The [matrix](docs/sas94/ACCEPTANCE_MATRIX.md) records current results for
+C01–C29 and the 16 original requirements. Older pending and failed replay
+notes below are historical. The owner has not accepted this output.
+
+- Blocking defect in 4.3.6, Writer page 65. The SAS Web Server row in
+  the downloaded DOCX and the rendered PDF ends in ftp_error.log. The
+  confirmed servers[].logs.item.path value is the verified logs directory.
+  log_locations.py:959 changes value but retains the previous display_value.
+  At :1077 render prefers that filename. The prior check of the underlying
+  mapping alone missed this difference. Align the projected display with
+  the verified directory while retaining configured_file and provenance.
+  Check the actual rendered cell, manual overrides and PostgreSQL filenames
+  before any further publication. No change made to the implementation.
+- Worker 590.366 s, first complete authenticated status 591.183 s from upload.
+  Extraction and consolidation 395.257 s, preparation 27.165 s, DOCX 67.397 s,
+  internal checks 5.015 s and 8.911 s around Writer pagination 9.328 s,
+  publication preparation 37.119 s, verification 1.523 s, evidence 20.799 s,
+  publication 17.831 s. Timings use stage transitions.
+- Authenticated HTTP 200 download identical to the stored local DOCX.
+  All 114 publication file hashes passed. Measured and published ZIP timestamps
+  differ, all package part contents match. Identity check passed on downloaded
+  DOCX and SVG. Formatting passed and all 5,362 confirmed references across
+  2,466 fields passed strict provenance. No source or baseline changes.
+- Private run directory outside Git contains
+  download.docx, final.pdf, audit results and stage timings. Preserve outside
+  Git. Word visual acceptance remains pending. Offline logo fallback used.
+
+## Formatting audit correction · 13 December 2026 · local only
+
+The failed replay below remains the last complete real-data attempt. The
+formatting defect was reproduced independently with the actual audit and
+isolated Metadata and Compute Custom Configuration fragments from preserved
+evidence. The failed document itself was unavailable. No customer replay.
+
+- C04/C17. Both rejected w:tr[2]/w:tc[2]/w:tcPr, the first File Directory
+  data cell. Its w:tcW was 1250 pct units (25%) with w:vAlign center.
+  Section 4.x.9 uses the catalogue prototype at original body index 372
+  (neutral body index 273, table 19), width 2252 before adjustment, centred.
+  The long Change Text layout correctly changes only the width. The audit
+  used the last identically headed table (original index 522, table 53)
+  for adaptive widths. That cell lacks centred alignment. The short layout
+  passed because the audit had precomputed that variant across prototypes.
+- The audit now matches the catalogue source geometry against the template
+  and checks each table's computed grid and each header/data cell against
+  the corresponding column using the existing width function. No rendering,
+  source validation, evidence, baseline, licensing or production limit changes.
+  The private report.failed diagnostic now identifies the formatting property,
+  structural position, prototype and rule without document text or attributes.
+- C27. Nine focused checks passed for both custom widths, mutations, private
+  failure persistence, expanded cover, architecture and service pagination.
+  All 17 isolated section checks passed, including both prior rejections.
+  The exact five-host Grid web test also passed in the offline Writer image
+  (38.73 s total for the test including two revisions). Ten focused passes.
+- CI 49177308172 exhausted a 20 s end-to-end polling budget while the first
+  revision was in verification. No per-stage CI duration or worker failure
+  was logged. Only the Grid test now allows 60 s per revision. Other waits
+  retain 20 s and errors still fail immediately. CI itself was not rerun.
+- Ready for a separately authorised end-to-end replay. Publication, final
+  provenance, local visual inspection and Microsoft Word acceptance remain
+  pending. Preserve C01–C29, the original 16 rules and all deferred items.
+
+## Consolidated replay · 13 December 2026 · blocked in formatting audit
+
+The single authorised local replay has been used. No retry, fix, publication
+or production action. See the [matrix](docs/sas94/ACCEPTANCE_MATRIX.md) for
+the current C01–C29 and original checklist disposition. Earlier successful
+replays and projected counts belong to earlier validation stages.
+
+- GitHub Actions 49177308172 on ab38c8b recorded 4,657 passed, one failed,
+  nine skipped and three deselected. Only
+  `tests/test_web_platforms.py::test_sas94_topologies_multi_collection_web_edit_word_history_without_excel[grid-5]`
+  failed. At line 111 the initial wait raised
+  `AssertionError: Processing did not finish after 20.0s (last stage: verification)`
+  in tests/support.py:96. No worker exception shown. The current code retains
+  that deadline. The host lacks Writer and its synthetic attempt failed in
+  pagination. The exact test passed in 39.23 s total in the isolated parity
+  image with Writer. CI timing risk remains. No full suite.
+- One authenticated submission in the offline parity image with current app
+  code, standard limits, read-only originals and isolated storage. All three
+  uploaded SHA-256 values matched. Elapsed 492.764 s to observed failure,
+  492.042 s on the job clock. Instrumented extraction including consolidation
+  394.749 s, preparation 27.340 s, DOCX construction 67.676 s and internal
+  validation 1.749 s on the diagnostic clock. Offline logo unavailable,
+  processing continued.
+- Local audit event 5, revision 1, word / internal_document_validation.
+  ValueError, sanitised detail invalid_value. Trace jobs.py:188,
+  platform_service.py:443, sas94/processing.py:165, sas94/report.py:1379
+  and :850 (timing wrappers omitted). _format_audit rejected a formatting
+  property against source prototypes. Its dynamic property kind and location
+  were not retained. The worker logged the exception and reached worker-end
+  before the parent recorded exit -15. No evidence of timeout or OOM.
+- Local database state error, generation 0, zero published versions. No DOCX
+  or rendered PDF exists. Strict source validation follows this audit. No
+  claim of zero violations, layout verification, publication or download.
+  Private diagnostics in private storage outside Git.
+  Preserve failure evidence. Isolate the mismatched property against its
+  prototype before deciding on a correction. Keep the gate intact. Another
+  real-data generation requires new authorisation.
+
+## Consolidated SAS 9.4 acceptance work · local, awaiting replay authorisation
+
+Production baseline `ab38c8b` successfully generated Word v2 from v5.2.58
+according to the owner. This supersedes the earlier pending publication note.
+Actions checked once. Run 49177308172 failed, preceding 49172269595 passed.
+The failure has not been attributed to these local changes.
+
+Use the [normative matrix](docs/sas94/ACCEPTANCE_MATRIX.md) for each ID's
+cause, scope, implementation, regression coverage, validation and open limits.
+Keep the original 16 rules, host identity policy and earlier decisions below.
+These are local engineering results, pending final replay and owner approval.
+
+- C01–C03 and C24. Shared template and evidence processing retained. Checked
+  selected source IDs, hashes and locators for architecture, folders, services,
+  custom configuration and key files in private projections. Revisions now bind
+  host sections by existing heading identity in either document order. No
+  production changes to reviews, diagnostics, timeouts, collections or versions.
+- C04–C05 and C08. Inline proportional logo, flowing products and identification
+  block, smaller architecture canvases without forced panel pages, role ordering,
+  adaptive service and change columns and repeatable headings. Verified Metadata,
+  Compute with Grid and database evidence, and separate Middle Tier. Visual
+  spacing, text wrapping, TOC, page fields and large topology layout need Word.
+- C06–C07 and C09–C12. Confirmed commercial parser projections for order.xml,
+  order_ext.xml, soi.html and ordersummary.html in synthetic fixtures. v5.2.61
+  can supply matching files where present. Existing inputs do not establish all
+  commercial details, including exact date, description, revision and Internal
+  Reference. Keep unknown fields open. Runtime site evidence on two machines,
+  three Plan references, two shared SID references, application unverified.
+  Foundation inapplicable on third host. Verified receipt and registry XML join
+  recovered 188, 200 and 56 installation folders. Another 28 lacked a unique
+  match. Confirmed key paths rose from 45 to 58, covering all projected custom
+  paths. Inferred values still require confirmation.
+- C13–C18. Private inventory of bounded original configuration candidates includes
+  150, 406 and 8,114 records, including XML. Quarantined 22 from baseline use.
+  The remaining 8,648 are unverified candidates only. No raw file or customer
+  reference belongs in Git. Comparison uses reviewed compatible fingerprints,
+  with none approved for distribution yet. Current settings projected 4, 10 and
+  6 rows. See C14 and C15 register for owner examples, all six highlighted WAS
+  heap pairs and omitted defaults. No original Object Spawner script to establish
+  precise edits or disabled lines. CONNECT Spawner scripts absent, TLS case
+  checked synthetically. Further original references and syntax coverage needed.
+- C19–C23. Retained service inventory 3, 11 and 14. Only 1, 3 and 1 supported
+  execution accounts respectively. Some operands remain unresolved. Deployment
+  Agent dispatch establishes stat alone. Corrected web logs directory, retained
+  PostgreSQL filename rule and numeric instance ordering. Omit empty solution
+  chapter in full generation. Rebuild if applicability changes in an older Word.
+  URL checks reduced 32 entries to 30 while retaining distinct access endpoints.
+  Earlier 97 ports and 19 application mappings were not re-counted here.
+- C25. Defer deterministic upload detection without duplicate extraction,
+  controlled cancellation, configurable isolated parallel workers and targeted
+  evidence processing optimisation. Preserve all prior constraints below.
+- C26–C29. Focused batches recorded 269 passing test executions including
+  dependency reruns, one optional BusyBox skip. Initial failures and setup errors
+  were corrected and rechecked. Only synthetic DOCX and private field checks.
+  No complete customer replay, full suite, live collection, production generation,
+  commit or deployment. Closed Single Machine document unavailable locally.
+  Before final acceptance obtain authorisation for complete replay, verify
+  provenance, identity, diagram and final PDF against the exact output, then
+  obtain Microsoft Word review. Never use a fixed page count.
+
 ## Publication pending CI and future upload workflow
 
 - Actions 49172269595 on `7c424a6` was still in progress at the publication

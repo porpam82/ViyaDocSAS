@@ -39,3 +39,16 @@ Keep SAS 9.4 Depot and Deployment Plan discovery optional and non-interactive.
 Establish contributing orders from machine installation and configuration evidence
 before joining commercial files. Keep runtime licensing independent of media.
 Preserve the origin of shared resources and legacy explicit selections.
+
+## SAS 9.4 acceptance maintenance
+
+Read the normative [acceptance matrix](docs/sas94/ACCEPTANCE_MATRIX.md) with
+REPORT_RULES.md and HANDOVER.md before report changes. Locate the shared
+implementation, previous decisions and tests first. Preserve every applicable
+criterion for single, distributed, Grid, additional nodes and combined roles.
+Require owner approval for changes to accepted behaviour. Resolve obsolete
+expectations in tests and documentation. Add focused regression cases for
+affected IDs and update their implementation, validation and gaps in the matrix
+and handover. Record automated checks, Word review and owner approval separately.
+Never use customer constants, private baseline files, AI at runtime, fixed page
+counts or weaker source ID and SHA-256 checks to satisfy a criterion.
