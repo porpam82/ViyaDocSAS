@@ -188,6 +188,14 @@ def test_commercial_projection_is_consumed(monkeypatch,filename,mode,raw):
         assert SoftwareOrderData(r).resolve('software_order.order_date')['value']=='2026-03-04'
 
 
+def test_web_server_logs_keep_verified_parent():
+    from tests.test_sas94_log_destination_contract import model as logs, destination
+    root='/srv/Lev8/Web/WebServer'
+    data=logs([destination(root+'/logs/ftp_error.log',root+'/conf/httpd.conf')],
+              kind='web_server',root=root,contexts=False)
+    assert [row['path']['value'] for row in data.report_rows('node-a')]==[root+'/logs']
+
+
 def test_non_foundation_and_runtime_site_are_local():
     from tests.test_sas94_general_summary import sample
     from app.platforms.sas94.registry_details import MARKER

@@ -216,3 +216,20 @@ def test_log_projection_groups_instances_and_preserves_a_separate_console_log():
     result, omitted = data.report_projection(HOST,rows=rows)
     assert [r['product'] for r in result] == ['B','Z','A']
     assert {r['reason'] for r in omitted} == {'unmapped_deployment_artifact','shared_directory_covered_by_applications'}
+
+
+def test_web_server_error_log_renders_parent_without_stale_filename():
+    root = '/srv/analytics/Lev7/Web/WebServer'
+    filename = root + '/logs/ftp_error.log'
+    data = model([destination(filename, root + '/conf/httpd.conf', property='ErrorLog')],
+                 kind='web_server', root=root, contexts=False)
+    nodes, _, rows = render(data, HOST)
+    row, = [r for r in rows if r['path'].get('configured_file') == filename]
+    path = row['path']
+    assert path['value'] == root + '/logs'
+    table = nodes[-1]
+    cell, = [r.findall('w:tc', NS)[1] for r in table.findall('w:tr', NS)[1:]
+             if text_of(r.find('w:tc', NS)) == row['product']]
+    assert text_of(cell) == root + '/logs'
+    assert path['display_value'] == path['value']
+    assert any(s['sha256'] == 'c' * 64 for s in path['sources'])

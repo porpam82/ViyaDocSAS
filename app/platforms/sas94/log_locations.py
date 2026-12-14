@@ -953,6 +953,12 @@ class LogData:
             web_instance = row.get('instance')
             if row.get('property') in {WEB_APPLICATION_LOG_PROPERTY, 'application_assignment+' + WEB_APPLICATION_LOG_PROPERTY}:
                 web_instance = PurePosixPath(row.get('component_id') or '').name
+            location = PurePosixPath(row['path']['value'])
+            if (row['product'] == KINDS['web_server'] and location.parent.name == 'logs'
+                    and row['path'].get('method') != 'manual' and location.name.endswith('.log')):
+                row['path'] = dict(row['path'], value=str(location.parent), display_value=str(location.parent),
+                                   configured_file=str(location),
+                                   derivation='Directory of the configured Web Server log destination.')
             signature = row['product'], row['path']['value'], web_instance
             if signature not in unique:
                 unique[signature] = row
