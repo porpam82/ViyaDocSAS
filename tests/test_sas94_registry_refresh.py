@@ -243,4 +243,10 @@ def test_original_registry_outputs_are_parsed_on_application_and_keep_complete_b
     assert SECRET not in json.dumps(bundle)
     assert SECRET not in (directory / 'reports/RELATORIO_RECOLHA.txt').read_text()
     stale = directory / ('ficheiros' + str(fixture['stale']))
-    assert stale.read_bytes() == fixture['stale'].read_bytes()
+    original = fixture['stale'].read_bytes()
+    protected = stale.read_bytes()
+    assert SECRET.encode() in original and SECRET.encode() not in protected
+    assert protected == registry_text('STALE_primary').encode() + b'\n'
+    row, = [r for r in index if r['path'] == stale.relative_to(directory).as_posix()]
+    assert row['sanitized_from'] == {'sha256': hashlib.sha256(original).hexdigest(), 'bytes': len(original)}
+    assert row['sha256'] == hashlib.sha256(protected).hexdigest() and row['bytes'] == len(protected)

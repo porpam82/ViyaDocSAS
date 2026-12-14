@@ -825,7 +825,7 @@ def _verify_originals(payloads, inventory, envelope):
             generated.add(name)
         originals[name] = row
     for _, entry in inventory:
-        if ((entry.get('content_status') in {'original','sanitized'} or entry.get('original_content') is not None
+        if ((entry.get('content_status') in ('original', 'sanitized') or entry.get('original_content') is not None
              or entry.get('sanitized_content') is not None)
                 and entry['path'] not in file_sources):
             raise ValueError('Original inventory entry is missing its index reference')
