@@ -31,6 +31,13 @@
       "missing_action": "Check the matching commercial order date or obtain an attributed answer."
     },
     {
+      "field": "software_order.order_description",
+      "element": "Order Description",
+      "rule": "Use the same matched description as General Summary for each contributing installed order. Retain conflicts and missing descriptions.",
+      "collection": "Match order.xml description.v to the order number in the same source and to installed order evidence.",
+      "missing_action": "Supply the matching order.xml or confirm the description for each installed order."
+    },
+    {
       "field": "software_order.installation_key",
       "element": "SAS Installation Key",
       "rule": "On explicit report-owner request, render the Installation Key from the matching parsed order e-mail after verifying its original hash, order and technical site. Ordinary evidence exports do not include the value.",

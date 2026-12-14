@@ -58,20 +58,6 @@ def _original_path(value):
             and all(part not in {'', '.', '..'} for part in value.split('/')[1:]))
 
 
-def _analysis_parser(mode, private):
-    """Extend only the bundled product-name predicate. Never rewrite log bytes."""
-    parser = PARSER_ROOT / 'parse_sas94_results.awk'
-    if mode != 'runtime':
-        return parser
-    grammar = parser.read_text()
-    predicate = r'name !~ /^[A-Za-z0-9][A-Za-z0-9 .,\/&()_+:-]*$/'
-    if grammar.count(predicate) != 1:
-        return parser
-    local = Path(private) / 'runtime.awk'
-    local.write_text(grammar.replace(predicate, '(' + predicate + ' && name != "SAS/SHARE*NET")'))
-    return local
-
-
 def _run(awk, mode, files, environment, private, remaining):
     if remaining <= 0:
         return None, b'', 'package_parse_time_limit'
@@ -81,7 +67,7 @@ def _run(awk, mode, files, environment, private, remaining):
                 ['/bin/sh', '-c', PARSER_COMMAND, 'sas94-query-parser',
                  str(MAX_OUTPUT_BYTES // 512 + 1), awk, mode,
                  str(PARSER_ROOT / 'sas94_json.awk'),
-                 str(_analysis_parser(mode, private)), *files],
+                 str(PARSER_ROOT / 'parse_sas94_results.awk'), *files],
                 stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.DEVNULL,
                 env=environment, cwd=private, timeout=min(remaining, PARSER_TIMEOUT),
                 check=False,

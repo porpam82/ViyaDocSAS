@@ -52,7 +52,8 @@ def test_local_and_complementary_orders(tmp_path, mode):
     r, files = collect(tmp_path,mode)
     host=r.hosts[0]['hostname']
     for path in (main,ext,summary):
-        assert files[str(path)]['content_status']=='sanitized_fields'
+        expected = 'sanitized_fields' if mode=='extracts' else ('sanitized' if path==main else 'original')
+        assert files[str(path)]['content_status']==expected
     assert 'NEVER_EXPORT' not in json.dumps(r.bundle)
     assert not any('/OTHER/' in p for p in files)
     assert files[str(original)]['status']=='completed'

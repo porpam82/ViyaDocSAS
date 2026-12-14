@@ -11,7 +11,7 @@ from app.documents.text_ranges import text_of
 from app.platforms.sas94.evidence import analyze_sources
 from app.platforms.sas94.report import NS, Resolver, generate_report
 from app.platforms.sas94.software_order import (
-    SoftwareOrderData, revise_software_order, table_span, _order_table, catalog, hide_site_rows,
+    SoftwareOrderData, revise_software_order, table_span, _order_table, catalog, prepare_order_table,
 )
 from app.platforms.sas94.template import DEFAULT_TEMPLATE
 from tests.test_sas94_shell_files import parse, values
@@ -45,7 +45,7 @@ def record(data, suffix):
 def test_five_fields_resolved_with_exact_sid_and_order_locators(tmp_path):
     data = bundle(tmp_path)
     mapping = SoftwareOrderData(Resolver(data, {})).page_mapping()
-    assert mapping['summary'] == {'confirmed': 5, 'not_found': 4, 'withheld': 1, 'provided': 1}
+    assert mapping['summary'] == {'confirmed': 5, 'not_found': 5, 'withheld': 1, 'provided': 1}
     order = record(data, 'order_number')
     assert order['value'] == 'TEST01'
     assert {s['locator'] for s in order['sources']} == {'license-field:order_number', '/order/@number'}
@@ -118,13 +118,13 @@ def test_revision_preserves_every_byte_outside_table_and_original_geometry(tmp_p
         assert before[hi:] == after[new_hi:]
         table = _order_table(etree.fromstring(after))
         original = _order_table(etree.fromstring(t.read('word/document.xml')))
-        hide_site_rows(original, omit_size=True)
+        prepare_order_table(original, omit_size=True)
         # The approved repeating header is the sole addition to template geometry.
         etree.SubElement(original.find('w:tr/w:trPr', NS), '{'+NS['w']+'}tblHeader')
         assert 'Por confirmar' not in text_of(table)
         assert 'Withheld — confidential' in text_of(table)
-        assert text_of(table).count('To be confirmed') == 1
-        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 1
+        assert text_of(table).count('To be confirmed') == 2
+        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 2
         for tag in ('tblPr', 'tblGrid', 'trPr', 'tcPr', 'pPr'):
             canonical = lambda x: etree.tostring(x, method='c14n', exclusive=True)
             assert [canonical(e) for e in table.findall('.//w:' + tag, NS)] == [
@@ -137,11 +137,11 @@ def test_full_generation_uses_the_reviewed_page_rules_and_yellow_gaps(tmp_path):
     data = bundle(tmp_path / 'inputs')
     result = generate_report(data, tmp_path / 'full.docx')
     fields = [f for f in result['coverage']['fields'] if f['field'].startswith('software_order.')]
-    assert len(fields) == len(catalog()['fields']) - 3 == 8
-    assert sum(f['rendered'] == 'To be confirmed' for f in fields) == 1
+    assert len(fields) == len(catalog()['fields']) - 3 == 9
+    assert sum(f['rendered'] == 'To be confirmed' for f in fields) == 2
     with ZipFile(tmp_path / 'full.docx') as z:
         table = _order_table(etree.fromstring(z.read('word/document.xml')))
-        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 1
+        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 2
 
 
 def test_customer_slot_uses_operator_customer_not_licence_site(tmp_path):
@@ -192,7 +192,7 @@ def test_provisional_size_is_case_specific_and_yellow_in_both_generation_paths(t
     base, output = tmp_path / 'base.docx', tmp_path / 'revised.docx'
     generate_report(data, base, manual_answers=answers)
     revised = revise_software_order(data, base, output, manual_answers=answers)
-    assert revised['page_mapping']['summary'] == {'confirmed':5,'not_found':3,'withheld':1,'provided':2}
+    assert revised['page_mapping']['summary'] == {'confirmed':5,'not_found':4,'withheld':1,'provided':2}
     for path in (base, output):
         with ZipFile(path) as archive:
             table = _order_table(etree.fromstring(archive.read('word/document.xml')))
@@ -301,3 +301,51 @@ def test_shell_depot_order_collection_imports_without_python(tmp_path):
     text = '\n'.join(p.read_text() for p in directory.rglob('*') if p.is_file())
     assert 'MUST_NOT_LEAVE_SOURCE' not in text
     assert 'NOT_CUSTOMER_CONTACT' not in text
+
+
+def test_shared_depot_requires_matching_media_in_each_measurement_capture(tmp_path):
+    data = bundle(tmp_path)
+    media = next(f for f in data['facts'] if f['key']=='order.number')
+    for owner in ('alpha','beta'):
+        usage = depot_fact(data,'37G',host=owner)
+        usage['scope']['source_group'] = owner
+        local = dict(media, scope={'host':None, 'source_group':owner+':/sas/depot/order_data/TEST01'},
+                     source=dict(media['source'],path='/sas/depot/order_data/TEST01/order.xml',
+                                 hash_basis='source_content',source_id='xml-'+owner))
+        data['facts'].extend([usage,local])
+    assert record(data,'depot_space_required')['value']=='37G (occupied)'
+    for i,owner in enumerate(('alpha','beta')):
+        measured = depot_fact(data, {'allocated_bytes':37*1024**3-i,'complete':True}, host=owner, human=False)
+        measured['scope']['source_group'] = owner
+        data['facts'].append(measured)
+    assert record(data,'depot_space_required')['status']=='conflict'
+    del data['facts'][-2:]
+    local['source']['sha256']='f'*64
+    assert record(data,'depot_space_required')['status']=='conflict'
+
+
+def test_order_description_in_t05_uses_only_matched_installed_orders():
+    from app.platforms.sas94.evidence import consolidate
+    from tests.test_sas94_general_summary import sample
+
+    with ZipFile(DEFAULT_TEMPLATE) as z:
+        table = _order_table(etree.fromstring(z.read('word/document.xml')))
+    prepare_order_table(table)
+    prepare_order_table(table)
+    rows = table.findall('w:tr', NS)
+    labels = [text_of(row.find('w:tc', NS)) for row in rows]
+    assert labels.count('Order Description:') == 1
+    row = rows[labels.index('Order Date:') + 1]
+    assert text_of(row) == 'Order Description:{{software_order.order_description}}'
+    key = 'software_order.order_description'
+    data = consolidate([sample(), sample('node-b', 'ORDERB', '87654321')])
+    record = Resolver(data, {}).resolve(key, {})
+    assert record['value'].splitlines() == ['ORDERA: ORDERA description', 'ORDERB: ORDERB description']
+    assert {s['path'] for s in record['sources']} == {
+        '/sas/registry.xml', '/depot/ORDERA/order.xml', '/depot/ORDERB/order.xml'}
+    assert all(s['source_id'] and s['sha256'] == 'a' * 64 for s in record['sources'])
+    data['facts'] = [f for f in data['facts'] if f.get('value') != 'ORDERB description']
+    assert Resolver(data, {}).resolve(key, {})['status'] == 'partial'
+    desc = next(f for f in data['facts'] if f['key'] == 'order.description.v')
+    data['facts'].append(dict(deepcopy(desc), value='Conflicting description'))
+    assert Resolver(data, {}).resolve(key, {})['status'] == 'conflict'

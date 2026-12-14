@@ -366,10 +366,12 @@ class ConfigurationData:
             item = fact.get('value') or {}
             if (not isinstance(item,dict) or fact.get('status') not in self.accepted
                     or not self.belongs(fact.get('scope',{}).get('host'),host)
-                    or item.get('content_status')!='original' or item.get('status')!='completed'
+                    or item.get('content_status') not in {'original','sanitized'} or item.get('status')!='completed'
                     or not absolute(item.get('path')) or not item.get('sha256')):
                 continue
-            files[item['path'],item['sha256']] = fact
+            digest = (item.get('sanitized_content') or {}).get('sha256') if item['content_status']=='sanitized' else item['sha256']
+            if digest:
+                files[item['path'],digest] = fact
         labels = {'sasauth':'SAS Authentication (PAM)','sasauth.conf':'SAS Authentication',
                   'sasenv_local':'SAS Foundation','sasv9_local.cfg':'SAS Foundation',
                   'level_env_usermods.sh':'SAS Configuration Level'}
@@ -392,7 +394,7 @@ class ConfigurationData:
                     parent=PurePosixPath(path).parent
                     label = ('SAS Web Application Server '+parent.parent.name if name=='setenv.sh'
                              else 'SAS '+re.sub(r'(?<=[a-z])(?=[A-Z])',' ',parent.name))
-                yield label,_source_record(path,[row,inventory],derivation='Host and digest match the captured original configuration file.')
+                yield label,_source_record(path,[row,inventory],derivation='Host and digest match the captured configuration payload.')
 
     def groups(self, host):
         data = catalog(); groups = {}; seen = set()

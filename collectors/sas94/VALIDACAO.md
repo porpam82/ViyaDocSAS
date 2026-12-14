@@ -1,3 +1,11 @@
+# Validação — SAS94 Collector v5.2.63
+
+Candidata local. Passaram 472 casos dirigidos e 243 verificações de
+rastreabilidade. A execução sem opções usou SAS simulado. Verificaram-se
+os dois modos, cópias sanitizadas, exclusões, integridade e compatibilidade
+com arquivos anteriores. Não houve nova recolha de cliente, regressão
+completa, geração integral de Word nem publicação desta versão.
+
 # Validação — SAS94 Collector v5.2.62
 
 Dois casos sintéticos em test_sas94_current_controls passaram nos modos

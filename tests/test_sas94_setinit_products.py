@@ -171,3 +171,11 @@ def test_same_site_platform_expiry_does_not_merge_supplied_and_runtime_products(
                 for group in model.groups}
     assert by_class['supplied_license'] == ['Supplied Entitlement Only']
     assert by_class['sas_session'] == ['Synthetic Runtime Product One', 'Synthetic Runtime Product Two']
+
+
+def test_literal_share_net_survives_the_standalone_parser(tmp_path):
+    result, facts, model, group = run(tmp_path, HEADER + PRODUCTS.replace(
+        'Synthetic Runtime Product Two', 'SAS/SHARE*NET'))
+    assert result.returncode == 0
+    assert projection(facts)['runtime_product_projection']['complete']
+    assert model.products(group)[1]['value'] == 'SAS/SHARE*NET'

@@ -33,7 +33,7 @@ def test_explicit_original_mode_copies_exact_configs_including_unexported_local_
     foundation.mkdir(parents=True)
     local = foundation / 'sasv9_local.cfg'
     body = ('/* local configuration; spacing retained */\r\n'
-            '-METAPASS "' + SECRET + '"\r\n'
+            '-MEMSIZE 2G\r\n'
             '-UNRECOGNIZED_SITE_OPTION "literal value"').encode()
     local.write_bytes(body)
     environment_file = foundation / 'bin/sasenv_local'
@@ -85,7 +85,7 @@ def test_explicit_original_mode_copies_exact_configs_including_unexported_local_
     assert_restricted_modes(destination)
 
 
-def test_sanitized_extracts_are_default_and_original_remains_explicit(tmp_path):
+def test_legacy_extracts_and_original_both_protect_credentials(tmp_path):
     source = tmp_path / 'config/Lev1/SASApp/sasv9.cfg'
     source.parent.mkdir(parents=True)
     source.write_text('-MEMSIZE 4G\n-METAPASS ' + SECRET + '\n')
@@ -101,7 +101,7 @@ def test_sanitized_extracts_are_default_and_original_remains_explicit(tmp_path):
         '--client', 'Original Fixture', '--environment', 'TEST', '--roles', 'all',
         '--config-root', str(source.parents[1]), '--output-root', str(destination),
         '--scan-seconds', '5', '--command-timeout', '1']
-    completed = subprocess.run(command, env=environment(tools, tmp_path), capture_output=True, text=True, timeout=60)
+    completed = subprocess.run(command + ['--file-content', 'extracts'], env=environment(tools, tmp_path), capture_output=True, text=True, timeout=60)
     assert completed.returncode == 0, completed.stderr
     extracted = result_directory(destination)
     assert not records(extracted / 'evidence/original-files.jsonl')
@@ -116,7 +116,10 @@ def test_sanitized_extracts_are_default_and_original_remains_explicit(tmp_path):
                                capture_output=True, text=True, timeout=60)
     assert completed.returncode == 0, completed.stderr
     original = result_directory(original_destination)
-    assert (original / ('ficheiros' + str(source))).read_bytes() == source.read_bytes()
+    assert (original / ('ficheiros' + str(source))).read_bytes() == b'-MEMSIZE 4G\n\n'
+    raw = b''.join(p.read_bytes() for p in original.rglob('*') if p.is_file())
+    assert all(value.encode() not in raw for value in (
+        SECRET, 'SYNTHETIC_TOKEN_MUST_NOT_EXPORT', 'SYNTHETIC_PRIVATE_KEY_MUST_NOT_EXPORT'))
     read_shell_collection(original)
     read_shell_collection(extracted)
 
@@ -179,7 +182,8 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
-@pytest.mark.parametrize('source', ['/sas/../escape.cfg', '/sas/a\\b.cfg', '/sas/metaparms.sas', '/sas/key.pem'])
+@pytest.mark.parametrize('source', ['/sas/../escape.cfg', '/sas/a\\b.cfg', '/sas/metaparms.sas', '/sas/key.pem',
+                                    '/sas/credentials.xml', '/sas/passwords.properties', '/sas/service.keytab'])
 def test_helper_rejects_unsafe_paths_and_dedicated_stores(tmp_path, source):
     result, output, _ = invoke_helper(tmp_path, source=source)
     assert result.returncode != 0
@@ -254,7 +258,7 @@ def test_helper_rejects_same_size_copy_corruption_before_indexing(tmp_path, monk
 def test_renderer_lists_generated_artifacts_without_reading_their_raw_content(tmp_path):
     from tests.test_sas94_shell_package import payloads
     relative = 'gerados/sas-metadata/batch.log'
-    raw = ('ERROR: original diagnostic\npassword=' + SECRET + '\n').encode()
+    raw = ('ERROR: original diagnostic\n' + SECRET + '\n').encode()
     result, output, _ = invoke_helper(tmp_path, source='sas -sysin collector-driver', kind='command',
                                       relative=relative, parser='none', content=raw)
     assert result.returncode == 0, result.stderr
@@ -297,3 +301,33 @@ def test_renderer_never_overwrites_raw_original_even_if_legacy_projection_is_pre
         env={**os.environ, 'LC_ALL': 'C', 'S94_COLLECTION_DIR': str(path), 'S94_REPORT_DIR': str(path / 'reports')},
         text=True, capture_output=True, check=True)
     assert (path / ('ficheiros' + source)).read_bytes() == raw
+
+
+@pytest.mark.parametrize('name,parser,body', [
+    ('order.xml','commercial',b'<order number="FIRST" installation_key="PRIVATE_VALUE" custom="keep"/>'),
+    ('ordersummary.html','order_summary',b'<tr><td>Installation Key</td>\n<td>PRIVATE_VALUE</td></tr>\n<tr><td>keep</td></tr>'),
+    ('soi.html','order_summary',b'<tr><td>Installation Key</td><td>PRIVATE_VALUE</td></tr><p>keep</p>'),
+    ('soi.html','order_summary',b'<td><b>Installation&nbsp;Key:</b></td><td>PRIVATE_VALUE</td><td>keep</td>'),
+    ('order_ext.xml','commercial',b'<order_ext key="PRIVATE_VALUE" extra="keep"/>'),
+    ('server.xml','xml',b'<Resource password="PRIVATE_VALUE" type="keep"/>'),
+    ('server.xml','xml',b'<Server><Property name="db.password" value="PRIVATE_VALUE"/><keep/></Server>'),
+    ('test.properties','properties',b'clientSecret=PRIVATE_VALUE\ncustom=keep\n'),
+    ('sasv9.cfg','cfg',b'-METAPASS PRIVATE_VALUE\n-UNKNOWN keep\n'),
+    ('test.sid','sid',b'PASSWORD=PRIVATE_VALUE;\n$_Filename=tletter.txt\nkeep\n'),
+])
+def test_protected_derivative_keeps_context_and_separate_digest(tmp_path,name,parser,body):
+    result,output,_=invoke_helper(tmp_path,source='/config/'+name,parser=parser,content=body)
+    assert result.returncode==0
+    row,=records(output/'evidence/original-files.jsonl')
+    raw=(output/row['path']).read_bytes()
+    assert b'keep' in raw and b'PRIVATE_VALUE' not in raw
+    assert row['sanitized_from']==dict(sha256=digest(body),bytes=len(body))
+    assert row['sha256']==digest(raw) and row['bytes']==len(raw)
+
+
+@pytest.mark.parametrize('raw', [b'password="split\nPRIVATE_VALUE"', b'-----BEGIN PRIVATE KEY-----\nPRIVATE_VALUE',
+                                 b'password=\\\nPRIVATE_VALUE'])
+def test_prohibited_or_ambiguous_sensitive_block_is_omitted(tmp_path,raw):
+    result,output,private=invoke_helper(tmp_path,content=raw)
+    assert result.returncode and not records(output/'evidence/original-files.jsonl')
+    assert 'confidentiality_screen_failed' in (private/'events').read_text()

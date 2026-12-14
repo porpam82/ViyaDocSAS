@@ -137,6 +137,8 @@ class _Output:
                      'collected_at': self.source.get('collected_at'), **extra}
         if self.source.get('hash_basis'):
             reference.setdefault('hash_basis', self.source['hash_basis'])
+        if self.source.get('sanitized_from'):
+            reference['sanitized_from'] = self.source['sanitized_from']
         if self.source.get('input_sources'):
             reference['input_sources'] = self.source['input_sources']
         return reference
@@ -898,6 +900,8 @@ def _adapt_collection(collection, package_source):
                       'collected_at': src.get('collected_utc') or when, 'analyzed_at': bundle['analyzed_utc'],
                       'collection_host': src.get('collection_host') or hostname,
                       'package': package_reference, 'command': safe_value(command)}
+            if src.get('sanitized_from'):
+                source['sanitized_from'] = src['sanitized_from']
             if isinstance(src.get('related_sources'), list) and src['related_sources']:
                 primary = {key: value for key, value in src.items() if key != 'related_sources'}
                 payload = (item.get('validation') or {}).get('shell_payload')

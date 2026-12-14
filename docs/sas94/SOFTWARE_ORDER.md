@@ -6,7 +6,12 @@ The reviewed area is original template table **T05, SAS Software Order**. It
 appears on physical page 6 in both current Lloyds reports. The semantic table
 label, not a fixed XML index or page number, identifies it during revision.
 
-The complete eleven-field mapping is maintained in
+T05 includes Order Description immediately after Order Date, using the
+same verified installed-order descriptions as General Summary. Preserve each
+order label when there are multiple orders. Unmatched media cannot supply a
+description. This supersedes historical field counts below.
+
+The complete twelve-field mapping is maintained in
 [`software-order-mapping.json`](../../app/platforms/sas94/assets/software-order-mapping.json).
 It defines accepted evidence, excluded substitutes, collection methods and
 the action needed for each missing field. Each delivery adds actual values,

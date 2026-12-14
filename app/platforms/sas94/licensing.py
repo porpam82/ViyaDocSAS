@@ -61,6 +61,21 @@ def deployment_orders(resolver, host=None):
     return result
 
 
+def is_lsf_sid(row):
+    """Distinguish the distribution family only after validating a supplied row."""
+    path = (row.get('source') or {}).get('path') or ''
+    return (row.get('evidence_class') == 'supplied_license'
+            and bool(re.match(r'LSF[0-9]+_', Path(path).name, re.I)))
+
+
+def _license_key(row):
+    key = tuple(row.get(k) for k in ('order_number', 'site_number', 'platform'))
+    source = (row.get('source') or {}).get('source_id')
+    if row.get('evidence_class') == 'sas_session':
+        return key + ('runtime', row.get('scope', {}).get('host'), source)
+    return key + ('LSF' if is_lsf_sid(row) else 'SAS',) + (() if all(key) else (source,))
+
+
 def supplied_licenses(resolver, orders, rows=None):
     numbers = {f['value'] for f in orders}
     if any(f['status'] == 'conflict' for f in orders):
@@ -86,11 +101,7 @@ class LicenseData:
         self.resolver = resolver
         grouped = {}
         for row in resolver.rows('licenses'):
-            key = tuple(row.get(k) for k in ('order_number', 'site_number', 'platform'))
-            if row.get('evidence_class') == 'sas_session':
-                key += ('runtime', row.get('scope', {}).get('host'), row.get('source', {}).get('source_id'))
-            if not all(key):
-                key += (row.get('source', {}).get('source_id'),)
+            key = _license_key(row)
             grouped.setdefault(key, []).append(row)
         self.groups = [dict(rows[0], _license_rows=rows) for rows in grouped.values()]
         self.report_groups = supplied_licenses(resolver, deployment_orders(resolver), self.groups)
@@ -110,6 +121,8 @@ class LicenseData:
             prefix = 'Information for Tech Support site - '
             if text_of(node).startswith(prefix):
                 label = 'Runtime products (PROC SETINIT)' if runtime else 'Supplied entitlement (SID)'
+                if is_lsf_sid(row):
+                    label = 'LSF ' + label
                 if not runtime and any(g.get('evidence_class') == 'sas_session' for g in self.report_groups):
                     label = 'Supplementary — ' + label
                 if runtime and len(self.resolver.hosts) > 1:
@@ -128,7 +141,7 @@ class LicenseData:
             attributes = ('site_name', 'site_number', 'platform', 'expiry_date')
             identity = [self.value(row, k).get('value') for k in attributes]
             matching = [group for group in self.report_groups if group.get('evidence_class') == 'supplied_license'
-                        and all(identity) and [self.value(group,k).get('value') for k in attributes] == identity]
+                        and not is_lsf_sid(group) and all(identity) and [self.value(group,k).get('value') for k in attributes] == identity]
             for tr in node.findall('w:tr', NS):
                 label = text_of(tr.find('w:tc', NS)).strip().rstrip(':')
                 if (len(matching) == 1 and label in {'Site Name', 'Tech Support Site Number', 'Expiration Date', 'Operating System'}
@@ -138,8 +151,7 @@ class LicenseData:
     def group(self, row):
         if row.get('_license_rows'):
             return row
-        return next((g for g in self.groups if all(g.get(k) == row.get(k) for k in
-                                                 ('order_number', 'site_number', 'platform'))), row)
+        return next((g for g in self.groups if _license_key(g) == _license_key(row)), row)
 
     def value(self, row, column):
         from .report import ACCEPTED, _source_record
@@ -400,7 +412,8 @@ class LicenseData:
             for suffix, rule in FIELDS.items():
                 if suffix == 'contracts_site_number':
                     continue
-                fields.append({'field':f"licenses[{row.get('order_number')}/{row.get('site_number')}].{suffix}",
+                family = 'LSF/' if is_lsf_sid(row) else ''
+                fields.append({'field':f"licenses[{family}{row.get('order_number')}/{row.get('site_number')}].{suffix}",
                                'order_number':row.get('order_number'), 'technical_support_site':row.get('site_number'),
                                'rule':rule, 'record':self.resolve(suffix,row)})
         return {'schema':'sas94-page-mapping-v1', 'template_page':9, 'section_id':'licensed-software-components',

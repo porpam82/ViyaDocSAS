@@ -976,9 +976,9 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     original_tables = body.findall('w:tbl', NS)
     from .document_history import prepare_document_name
     prepare_document_name(original_tables[1])
-    from .software_order import SoftwareOrderData, _order_table, hide_site_rows
+    from .software_order import SoftwareOrderData, _order_table, prepare_order_table
     size = SoftwareOrderData(resolver).resolve('software_order.depot_space_required')
-    hide_site_rows(_order_table(tree), omit_size=size['status'] == 'not_found', size=size)
+    prepare_order_table(_order_table(tree), omit_size=size['status'] == 'not_found', size=size)
     # Union the real original summary labels into the complete reusable family.
     base_summary = original_tables[10]
     existing = {normalize_field(k) for k in TAG.findall(text_of(base_summary))}

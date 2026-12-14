@@ -9,6 +9,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shlex
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from lxml import etree
@@ -79,10 +80,11 @@ def preferred_media(facts):
 
 class SoftwareOrderData:
     def __init__(self, resolver):
-        from .licensing import deployment_orders, supplied_licenses
+        from .licensing import deployment_orders, is_lsf_sid, supplied_licenses
         self.resolver = resolver
         self.installed = report_orders(resolver)
-        self.licenses = supplied_licenses(resolver, deployment_orders(resolver))
+        self.licenses = [row for row in supplied_licenses(resolver, deployment_orders(resolver))
+                         if not is_lsf_sid(row)]
         self.orders = {f.get('value') for f in self.installed} or {
             r['order_number'] for r in self.licenses if r.get('order_number')}
         self.rules = {row['field']: row for row in catalog()['fields']}
@@ -132,6 +134,9 @@ class SoftwareOrderData:
         """Resolve original evidence without applying or mutating manual answers."""
         from .report import ACCEPTED, _source_record
         rule = self.rules[key]
+        if key == 'software_order.order_description':
+            from .general_summary import SummaryData
+            return SummaryData(self.resolver).order_field('order.description.v', None)
         if key == 'software_order.customer_representative':
             # This template slot now uses the collector's customer answer by
             # explicit report-owner instruction. A licence site name is not it.
@@ -281,6 +286,48 @@ class SoftwareOrderData:
                            status='conflict', candidates=candidates)
         return None
 
+    def _same_depot(self, rows):
+        """Require the same measured path and matching order media on every owner."""
+        identities = None
+        for row in rows:
+            source = row['source']
+            command = source.get('command') or []
+            if not isinstance(command, list) or not all(isinstance(arg, str) for arg in command):
+                return []
+            try:
+                args = (shlex.split(command[0].removesuffix('; allocated size, no symbolic-link traversal'))
+                        if len(command) == 1 else command)
+            except ValueError:
+                return []
+            flag = '-sh' if row['key'].endswith('_human') else '-sk'
+            if len(args) != 3 or args[:2] != ['du', flag] or not args[2].startswith('/'):
+                return []
+            roots = {}
+            for fact in self.resolver.facts_by_key({'order.number'}):
+                ref = fact.get('source', {})
+                order = fact.get('value')
+                if (fact.get('status') != 'confirmed' or fact.get('evidence_class') != 'software_order'
+                        or order not in self.orders or not ref.get('source_id')
+                        or not re.fullmatch('[a-f0-9]{64}', ref.get('sha256') or '')
+                        or ref.get('hash_basis') != 'source_content'
+                        or not row['scope'].get('source_group')
+                        or fact['scope'].get('source_group') != (
+                            row['scope']['source_group'] + ':' + str(Path(ref.get('path') or '').parent))
+                        or ref.get('path') != f'{args[2]}/order_data/{order}/order.xml'):
+                    continue
+                origin = ref.get('sanitized_from') or ref
+                roots[(ref['path'], origin['sha256'], ref['sha256'])] = fact
+            if len(roots) != len({key[0] for key in roots}):
+                return []
+            if identities is None:
+                identities = {key: [f] for key, f in roots.items()}
+            elif roots.keys() != identities.keys():
+                return []
+            else:
+                for key, fact in roots.items():
+                    identities[key].append(fact)
+        return [f for group in identities.values() for f in group]
+
     def depot_usage(self):
         """Use observed occupied space in this slot, never a minimum-size claim.
 
@@ -313,10 +360,16 @@ class SoftwareOrderData:
             if not accepted:
                 continue
             contexts = {(r['scope']['host'], json.dumps(r.get('source', {}).get('command'), sort_keys=True)) for r in accepted}
-            if len(set(values)) != 1 or len(contexts) != 1:
+            media = self._same_depot(accepted) if len(contexts) > 1 else []
+            captures = {row['scope'].get('source_group') for row in accepted}
+            sizes = {f['value']['allocated_bytes'] for f in self.resolver.facts_by_key({'sas.paths.depot_size_bytes'})
+                     if media and f['scope'].get('source_group') in captures and f.get('status') in ACCEPTED
+                     and f.get('evidence_class') == 'live_system' and isinstance(f.get('value'), dict)
+                     and f['value'].get('complete') is True and type(f['value'].get('allocated_bytes')) is int}
+            if len(set(values)) != 1 or len(sizes) > 1 or (len(contexts) != 1 and not media):
                 return missing('Multiple depot measurements require an explicit order/depot selection; sizes are not summed.',
                                status='conflict', candidates=[{'value':r['value'], 'source':r.get('source')} for r in accepted])
-            return _source_record(values[0] + ' (occupied)', accepted,
+            return _source_record(values[0] + ' (occupied)', accepted + media,
                                   derivation=self.rules['software_order.depot_space_required']['rule'])
         return None
 
@@ -360,6 +413,22 @@ def hide_site_rows(table, *, license_block=False, omit_size=False, size=None):
             table.remove(row)
 
 
+def prepare_order_table(table, *, omit_size=False, size=None):
+    """Reuse the controlled Order Date formatting for the additional T05 field."""
+    from .report import NS
+    hide_site_rows(table, omit_size=omit_size, size=size)
+    rows = {text_of(row.find('w:tc', NS)).strip().rstrip(':'): row
+            for row in table.findall('w:tr', NS)}
+    if 'Order Description' in rows:
+        return
+    row = deepcopy(rows['Order Date'])
+    for p, value in zip(row.findall('w:tc/w:p', NS),
+                        ('Order Description:', '{{software_order.order_description}}'), strict=True):
+        p.attrib.pop('{http://schemas.microsoft.com/office/word/2010/wordml}paraId', None)
+        replace_range(p, 0, len(text_of(p)), value)
+    rows['Order Date'].addnext(row)
+
+
 def _order_table(tree):
     from .report import NS
     tables = [t for t in tree.find('w:body', NS).findall('w:tbl', NS)
@@ -398,7 +467,10 @@ def revise_software_order(bundle, base_docx, output_docx, *, manual_answers=None
     records = {f['field']: f['record'] for f in mapping['fields']}
     omit_size = records['software_order.depot_space_required']['status'] == 'not_found'
     hide_site_rows(target, omit_size=omit_size, size=records['software_order.depot_space_required'])
-    hide_site_rows(prototype, omit_size=omit_size, size=records['software_order.depot_space_required'])
+    prepare_order_table(prototype, omit_size=omit_size, size=records['software_order.depot_space_required'])
+    if not any(text_of(tr.find('w:tc', NS)) == 'Order Description:' for tr in target.findall('w:tr', NS)):
+        row = next(tr for tr in prototype.findall('w:tr', NS) if 'software_order.order_description' in text_of(tr))
+        target.insert(prototype.index(row), deepcopy(row))
     if not omit_size and len(target.findall('w:tr', NS)) == len(prototype.findall('w:tr', NS))-1:
         row = next(tr for tr in prototype.findall('w:tr', NS) if 'software_order.depot_space_required' in text_of(tr))
         target.insert(prototype.index(row), deepcopy(row))

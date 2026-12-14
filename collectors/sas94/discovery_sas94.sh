@@ -354,7 +354,8 @@ report_file_allowed() {
       [ "${2:-}" = inventory ]; return;;
     *.jar|*.class|*.so|*.so.*|*.dll|*.a|*.o|\
     *.crt|*.cer|*.pem|*.der|*.key|*.jks|*.p12|*.pfx|*.kdb|*.stash|\
-    credentials*.properties|gfsecurity.properties|tomcat-users.xml|metaparms.sas|\
+    credentials*.properties|credentials.xml|password*.properties|passwd|shadow|gshadow|.netrc|.pgpass|\
+    *.keytab|*.keystore|*.jceks|*.pkcs12|gfsecurity.properties|tomcat-users.xml|metaparms.sas|\
     adminusers.txt|trustedusers.txt) return 1;;
   esac
   case $rf_lower in
@@ -1752,6 +1753,9 @@ confirm_discovered_components() {
     fi
   done < "$S94_PRIVATE/discovery-preview"
   collection_summary
+  if [ "$FILE_CONTENT" = original ]; then
+    say 'O pacote inclui fontes de configuração e saídas de comandos. Pode conter dados sensíveis. Mantenha-o privado.'
+  fi
   if [ "$YES" = no ]; then
     [ "$NONINTERACTIVE" = no ] || fail 'Modo não interativo exige --yes para iniciar.'
     yes_no_prompt 'Iniciar a recolha? [S/n]: ' yes

@@ -1,11 +1,11 @@
-# Começar — SAS 9.4 Collector v5.2.62
+# Começar — SAS 9.4 Collector v5.2.63
 
-Copie `SAS94_Collector_v5.2.62.tar.gz` para cada servidor SAS e execute na pasta
+Copie `SAS94_Collector_v5.2.63.tar.gz` para cada servidor SAS e execute na pasta
 onde colocou o arquivo:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.62.tar.gz &&
-cd SAS94_Collector_v5.2.62 &&
+tar -xzf SAS94_Collector_v5.2.63.tar.gz &&
+cd SAS94_Collector_v5.2.63 &&
 sh collect_sas94.sh
 ```
 
@@ -34,13 +34,12 @@ SAS necessários e gera o Deployment Registry automaticamente. Não precisa de
 executar os programas individualmente.
 
 No fim, abra `reports/RELATORIO_RECOLHA.txt` dentro da pasta de resultados.
-O modo padrão guarda projeções técnicas filtradas e os respetivos caminhos,
-hashes e limitações. Conserva apenas as capturas originais de identidade
-validadas de `uname -n`, `hostname -s` e `hostname -f`, necessárias para identificar o servidor.
-`reports/COMANDOS.txt` mostra o que foi executado e onde está a saída.
-A aplicação valida e processa o pacote; não precisa de ler JSONL manualmente.
-O modo explícito `--file-content original` mantém a compatibilidade com cópias
-integrais, que podem conter credenciais; mantenha esses arquivos privados.
+O modo padrão guarda fontes atuais autorizadas e saídas de comandos para
+análise na aplicação. Mantenha os arquivos privados, mesmo após a filtragem
+de credenciais. Consulte `reports/collected-files.txt` para distinguir originais,
+cópias filtradas, projeções restritas e omissões. Consulte `reports/COMANDOS.txt`
+para verificar comandos e saídas. O modo opcional `--file-content extracts`
+pode perder informação necessária para análises futuras.
 
 Carregue diretamente na aplicação o `.tar.gz` completo gerado (`.tar` quando
 gzip não está disponível). Uma recolha parcial pode conter informação
@@ -49,7 +48,7 @@ gzip não está disponível). Uma recolha parcial pode conter informação
 O ficheiro `.tar.gz.sha256` é opcional. Se o copiou, pode verificar o arquivo com:
 
 ```sh
-sha256sum -c SAS94_Collector_v5.2.62.tar.gz.sha256
+sha256sum -c SAS94_Collector_v5.2.63.tar.gz.sha256
 ```
 
 Não execute essa verificação se não tiver copiado o ficheiro `.sha256`.

@@ -146,3 +146,50 @@ def test_existing_shell_projection_collects_licence_fields_and_product_names():
     assert licences and licences[0]['site_number']=='12345678'
     assert licences[0]['expiry_date']=='2026-12-14'
     assert 'SAS Metadata Server' in output
+
+
+def test_lsf_and_sas_same_site_and_platform_are_separate(tmp_path):
+    from app.platforms.sas94.software_order import SoftwareOrderData
+    bundle = data(tmp_path)
+    inv = bundle['inventories']
+    lsf = deepcopy(inv['licenses'][0])
+    lsf['source'].update(path='/media/sid_files/LSF94_example.txt', source_id='lsf-copy')
+    lsf.update(evidence_class='supplied_license', expiry_date='2021-04-02')
+    inv['licenses'].insert(0, lsf)
+    resolver = Resolver(bundle,{})
+    model = LicenseData(resolver)
+    assert len(model.report_groups) == 2
+    fields = [item['field'] for item in model.mapping()['fields']]
+    assert len(fields) == len(set(fields)) and any('licenses[LSF/' in key for key in fields)
+    assert not model.products(lsf)[0]['value']
+    product = deepcopy(inv['licensed_products'][0])
+    product.update(source=lsf['source'], name='Independent LSF product', field_sources={})
+    inv['licensed_products'].append(product)
+    from app.platforms.sas94.cover import CoverData
+    assert 'Independent LSF product' in {row['value'] for row in CoverData(resolver).products}
+    assert [r['value'] for r in model.products(lsf)] == ['Independent LSF product']
+    assert [r['value'] for r in model.products(inv['licenses'][1])] == ['Base SAS','SAS Metadata Server']
+    assert SoftwareOrderData(resolver).resolve('software_order.expiration_date')['value']=='2026-12-14'
+
+
+def test_shared_product_letters_retain_separate_family_sources_and_unique_cover(tmp_path):
+    from app.platforms.sas94.cover import CoverData
+    from app.platforms.sas94.licensing import is_lsf_sid
+
+    data(tmp_path)
+    (tmp_path/'LSF94_example.txt').write_text(SID.replace("EXPIRE='14DEC2026'", "EXPIRE='01JAN2000'"))
+    bundle = analyze_sources(tmp_path, client='Example Customer', environment='TEST')
+    resolver = Resolver(bundle, {})
+    model = LicenseData(resolver)
+    assert {is_lsf_sid(g) for g in model.report_groups} == {True, False}
+    assert len(model.report_groups) == 2
+    names = ['Base SAS', 'SAS Metadata Server']
+    for group in model.report_groups:
+        filename = 'LSF94_example.txt' if is_lsf_sid(group) else 'SAS94_test.txt'
+        source = next(s for s in bundle['sources'] if s['path'].endswith(filename))
+        products = model.products(group)
+        assert [p['value'] for p in products] == names
+        for product in products:
+            assert {(s['source_id'], s['sha256']) for s in product['sources']} == {
+                (source['id'], source['sha256'])}
+    assert sorted(p['value'] for p in CoverData(resolver).products) == names

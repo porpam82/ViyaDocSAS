@@ -13,7 +13,7 @@ CONFIG_PARSER_MODES = frozenset({
     'cfg', 'properties', 'response', 'xml', 'registry_text', 'registry_history',
     'registry_xml_history', 'sid', 'sas', 'pam', 'grid', 'httpd', 'postgresql',
     'pg_hba', 'pg_ident', 'limits', 'nsswitch', 'shell_env', 'startup',
-    'service_control', 'java_wrapper', 'none',
+    'service_control', 'java_wrapper', 'none', 'commercial', 'order_summary',
 })
 SYSTEM_FILE_MODES = frozenset({'os', 'cpu', 'memory', 'interfaces', 'manufacturer', 'model'})
 SYSTEM_PARSER_MODES = frozenset({'os', 'cpu', 'memory', 'interfaces', 'scalar', 'lscpu', 'df',
@@ -67,6 +67,13 @@ def _run_parser(raw, entry, script, mode, *, timeout, variables=None, auxiliary=
         'S94_COLLECTED_AT': source['collected_utc'],
         'S94_SOURCE_BYTES': str(len(raw)),
     }
+    if mode in {'commercial', 'order_summary'}:
+        path = Path(identity)
+        folder, names = (('order_data', {'order.xml', 'order_ext.xml'}) if mode == 'commercial'
+                         else ('install_doc', {'soi.html', 'ordersummary.html'}))
+        if path.parent.parent.name != folder or path.name not in names:
+            raise ValueError('Commercial parser requires a matching media path')
+        environment['S94_EXPECTED_ORDER'] = path.parent.name
     variables, auxiliary = variables or {}, auxiliary or {}
     if (set(variables) - {'S94_KEY', 'S94_VALUE', 'S94_STATUS', 'S94_CLASS', 'S94_LOCATOR'}
             or set(auxiliary) - {'S94_LINKS_FILE', 'S94_PROCESS_LINKS'}):

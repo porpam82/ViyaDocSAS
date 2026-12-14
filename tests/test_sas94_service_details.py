@@ -100,7 +100,8 @@ def test_dependency_guidance_preserves_functional_qualification_and_review_state
     assert row['depends_on']['status']=='inferred' and row['depends_on']['highlight']
 
 
-def test_portable_collector_exports_actual_service_options_and_keeps_scripts_unexecuted(tmp_path):
+@pytest.mark.parametrize('content', ['original', 'extracts'])
+def test_portable_collector_exports_actual_service_options_and_keeps_scripts_unexecuted(tmp_path, content):
     from tests.test_sas94_shell_entry import run, package, tools_path
     from app.platforms.sas94.remaining_data import RemainingData
     from app.platforms.sas94.report import Resolver
@@ -113,12 +114,16 @@ def test_portable_collector_exports_actual_service_options_and_keeps_scripts_une
         p.write_text(SCRIPT+f'\ntouch {marker}\nPASSWORD=PRIVATE_SENTINEL\n')
     (config/'sas.servers').write_text(controller(str(paths[0])))
     result,destination=run(tmp_path,'--roles','auto','--config-root',config,'--sas-home',home,'--skip-sas',
+                           '--file-content',content,
                            tools=tools_path(tmp_path,optional=('sha256sum',)),timeout=90)
     assert result.returncode==0,result.stderr
     directory,archives,bundle=package(destination)
     assert archives and bundle['package_verification']['verified'] and not marker.exists()
     assert 'PRIVATE_SENTINEL' not in json.dumps(bundle)
     actual=bundle['inventories']['service_actions']
+    if content == 'original':
+        assert all(r['source']['sanitized_from']['sha256'] != r['source']['sha256'] for r in actual)
+        assert all(b'PRIVATE_SENTINEL' not in (directory/('ficheiros'+str(p))).read_bytes() for p in paths)
     assert {r['source']['path'] for r in actual}==set(map(str,paths))
     assert all(r['record_scope']=='declared_argument_case_labels' for r in actual)
     rows=RemainingData(Resolver(bundle,{})).services(bundle['hosts'][0]['hostname'])

@@ -269,3 +269,24 @@ def test_empty_original_index_preserves_legacy_package_behavior(tmp_path):
     data[shell_collection.ORIGINAL_INDEX] = b''
     collected, _ = shell_collection.read_shell_collection(directory(tmp_path / 'package', seal(data)))
     assert any(row['key'] == 'system.memory_bytes' for row in collected['facts'])
+
+
+@pytest.mark.parametrize('tamper', ['source', 'derivative', 'copy_flag', 'size'])
+def test_sanitized_binding_is_checked_before_parsing(tmp_path, tamper, monkeypatch):
+    body=b'-MEMSIZE 4G\n'
+    data=originals([(SOURCE,'cfg',body)])
+    inv=json.loads(data['evidence/files.jsonl'])
+    idx=json.loads(data[shell_collection.ORIGINAL_INDEX])
+    ref=inv.pop('original_content')
+    ref.update(format='sanitized',original_copy=False,sha256=digest(body),bytes=len(body))
+    idx['sanitized_from']=dict(sha256='a'*64,bytes=len(body)+10)
+    inv.update(content_status='sanitized',sanitized_content=ref,**idx['sanitized_from'])
+    if tamper=='source':inv['sha256']='b'*64
+    if tamper=='derivative':ref['sha256']='b'*64
+    if tamper=='copy_flag':ref['original_copy']=True
+    if tamper=='size':idx['sanitized_from']['bytes']+=1
+    data['evidence/files.jsonl']=jsonl([inv])
+    data[shell_collection.ORIGINAL_INDEX]=jsonl([idx])
+    monkeypatch.setattr(shell_collection,'parse_original',lambda *a,**kw:pytest.fail('parsed invalid copy'))
+    with pytest.raises(ValueError,match='inventory reference|reference size'):
+        shell_collection.read_shell_collection(directory(tmp_path/'package',seal(data,True)))

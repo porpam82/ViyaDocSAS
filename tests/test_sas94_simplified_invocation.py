@@ -37,12 +37,13 @@ def test_default_invocation_inherits_site_environment_and_includes_each_query_on
     monkeypatch.setattr(shell, 'environment', inherited_environment)
     executable, trace = shell.make_fake_sas(tmp_path, mode='clean_success')
     code, transcript, output, hidden = shell.interactive(
-        tmp_path, fake=executable, cli_args=('--file-content', 'original'))
+        tmp_path, fake=executable, bare=True)
     assert code == 0, transcript
     assert hidden is True
     directory, archives, bundle = shell.package(output)
     assert bundle['package_verification']['verified']
     assert json.loads((directory / 'collection.json').read_text())['file_content'] == 'original'
+    assert 'Mantenha-o privado.' in transcript
     assert Counter((trace / 'invocations.txt').read_text().splitlines()) == {'runtime': 1, 'metadata': 1}
     for phase, name in [('runtime', 'Collect-SAS94-Runtime.sas'), ('metadata', 'Collect-SAS94-Metadata.sas')]:
         argv = argv_for(trace, phase)

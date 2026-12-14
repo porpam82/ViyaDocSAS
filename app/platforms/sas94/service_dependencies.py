@@ -63,7 +63,7 @@ def apply_documented_dependencies(model, host, rows):
         extra = {}
         if name == WEB and row['script'].get('value') and hasattr(model,'_service_members'):
             for target, refs in configured_targets(model,row,host):
-                extra.setdefault(target,refs)
+                extra.setdefault(target, []).extend(refs)
             if extra:
                 previous = rec('SAS prerequisite: '+CACHE,[*sources,installed[CACHE]],
                                'Original guide entry.') if CACHE in installed else dependency
@@ -97,7 +97,10 @@ def apply_documented_dependencies(model, host, rows):
         row['depends_on']['remote_prerequisites'] = [target for target in required if target not in local]
         row['depends_on'].update(mapping_basis='sas94_documented_dependencies', documentation=GUIDE, runtime_tested=False)
         if extra:
-            row['depends_on'].update(configured_targets=list(extra),previous_identity=previous,
+            explicit = [name for name, refs in extra.items() if any(
+                ref.get('source', {}).get('path', '').endswith('/startup.prerequisites') for ref in refs)]
+            row['depends_on'].update(configured_targets=list(extra), startup_prerequisites=explicit,
+                                     previous_identity=previous,
                 derivation='Configured service endpoints plus applicable SAS guidance. Startup sequence unverified.')
 
 
@@ -112,7 +115,40 @@ def configured_targets(model, row, host):
 
     def target(name, owner):
         return [s for h, services in model._service_members.items() if model.scope.belongs(owner,h)
-                for s in services if s['type'].get('value')==name and s['script'].get('value')]
+                for s in services if (s['type'].get('value') or '').split(': ',1)[0]==name and s['script'].get('value')]
+
+    # Resolve each configured endpoint against an installed service and an
+    # independently recorded port on its owner. No reference port defaults.
+    from .port_rules import RULES
+    prerequisite_path = path.removesuffix('server.xml') + 'startup.prerequisites'
+    for f in index.get('prerequisite', []):
+        if (f['source']['path'] != prerequisite_path or not model.scope.belongs(f['scope']['host'], host)
+                or not re.fullmatch(r'[0-9a-f]{64}', f['source'].get('sha256') or '')):
+            continue
+        endpoint = f['value']
+        description = endpoint['name']
+        if description.startswith('The database server for '):
+            candidates = [(r['product'], r['key']) for r in RULES if r['purpose'] == 'Database endpoint']
+        elif description == 'SAS Web Server':
+            candidates = [('SAS Web Server Configuration', r['key']) for r in RULES
+                          if r['product'] == description]
+        elif description in {CACHE, 'SAS JMS Broker'}:
+            purpose = 'Cache locator' if description == CACHE else 'JMS broker'
+            candidates = [(description, r['key']) for r in RULES if r['purpose'] == purpose]
+        else:
+            continue
+        matched = {}
+        for name, key in candidates:
+            services = [s for s in target(name, endpoint['host'])
+                        if s['type'].get('status') in model.scope.accepted and s['script'].get('status') in model.scope.accepted]
+            ports = [p for p in model.r.facts_by_key({'configuration.' + key})
+                     if model.scope.belongs(endpoint['host'], p['scope']['host'])
+                     and p['evidence_class'] == 'file_configuration']
+            if (len(services) == 1 and ports and all(p['status'] == 'confirmed'
+                    and str(p['value']) == endpoint['port'] for p in ports)):
+                matched[name] = [f, *ports, services[0]['type']]
+        if len(matched) == 1:
+            yield next(iter(matched.items()))
 
     web = 'SAS Web Server Configuration'
     for connector, member, contexts in pairs:

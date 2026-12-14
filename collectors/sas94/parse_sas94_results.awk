@@ -596,7 +596,7 @@ function rs_setinit_products(text, line,    clean,value,name,date,cpu,i,key) {
     cpu=clean;sub(/^.*\(CPU /,"",cpu);sub(/\)$/,"",cpu)
     value=clean;sub(/[ \t]+\(CPU [A-Za-z][A-Za-z0-9_-]*\)$/, "", value)
     date=substr(value,length(value)-8);name=substr(value,4,length(value)-12);name=rs_trim(name)
-    if (length(name)>256 || length(cpu)>64 || name !~ /^[A-Za-z0-9][A-Za-z0-9 .,\/&()_+:-]*$/ || !safe(name) || !rs_setinit_date(date)) {
+    if (length(name)>256 || length(cpu)>64 || (name !~ /^[A-Za-z0-9][A-Za-z0-9 .,\/&()_+:-]*$/ && name != "SAS/SHARE*NET") || !safe(name) || !rs_setinit_date(date)) {
         rs_setinit_problem("setinit_unsupported_product_fields",line);return
     }
     if (++rs_setinit_product_lines>4096) {rs_setinit_problem("setinit_product_count_limit",line);return}

@@ -193,3 +193,9 @@ def test_uname_fqdn_needs_original_paired_installer_short_name(tmp_path, configu
     originals = identity_sources([inputs], bundle, tmp_path / 'captures')
     result = build_identity_manifest(bundle, originals, tmp_path / 'verified')
     assert result['status'] == ('ready' if configured == fqdn else 'incomplete')
+    for row in facts:
+        if row['source']['file'] == str(path):
+            row['source']['sanitized_from'] = {'sha256': 'c'*64, 'bytes': path.stat().st_size+10}
+    filtered = _adapt_collection(dict(schema='sas94-collection-v1', client='Synthetic', environment='TEST',
+        hostname=fqdn, collected_utc='2026-12-10T12:00:00Z', facts=facts), dict(path='test.json', sha256='a'*64))
+    assert build_identity_manifest(filtered, originals, tmp_path / 'filtered')['status'] == 'incomplete'

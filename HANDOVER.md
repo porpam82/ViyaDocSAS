@@ -1,4 +1,198 @@
-# ViyaDocSAS handover · 13 December 2026
+# ViyaDocSAS handover · 14 December 2026
+
+## Collector 5.2.63 · approved release candidate
+
+The owner approved source preservation and publication after the focused
+checks and release CI. Use release/sas94-5.2.63 and fast-forward main to the
+same tested commit on success. Verify Actions for both refs and the Coolify
+deployment against that SHA. See the run and deployment histories for final
+publication status. The records below for 23b0be3 refer to 5.2.62 only.
+Keep the pre-existing untracked Single Machine results directory private.
+
+Prepublication replay of the current inputs confirmed a missing T05 row.
+Full and targeted paths now use the Order Date formatting for Order Description
+and the existing matched installed-order resolver. Verified the isolated T05
+value against all three summaries and 18 references. Each of the two supplied
+families independently lists the same 27 distinct products with identical
+product dates. Checked the three source IDs, paths and SHA-256 per product
+per family. No cross-family borrowing. Each name occurs once on the cover.
+These are supplied letters, not evidence of additional active products.
+The source projections cannot establish the omitted raw SID contents.
+No further customer collection or complete customer document authorised.
+
+Focused validation in the offline parity container passed 472 behaviour cases
+with 19 deselected and 243 specification traceability checks. No skips in
+either final run. Logs are `verified` and `trace` in the private directory below.
+Covered bare invocation with simulated SAS, legacy modes, source protection,
+tamper rejection, service controls on GNU and BusyBox AWK, identity and
+isolated Word cells. The BusyBox screen failure in the earlier run was fixed
+by escaping the slash in the URL expression. See `fragmentout2` and `out3`
+for current private replay. Shell syntax, distribution contents and diff
+whitespace checked. Do not equate these checks with a release run.
+
+### Evidence checked
+
+The requested v1 DOCX and all three unchanged 5.2.62 Pre-production inputs
+are now available privately under the operator's home. Exact filenames and
+SHA-256 are in ~/viya-validation-private/review62-*/log. This directory also
+holds the local validation scripts and results. Keep it private. Read the
+existing Word XML, imported and consolidated all three packages (175,598
+facts), then checked T05, licence, custom, service and URL fragments with
+source IDs and digests. No separate production job answers or mapping supplied.
+Do not use the historical 5.2.58 comparison as current evidence.
+
+* All three packages used extracts. SOI retained only the number. The order
+  extensions and order summary did not supply the missing date. The number,
+  order description in each machine summary and ship revision already appear.
+  Web authentication is populated but highlighted. The logo is the approved
+  missing-image placeholder. Preserve fallback and publication rules.
+* The supplied Word shows yellow gaps for date, expiry and occupied Depot
+  size. Equal live measurements were rejected across owners. The server now
+  checks matching media, command scope, path and measurements. It recovers
+  occupancy and SAS expiry from these archives. LSF and SAS Grid observations
+  collided on order/site/platform. Both now retain separate 27-product groups
+  and sources. The supplied cover catalogue remains complete.
+* Both observed runtime expiries were present. Metadata has three products.
+  Compute lost its entire list at unsupported product line 29. No current
+  SETINIT log survived to prove the exact spelling. Historical SHARE*NET
+  explains a reproducible parser difference, not a current product count.
+* All six WAS prerequisite files have inventory hashes and sizes but no
+  payload (partial, not_exported, no_supported_fields). Only Cache Locator
+  was supported in the current rows. Five independent local lab files supplied
+  22 real host/port/timeout/description rows. All parsed. The customer syntax,
+  dependencies and execution order remain unverified.
+* Current replay gives 3/11/14 services and 3/4/6 custom rows in Metadata,
+  Compute and Middle Tier order. Six heap rows retain highlights. No active
+  instruction inventory survived. Agent verbs include stat without proof
+  of up. LSF has seven operands, no verified execution user and blank
+  dependencies. Proxy and port observations lack a verified connector for
+  the internal Theme Designer and Flex links. No environment change proved.
+
+### Implementation and continuation
+
+* The bare command reuses original-file packaging with unchanged selection
+  scope, live probes and bounds. Legacy extracts remain explicit. Server import
+  verifies paths, inventory, bytes and SHA-256 before processing. Commercial
+  XML/HTML use the matched-order importer. The shared AWK grammar accepts
+  literal SAS/SHARE*NET. Existing service and routing gates remain in force.
+* Distinguish original, sanitized, sanitized_fields and not_exported. Verify
+  derivative bytes against their own digest and cross-check reported source
+  size/hash against inventory. No completeness or original-identity claim
+  from redacted bytes. Wizard, backup INI, agent selector and selected helper
+  projections remain restricted. Process arguments stay private. Screens
+  can miss unfamiliar secrets or withhold ambiguous content. Keep archives
+  restricted and retain independent document confidentiality validation.
+* Reprocess existing archives first. For unresolved findings seek only matching
+  current sources with path, host, capture and SHA-256. Prioritise the complete
+  Compute runtime result group including setinit.log and status, explicit
+  commercial order date, six prerequisite files, relevant usermods, agentadmin.sh,
+  LSF account evidence and matching web connector/proxy files. Check retained
+  private job artefacts and scoped answers before requesting anything. The
+  order email and logo are optional. No blanket customer rerun is justified.
+* See REPORT_RULES and ACCEPTANCE_MATRIX for reopened items. Confirm any
+  available new sources privately. Complete generation, formatting, Microsoft
+  Open XML, original identity, diagram, PDF and native Word review still
+  require the later delivery phase and separate report approval.
+
+## Recovery and evidence preservation review · investigation only
+
+Supersedes "local only" below for publication status. Local and GitHub main
+match `23b0be3807aca2d150afadfaec047398f6c39fd3`. Word v3 and Collector
+5.2.62 landed in d82f0fc, followed by 6a63ad9 and 23b0be3. GitHub release
+49210355873 and main 49215884230 both succeeded at that SHA. Both logs show
+4,704 passed, 9 skipped, 3 deselected and 3 warnings. Microsoft Open XML
+steps succeeded. Coolify webhook dzuxyjjjagr1cfj0aifzkxu3 finished at that
+SHA. Health rechecked HTTP 200. Previous session recorded HTTP 200 for the
+5.2.62 attachment. The authenticated package is built by app/collector_download.py
+from bundled files. Local dist ending at 5.2.61 is stale. No fresh authenticated
+download. Preserve the existing untracked Single Machine results directory.
+Only this handover edited. No collection, generation, suite, commit, push or deploy.
+
+### Evidence boundary
+
+Only the three older 5.2.58 original-mode customer archives were found under
+`~/private-collections/<customer>/`. Existing private v3 field audit, paths and
+fragment checks are under `~/viya-validation-private/v3-*/`. Do not commit any
+of these. Rechecked old command output, runtime product lines, Grid SID and
+original script/route coverage. Older measurements and counts below remain
+historical. Old discovery lists an LSF SID name but the corresponding bytes
+were absent. A SAS Grid SID original with dated product rows was present.
+
+Obtain privately the exact published v1 DOCX identified by the owner and
+the three unchanged 5.2.62 Pre-production uploads (Metadata, Compute/Grid,
+Middle Tier) from the same job. No such local set found. Preserve any job
+mapping, scoped answers, manifest hashes and warnings. Do not request a new
+run first. The reported extracts, number-only SOI, six omissions, release,
+expiry, resources, provider, operands, missing fields, internal link and logo
+are unverified on this version. No customer change or Word regression proven.
+Keep C05–07, C09–10, C12–19 and C23 under review. Existing C04 Word review
+and all other gates stand. Matrix edits deferred by handover-only instruction.
+
+### Confirmed mechanisms in 23b0be3
+
+* Filtered facts existed at first checkpoint 8c6b7d1. 26e385b added readable
+  .extrato.txt on 16 November UTC. ff9e20f introduced the two modes that day,
+  default original. 6f38c03 switched to extracts on 11 December without changing
+  5.2.58. Inspect collection.json, not just version. December 10 owner requests
+  preferred sufficient excerpts and sanitized projections for sensitive files.
+  No explicit blanket field-only mandate found. docs/AI_INDEPENDENT_RUNTIME.md
+  and Collector README document the decision. The web page gives the bare command.
+* Under collectors/sas94, collect_sas94.sh:996–1016,1792–1826 writes selected
+  AWK facts. render_sas94_report.awk:301 labels readable derivatives. Status
+  alone yields no payload. parse_sas94_files.awk:249 accepts just seven named
+  host:port keys for startup.prerequisites. No match explains no_supported_fields,
+  partial, parser_reports_incomplete_or_unavailable_fields and not_exported.
+  test_sas94_current_controls uses one supported syntax. Check all six C19.4
+  paths separately. No dedicated prerequisite-to-target join found in
+  service_dependencies.py. Keep guide, installed service and configured route
+  proof distinct. Only verified original routes feed web_routes.py and the
+  proxy fallback. shell_collection.py also checks agentadmin.sh bytes for stat up.
+  LSF needs its own execution evidence and blank dependencies.
+* original copies bounded eligible snapshots with literal paths under ficheiros/,
+  including usermods, prerequisites, ordinary configs, controls and selected SID.
+  gerados/ holds bounded command and SAS outputs. evidence/original-files.jsonl
+  indexes them. app/platforms/sas94/shell_collection.py validates and delegates
+  to original_files.py, raw_system.py and raw_sas_results.py using trusted AWK.
+  Preserve extracts-only live path probes at collect_sas94.sh:2292–2320.
+  Preserve discovery, safety, historical and inventory exclusions and limits.
+* de10901 deliberately projects order.xml, order_ext.xml, soi.html and
+  ordersummary.html even in original. See collect_sas94.sh:1794, README and
+  test_sas94_automatic_resources. Commercial modes also lack original import
+  registration. f_order_summary requires matching order and explicit adjacent
+  cells. Check matched XML first. Email optional. Keep Installation Key withheld.
+  Wizard paths, backup INI and selected agent helpers also remain filtered.
+  Both modes support du -sh then -sk. Check MEASURE_DEPOT, command completion,
+  facts and answers. SoftwareOrderData.depot_usage rejects multiple host/command
+  contexts even at equal size. report.py:981 omits not_found, conflicts can show.
+* d82f0fc fixes the literal asterisk product only in the server's private AWK
+  adaptation and licensing.py. Collector parse_sas94_results.awk:599,620–625
+  still suppresses the entire product list on that line. Runtime expiry can
+  survive. test_sas94_word_v3 covers original log parsing. LicenseData and
+  SoftwareOrderData group supplied observations by order/site/platform without
+  family. Check source IDs, platform, status, products and EXPIRE separately.
+  Conflicts can suppress supplied products and order expiry. A filename proves
+  neither entitlement nor application. Keep installed components independent.
+
+### Approval needed before implementation
+
+1. Trace the saved job from inventory and actual members through source ID,
+   SHA-256, parser, resolution, answers and final Word cells including highlights
+   and order. Reanalyse retained inputs before seeking only missing current
+   evidence. Never splice in older values. Logo absence remains non-blocking.
+2. Reuse the original channel for approved current sources. Keep discovery and
+   read-only probes bounded. Preserve safe bytes independent of field support.
+   Keep credential/key stores excluded. Existing 0700/0600 and integrity checks
+   cannot prevent embedded secrets, licence material or sensitive output.
+   Approve per-source handling first. Withhold prohibited material, explicitly
+   identify any sanitized copy with its own digest and record every omission.
+3. Add bounded commercial import with verified order binding. Centralize report
+   interpretation on the server, separate licence families, verify prerequisites
+   against installed targets and retain historical extracts/original readers.
+   Keep the same scope, deterministic templates and C01–C29. Cover bare command,
+   both legacy modes, confidentiality, failures and resolved cells before a
+   default switch. Update tests including default_safe_collection, simplified_invocation
+   and original_export, guides and matrix with approval. Record automated checks,
+   Microsoft Word review and owner acceptance separately. No rewrite proposed.
 
 ## Approved follow-up · local only · Collector 5.2.62
 

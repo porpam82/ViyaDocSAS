@@ -1,6 +1,6 @@
 # SAS 9.4 consolidated acceptance matrix
 
-Normative supplement to [Report Rules](REPORT_RULES.md), 13 December 2026.
+Normative supplement to [Report Rules](REPORT_RULES.md), 14 December 2026.
 IDs follow the owner's consolidated review. All rows apply to Single Machine,
 Multi-Tier, Grid including additional nodes, and combined roles unless the
 scope column restricts them. A component applies only on its evidenced owner.
@@ -11,6 +11,27 @@ synthetic or private field checks. Visual means implemented with Word review
 pending. Retained means existing behaviour reused without fresh full validation.
 Open and gap identify outstanding work and missing evidence respectively.
 No row signifies final owner acceptance.
+
+## Private source preservation · 14 December 2026
+
+This update supersedes earlier status statements for these IDs. The owner
+approved the architecture. Word review and report acceptance remain open.
+Current checks used the supplied v5.2.62 DOCX, its three extracts archives,
+isolated template fragments and focused tests. Historical observations remain
+separate. No new complete document was generated.
+
+| IDs | Implementation and checks | Current disposition |
+|---|---|---|
+| C03, C24, C26–C29 | collect_sas94.sh, protect_sas94_source.awk, shell_collection, original_files, evidence, host_identity. Bare invocation, original_export/import, default_safe_collection, raw_capture, simplified_invocation, identity manifest and traceability checks | Original mode by default. Separate hashes for protected copies. Original identity and delivery gates retained. Private handling and inspection still necessary |
+| C05–C07 | licensing, software_order, raw_sas_results and shared parse_sas94_results.awk. licensing, setinit_products, software_order, automatic_resources and word_v3 | Reopened. Identical cross-host occupancy and SAS expiry resolve. SAS and LSF blocks separate, complete supplied cover rule retained. Number, T05 and summary descriptions and revision verified in fragments. Identical supplied lists checked by source ID and hash with unique cover names. Explicit date and one runtime product section unavailable. Logo absence remains nonblocking |
+| C09–C10 | general_summary, installation_distribution, live path probes and original-mode command import. general_summary, raw_system and automatic_resources | Reopened. Preserve measured and selected paths, inferred highlights and applied versus supplied status. Global web authentication remains inferred |
+| C12–C18 | configuration_baseline, key_configuration and shell_collection. default_safe_collection, custom_configuration_snapshot_scope and word_v3 | Reopened. No deletion, completeness or Xms absence inferred from a derivative. Heap highlights checked. Missing active source text limits change identification. No private baseline promoted |
+| C19.1–4 | service_details, startup_declarations, web_routes and service_dependencies. service_details, current_controls, service_operand_review, service_runtime, service_delegate_resolution and word_v3 | Reopened. Six current prerequisite bodies omitted. Five independent lab files exercised the endpoint syntax. Agent argument and LSF Run As remain unproved. No invented edges or LSF dependencies |
+| C23 | Verified server.xml, catalina.properties and sas.conf inputs to web_routes. word_v3 equivalent-route checks | Reopened. Missing connector evidence prevents promotion of internal links |
+
+Original C01–C29 applicability, formatting, scoped answers, validation, log
+rules and provenance requirements continue unchanged. See HANDOVER.md for
+execution results, outstanding evidence and delivery limits.
 
 | ID | Required behaviour | Prior cause or classification | Shared implementation or correction | Scope | Coverage | Status and remaining limitation |
 |---|---|---|---|---|---|---|

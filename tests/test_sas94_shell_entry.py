@@ -345,7 +345,7 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
                 expect_batch_prompt=False, config_answer=None, metadata_prompt=False,
                 metadata_user_answer='fixture_tech',
                 metadata_port_answer=None, metadata_repository_answer=None, automatic_metadata=False,
-                sas_home_answer=None, tier_menu_keys=None, env_overrides=None):
+                sas_home_answer=None, tier_menu_keys=None, env_overrides=None, bare=False):
     tools = tools or tools_path(tmp_path, optional=('sha256sum', 'gzip', 'stty', 'setsid', 'basename'))
     config = fixture_config(tmp_path)
     if config_setup:
@@ -416,9 +416,10 @@ def interactive(tmp_path, *, fake=None, confirm='s', timeout=50, mode=None, inte
     process_env = environment(tools, tmp_path)
     process_env['TERM'] = terminal
     process_env.update(env_overrides or {})
-    proc = subprocess.Popen(['/bin/sh', str(SCRIPT), '--command-timeout', '1', '--scan-seconds', '5',
+    flags = [] if bare else ['--command-timeout', '1', '--scan-seconds', '5',
                              '--sas-timeout', '2' if mode == 'timeout' else '8',
-                             '--file-content', 'extracts', *map(str, cli_args)],
+                             '--file-content', 'extracts', *map(str, cli_args)]
+    proc = subprocess.Popen(['/bin/sh', str(SCRIPT), *flags],
                             stdin=slave, stdout=slave, stderr=slave, cwd=tmp_path,
                             env=process_env, start_new_session=True)
     received = bytearray()

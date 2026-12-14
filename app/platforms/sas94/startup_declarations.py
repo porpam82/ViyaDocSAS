@@ -80,7 +80,7 @@ class _Evidence:
                 or not HASH.fullmatch(reference.get('sha256') or '')
                 or not reference.get('collected_at') or not _line(row)
                 or not self.model.scope.belongs(source.get('collection_host'), self.host)
-                or any(reference.get(key) != source.get(key) for key in ('path', 'sha256', 'collected_at'))
+                or any(reference.get(key) != source.get(key) for key in ('path', 'sha256', 'collected_at', 'sanitized_from'))
                 or scope.get('source_group') != source.get('source_group')):
             return None
         package = source.get('package') or {}
@@ -105,6 +105,23 @@ class _Evidence:
         if digest is not None and rows[0]['value']['sha256'] != digest:
             return None
         return rows[0]
+
+    def script_record(self, row, script):
+        """Bind visible actions/accounts to the one verified copy of the observed script."""
+        capture = self.capture(row)
+        if not capture or list(capture) != script.get('declaration_capture'):
+            return False
+        ref = row['source']
+        digest = script.get('observed_script_sha256')
+        if 'sanitized_from' not in ref:
+            return ref['sha256'] == digest
+        inventory = self.file(capture, ref['path'], digest)
+        if not inventory:
+            return False
+        value = inventory['value']
+        return (value.get('content_status') == 'sanitized'
+                and ref['sanitized_from'] == {'sha256': digest, 'bytes': value['bytes']}
+                and ref['sha256'] == value['sanitized_content']['sha256'])
 
     def guard(self, controller, row, path):
         """An exact captured predicate observation cannot fill another guard."""

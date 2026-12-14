@@ -7,6 +7,17 @@ from .parsers import xml_tree, xml_ref
 
 
 def configured_routes(path, raw):
+    if re.search(r'/Web/WebAppServer/[^/]+/conf/startup\.prerequisites$', path):
+        # SAS prerequisite server rows contain a timeout, not a second port.
+        for line, text in enumerate(raw.decode('utf-8-sig', 'replace').splitlines(), 1):
+            fields = re.fullmatch(
+                r'\s*([\w.-]+)\s+([0-9]{1,5})\s+([0-9]{1,9})\s+'
+                r'(SAS (?:Cache Locator|JMS Broker|Web Server)|The database server for [\w.-]+)\s*',
+                text, re.ASCII)
+            if fields and 0 < int(fields[2]) <= 65535:
+                yield dict(kind='prerequisite', host=fields[1], port=str(int(fields[2])),
+                           timeout=int(fields[3]), name=fields[4]), {'line':line}
+        return
     if re.search(r'/Web/WebAppServer/[^/]+/conf/catalina\.properties$', path):
         for line, text in enumerate(raw.decode('utf-8', 'replace').splitlines(), 1):
             prop = re.fullmatch(r'\s*([\w.]+\.port)\s*=\s*(\d{1,5})\s*',text)
@@ -53,7 +64,7 @@ def routes(model):
                 or not isinstance(value,dict) or not f.get('scope',{}).get('host')
                 or not f.get('source',{}).get('path') or not f['source'].get('source_id')):
             continue
-        required = {'port':('name','port'), 'member':('host','group','port'),
+        required = {'prerequisite':('name','host','port'), 'port':('name','port'), 'member':('host','group','port'),
                     'connector':('port',), 'context':('context','group'), 'resource':('name','host','port')}
         kind = value.get('kind')
         if isinstance(kind,str) and kind in required and all(isinstance(value.get(k),str) for k in required[kind]):

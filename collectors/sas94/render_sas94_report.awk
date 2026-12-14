@@ -534,6 +534,10 @@ FILENAME~/\/evidence\/files[.]jsonl$/ {
     original_payload[original_path]=1;original_source[path]=original_path
     human[n]=original_path;human_kind[n]="cópia integral original; análise posterior na aplicação"
     copied++;original_count++
+  } else if(get($0,"content_status")=="sanitized") {
+    human[n]=get(get($0,"sanitized_content"),"path")
+    human_kind[n]="cópia sanitizada; análise posterior na aplicação"
+    sanitized_count++
   } else if(projection!="") {
     projection_source[projection]=path
   } else inventoried++
@@ -621,14 +625,15 @@ END {
   print "Com extrato técnico legível: " extracted
   print "Com cópia integral: " copied
   print "Sem valores úteis extraídos: " empty_extracts
-  print "Sem extrato de conteúdo: " n-extracted-copied
+  print "Com cópia sanitizada: " sanitized_count+0
+  print "Sem extrato de conteúdo: " n-extracted-copied-sanitized_count
   print "Entradas parciais, indisponíveis ou com falha: " file_gaps
   print "Padrões de pesquisa sem ficheiro encontrado: " missing_patterns
   print "Estes números referem-se ao inventário; não são a contagem dos marcadores internos."
   print ""
   print "A pasta ficheiros/ reproduz as pastas dos ficheiros de origem."
   if(original_count || get(identity,"file_content")=="original") {
-    print "Contém os ficheiros originais completos, sem interpretação do conteúdo no collector."
+    print "Contém fontes autorizadas. Distinga originais, cópias sanitizadas e projeções restritas."
     print "A secção 5 indica os ficheiros copiados e as lacunas. A análise é feita na aplicação."
   } else {
     print "*.extrato.txt contém campos selecionados; o nome original só é mantido para"

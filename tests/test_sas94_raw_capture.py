@@ -169,7 +169,16 @@ def test_proc_system_file_uses_actual_bytes_when_stat_reports_zero(tmp_path):
     assert 'original_copy_complete_parse_in_application' in (private / 'inventory').read_text()
 
 
-def test_process_arguments_keep_complete_nul_bytes_while_discovery_control_is_bounded(tmp_path):
+def test_unexpected_password_field_does_not_leave_private_capture(tmp_path):
+    account = tmp_path / 'account'
+    account.write_text('user:PRIVATE_HASH:100:100::/:/bin/sh\n')
+    output, private, _ = raw_helper(tmp_path, 'run_bounded os_account 2 cat ' + shlex.quote(str(account)))
+    assert not any(b'PRIVATE_HASH' in p.read_bytes() for p in output.rglob('*') if p.is_file())
+    assert 'confidentiality_screen_failed' in (private / 'events').read_text()
+    assert not list(output.rglob('stdout.txt'))
+
+
+def test_process_arguments_stay_private_while_discovery_control_is_bounded(tmp_path):
     # A real /proc cmdline exceeds the private 64 KiB control-reader limit.
     process = subprocess.Popen([sys.executable, '-c',
         'import time; print("ready", flush=True); time.sleep(30)', 'x' * 70000], stdout=subprocess.PIPE)
@@ -181,9 +190,8 @@ def test_process_arguments_keep_complete_nul_bytes_while_discovery_control_is_bo
         assert len(expected) > 65536 and b'\x00' in expected
         output, private, _ = raw_helper(tmp_path,
             f'RAW_PID={process.pid}\nOFFLINE=no COMMAND_TIMEOUT=3\ndiscovery_runtime', discovery=True)
-        row, = [row for row in records(output / 'evidence/original-files.jsonl')
-                if row['probe'] == 'discovery_process_arguments' and row['parser'] == 'command:stdout']
-        assert (output / row['path']).read_bytes() == expected
+        assert not any(row.get('probe') == 'discovery_process_arguments'
+                       for row in records(output / 'evidence/original-files.jsonl'))
         assert (private / 'discovery-argv').read_bytes() == expected[:65536]
     finally:
         process.terminate()

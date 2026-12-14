@@ -1,10 +1,10 @@
-# SAS 9.4 Collector — v5.2.62
+# SAS 9.4 Collector — v5.2.63
 
-Copie `SAS94_Collector_v5.2.62.tar.gz` para o servidor SAS. Na pasta do arquivo:
+Copie `SAS94_Collector_v5.2.63.tar.gz` para o servidor SAS. Na pasta do arquivo:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.62.tar.gz &&
-cd SAS94_Collector_v5.2.62 &&
+tar -xzf SAS94_Collector_v5.2.63.tar.gz &&
+cd SAS94_Collector_v5.2.63 &&
 sh collect_sas94.sh
 ```
 
@@ -18,24 +18,21 @@ nome de ambiente. Cliente, website e autor são pedidos apenas em Metadata ou Si
 Single Machine aplica-se apenas quando todo o ambiente está nessa máquina.
 Não exige Python, jq, dialog ou instalação de dependências no servidor SAS.
 
-## Recolha técnica filtrada e interpretação na aplicação
+## Fontes privadas e interpretação na aplicação
 
-O modo normal (`--file-content extracts`) guarda projeções técnicas filtradas das
-fontes selecionadas: configurações, comandos e consultas SAS. Os parsers usam
-regras explícitas e conservam caminho original, hash, coordenadas e limitações;
-não usam IA. Caminhos observados continuam comprovados mesmo quando o conteúdo
-está vazio, excluído ou parcialmente interpretado. O pacote gerado pode ser
-carregado diretamente na aplicação, sem extração manual nem Excel.
+O comando normal usa `--file-content original`. Mantém o nome e a árvore das
+fontes atuais autorizadas, as observações de instalação e as saídas necessárias
+dos comandos. A aplicação valida o pacote e interpreta as fontes sem IA.
+A ausência de campos reconhecidos não impede a cópia.
 
-`--file-content original` continua disponível como opção explícita de
-compatibilidade. Nesse modo, os ficheiros de configuração selecionados são
-copiados integralmente e podem conter credenciais. Esta opção não é necessária
-no fluxo normal; exige que o operador trate o arquivo como material confidencial.
-Os exemplos de originais abaixo descrevem apenas essa opção.
-
-`BackupServer.ini` é sempre recolhido como projeção filtrada dos quatro campos
-de backup necessários, incluindo no modo `original`; esse ficheiro não é
-copiado integralmente.
+O inventário distingue `original` (bytes intactos), `sanitized` (cópia com
+valores sensíveis removidos e dois hashes), `sanitized_fields` (projeção
+restrita) e `not_exported` (sem conteúdo). Consulte também os eventos para
+limites e omissões. Uma cópia filtrada não prova a ausência de uma opção.
+`BackupServer.ini`, pistas do assistente, o seletor e os auxiliares específicos
+do agente Environment Manager mantêm as projeções restritas. Argumentos de
+processos ficam privados. O modo opcional `--file-content extracts` só guarda
+campos selecionados e pode exigir novas fontes para uma análise futura.
 
 ```text
 ficheiros/opt/sasinside/SASHome/SASFoundation/9.4/sasv9_local.cfg
@@ -62,7 +59,7 @@ O Collector apenas interpreta o necessário para encontrar fontes e estabelecer 
 ligação. Guarda também as observações usadas nessa descoberta em
 `gerados/descoberta/`; as fontes dos comandos ficam em `gerados/comandos/`.
 
-Os originais desse modo explícito podem conter credenciais. O pacote e os
+Trate todo o arquivo como confidencial. A filtragem não garante a remoção de todos os segredos. O pacote e os
 ficheiros ficam com acesso restrito à conta que executa a recolha (0700/0600).
 O relatório legível não mostra esses conteúdos. O driver com a password Metadata,
 `metaparms.sas`, chaves/keystores e outros ficheiros dedicados de credenciais
@@ -99,11 +96,9 @@ identidade de máquina nem uma relação no diagrama. Caminhos relativos e padr�
 de rotação ficam literais, sem consultar os diretórios referidos. O caminho
 RPOSMGR não é apresentado como diretório de backup.
 
-O modo padrão produz campos selecionados e ficheiros `.extrato.txt`; não inclui
-cópias integrais de configuração. Retém as saídas originais validadas de
-`uname -n`, `hostname -s` e `hostname -f` com hash e coordenadas para a verificação de identidade;
-apenas uma linha de hostname, sem stderr nem outras saídas integrais. Pacotes anteriores de ambos os modos continuam
-importáveis. O Collector Linux produz `.tar.gz` quando gzip está disponível e
+O modo `extracts` pode criar ficheiros `.extrato.txt`. A aplicação mantém a
+validação das capturas de identidade e aceita pacotes anteriores dos dois modos.
+O Collector Linux produz `.tar.gz` quando gzip está disponível e
 `.tar` como alternativa; a aplicação aceita ambos diretamente.
 
 Para o backup Metadata, a projeção inclui apenas os atributos diretos
@@ -146,7 +141,7 @@ resultados na aplicação.
 A v5.2.58 corrige a expressão PRX incompatível com SAS M9 e a leitura das
 opções booleanas com GETOPTION. Um `ERROR:` no log da mesma execução gera uma
 falha `FAILED` e mantém a recolha parcial, mesmo com código de saída zero.
-O log original fica preservado.
+O log original fica preservado quando os limites e a proteção de dados o permitem.
 
 A consulta Metadata percorre todos os candidatos reportados por tipo, dentro dos
 limites globais de 20 000 objetos, 30 000 relações e 300 segundos entre chamadas.
@@ -238,7 +233,7 @@ Na aplicação, a interpretação dos originais requer POSIX sh e AWK. A imagem 
 inclui o AWK e os parsers confiáveis de ficheiros, sistema e resultados SAS. O parser tem limites de tempo e saída;
 nenhum script proveniente do pacote é executado.
 
-## Fluxo e estados da v5.2.62
+## Fluxo e estados da v5.2.63
 
 O servidor é identificado antes dos menus de tiers e ambiente. A seleção de
 Metadata (isolada ou combinada) e Single Machine ativa uma única identificação
@@ -249,8 +244,9 @@ ou instalação indicada pelas variáveis/caminhos/comandos disponíveis.
 A instalação e a configuração identificam as encomendas através de
 `deploymntreg/registry.xml` e `ConfigData/status.xml`. Procuram-se primeiro
 os dados comerciais locais de SASDeploymentManager. O Depot é complementar.
-Apenas os campos permitidos das encomendas são exportados, mesmo no modo
-`original`. Não se copiam chaves, páginas HTML nem logs do assistente.
+A recolha preserva as fontes XML e HTML autorizadas das encomendas aplicáveis.
+Protege chaves de instalação e omite conteúdo sensível ambíguo. A data de
+criação do suporte não comprova a data da encomenda. O e-mail é opcional.
 O tamanho ocupado só é medido para um Depot identificado e acessível.
 
 A localização histórica vem de `sas.startup.location` em `install.properties`.

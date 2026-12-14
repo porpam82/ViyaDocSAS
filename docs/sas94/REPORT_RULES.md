@@ -1,3 +1,45 @@
+## Authorised sources and server processing · 14 December 2026
+
+The owner approved this change to collection and interpretation. It supersedes
+the default extracts and forced commercial projection decisions. C01–C29,
+the original sixteen requirements, report structure and delivery gates remain
+in force across all supported topologies.
+
+* **C03, C24, C26.** The bare Linux command uses the existing original-file
+  channel. Keep discovery, current-file selection, limits and read-only probes
+  independent of report field support. Preserve literal names, paths, authorised
+  bytes, command results, ownership and provenance. Verify the package before
+  deterministic server parsing, consolidation and Word rendering. Reuse an
+  existing archive when its evidence suffices. Accept legacy extracts and
+  original-mode archives. Never fill gaps from a different run.
+* **Confidentiality.** Keep dedicated credential stores, keys, process arguments,
+  operational log bodies and activation secrets private. Retain the restricted
+  wizard, BackupServer.ini and selected Environment Manager projections.
+  Distinguish exact originals, sanitised file copies, projections and omissions.
+  Bind a sanitised copy to the reported source hash and size and verify its own
+  hash and size. Cite the bytes parsed. Redaction cannot prove absence, a
+  complete baseline comparison or an original machine identity. Keep archive
+  access restricted and run the independent document confidentiality gate.
+* **C05–C07, C09–C10.** Preserve matched current order.xml, order_ext.xml,
+  soi.html and ordersummary.html subject to key protection. Establish contributing
+  orders first. Show each matched Order Description in T05 after Order Date
+  and in the applicable machine summaries. Require explicit Order Date evidence.
+  Mail remains optional.
+  Use complete live du -sh occupancy before numeric du -sk. Multiple owners
+  require agreeing measurements, path and matching order media in each capture.
+  Never add the readings. Group supplied SAS and LSF separately even at the
+  same order, site and platform. Identical supplied product lists retain
+  their own family sources. Count each name once on the cover. A shared
+  list does not prove additional entitlements or activation. Only matching SAS evidence supplies the SAS expiry. Preserve the
+  distinction between runtime licence, runtime products and installed components.
+* **C12–C19, C23.** Apply existing configuration, service and URL rules on the
+  server. Retain unrecognised authorised inputs. Resolve a prerequisite only
+  for its exact instance from a supported endpoint, a unique installed service
+  and corroborating owner and port. A timeout is not a port. Retain guide,
+  configured and observed evidence separately. Keep LSF dependencies empty.
+  Require the forwarding and acceptance of stat up, independent Grid account
+  evidence and a proven equivalent external route.
+
 ## Consolidated report acceptance · 13 December 2026
 
 The [acceptance matrix](ACCEPTANCE_MATRIX.md) is part of these rules.

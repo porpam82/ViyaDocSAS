@@ -42,19 +42,16 @@ during Collector execution is separate from offline archive processing.
 
 ## Collection confidentiality
 
-The POSIX Collector defaults to sanitized extracts. Configuration files are
-parsed into selected technical records, rather than copied into the default
-archive. The source-backed identity gate additionally retains only validated
-single-line original hostname command results. Operational logs are inventoried
-by location/size/time; their bodies are not read to determine log locations.
-Current Metadata backup manifest processing selects direct identity/base
-attributes and does not export repository file payloads or historical backups.
-
-Explicit `--file-content original` remains a compatibility interface. It may
-contain sensitive original configuration and is not required or used by the
-normal sanitized workflow. Such archives remain private inputs; the document
-confidentiality gate still applies. This compatibility option is not a claim
-that every original source is safe to disclose.
+The POSIX Collector preserves authorised current sources and command
+outputs in a private archive by default. It excludes dedicated credential
+stores, process arguments and operational log bodies. Wizard hints, backup
+credentials and selected Environment Manager inputs retain narrow projections.
+Recognised sensitive values are removed from file copies. Ambiguous sensitive
+sources are withheld. Sanitised copies carry both source and payload digests.
+Pattern matching cannot guarantee that all secrets have been found. Restrict
+access, transfer and retention for every package. Keep document confidentiality
+validation independent. The server verifies both legacy extracts and original
+packages before deterministic interpretation. No collected code is executed.
 
 Collector default-mode negative fixtures include passwords, tokens and private
 keys. `tests/test_confidentiality_policy.py` and the document-validation tests

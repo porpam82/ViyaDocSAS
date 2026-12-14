@@ -159,3 +159,29 @@ def test_saved_service_answer_survives_new_administration_evidence():
     data.r.manual[mapping['cells'][3]['answer_key']] = 'operator27'
     row['run_as'] = dict(rec('admin27',{'source':{'path':'registry.xml'}}),previous_identity=row['run_as'])
     assert text_of(cells('services',data)[3])=='operator27'
+
+
+def test_instance_prerequisite_requires_exact_owner_path_and_configured_port():
+    from app.platforms.sas94.service_dependencies import configured_targets
+    data = model([])
+    base = '/level/Web/WebAppServer/Example/'
+    path = base+'conf/startup.prerequisites'
+    raw = (b'# host port timeout description\nnode-a 7345 60 The database server for ExampleResource\n'
+           b'node-a 99999 1 SAS JMS Broker\nnode-a 3456 60 unknown\n')
+    (value, ref), = configured_routes(path, raw)
+    assert ref == {'line':2} and value['timeout']==60
+    fact = dict(key='inventory.web_routes',value=value,status='confirmed',
+                evidence_class='file_configuration',scope={'host':'node-a'},
+                source=dict(source_id='verification',path=path,sha256='a'*64,**ref))
+    port = dict(key='configuration.iomsrv.webinfdsvrc.port',value=7345,status='confirmed',
+                evidence_class='file_configuration',scope={'host':'node-a'})
+    data.r.facts.extend([fact,port])
+    service = 'SAS Web Infrastructure Platform Data Server'
+    data._service_members={'node-a':[{'type':{'value':service,'status':'confirmed'},
+                                      'script':{'value':'/level/webinfdsvrc.sh','status':'confirmed'}}]}
+    instance={'script':{'value':base+'bin/tcruntime-ctl.sh'}}
+    (name, refs), = configured_targets(data,instance,'node-a')
+    assert name==service and fact in refs
+    assert not list(configured_targets(data,{'script':{'value':'/other/bin/tcruntime-ctl.sh'}},'node-a'))
+    port['value']=60
+    assert not list(configured_targets(data,instance,'node-a'))

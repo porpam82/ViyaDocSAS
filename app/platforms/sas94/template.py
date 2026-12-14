@@ -100,7 +100,7 @@ def requirement(field):
                 'manual_question': 'Supply or resolve Document Author; Reviewed By uses the same name.',
                 'validation': 'Preserve missing/conflicting author status. This requested name mapping does not certify review completion.',
                 'state': 'Derived from Document Author', 'class': 'installation_field', 'required': True}
-    if key in {'software_order.customer_representative', 'software_order.depot_space_required'}:
+    if key in {'software_order.order_description', 'software_order.customer_representative', 'software_order.depot_space_required'}:
         from .software_order import catalog
         rule = next(r for r in catalog()['fields'] if r['field'] == key)
         return {'origin': rule['collection'], 'component': 'Collector operator / Depot host',

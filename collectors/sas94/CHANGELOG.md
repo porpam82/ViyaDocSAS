@@ -1,4 +1,11 @@
-# CHANGELOG — SAS94 Collector v5.2.62
+# CHANGELOG — SAS94 Collector v5.2.63
+
+## v5.2.63 — Private sources by default
+
+- Preserve selected current sources and read-only outputs for server parsing.
+- Distinguish original bytes, sanitised copies, restricted projections and omissions.
+- Include matched commercial sources with key protection. Keep extracts optional.
+- Recognise the literal SAS/SHARE*NET product in the shared SETINIT parser.
 
 ## v5.2.62 — Current service configuration
 

@@ -159,9 +159,7 @@ def enrich(model, host, rows):
                   in {'declared_argument_case_labels', 'documented_public_usage'}]
         if row['script'].get('mapping_basis') in {'static_declared_reference', 'configured_instance'}:
             expected = row['script']
-            actual = [item for item in actual
-                      if list(declared_evidence.capture(item) or ()) == expected.get('declaration_capture')
-                      and item.get('source', {}).get('sha256') == expected.get('observed_script_sha256')]
+            actual = [item for item in actual if declared_evidence.script_record(item, expected)]
         # Imported collections rename a value's reserved scope key. Older or
         # hand-built records may expose the purpose as a dedicated property.
         if actual and len({r['source'].get('sha256') for r in actual}) == 1:
@@ -181,8 +179,7 @@ def enrich(model, host, rows):
                                 if fact.get('source', {}).get('path') == path]
         if row['script'].get('mapping_basis') in {'static_declared_reference', 'configured_instance'}:
             account_declarations = [fact for fact in account_declarations
-                                    if list(declared_evidence.capture(fact) or ()) == expected.get('declaration_capture')
-                                    and fact.get('source', {}).get('sha256') == expected.get('observed_script_sha256')]
+                                    if declared_evidence.script_record(fact, expected)]
         if account_declarations:
             # SERVERUSER is the script's configured startup account. A root
             # caller can switch to it. Do not label it as an observed process.

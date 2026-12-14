@@ -463,6 +463,8 @@ def _fact(record, envelope, *, payload, line, source_hashes):
     fact['validation'] = {**validation, 'shell_payload': payload, 'shell_payload_line': line,
                           'reported_status': state,
                           'original_source_hash': 'reported' if src['sha256'] else 'not_available'}
+    if src.get('sanitized_from'):
+        fact['validation']['content_status'] = 'sanitized'
     if fact['key'] in ROW_KEYS and (isinstance(fact['value'], (dict, list))
                                   or fact['key'].startswith('sas.registry_')):
         # These are multiple independent rows, not contradictory scalar values.
@@ -543,7 +545,7 @@ def _verify_projections(payloads, inventory, envelope, source_hashes, known_fact
         reference = entry.get('collected_content')
         content_status = entry.get('content_status')
         if content_status is not None and (not isinstance(content_status, str)
-                                          or content_status not in {'not_exported', 'sanitized_fields', 'original'}):
+                                          or content_status not in {'not_exported', 'sanitized_fields', 'original', 'sanitized'}):
             raise ValueError('Invalid shell file content status')
         if reference is None:
             if content_status == 'sanitized_fields':
@@ -710,6 +712,10 @@ def _verify_originals(payloads, inventory, envelope):
                 or (hashes and (digest is None or digest != _hash(payloads[name])))
                 or (not hashes and digest is not None)):
             raise ValueError('Original file source hash differs from payload or hash availability')
+        if 'sanitized_from' in source:
+            raise ValueError('Unexpected nested copy declaration')
+        if 'sanitized_from' in row and ('file' not in source or mode.startswith('system:') or not hashes):
+            raise ValueError('Sanitized copies require both SHA-256 digests and a file source')
         if 'file' in source:
             original = _absolute_original_name(source['file'])
             if mode.startswith(('command:', 'sas:')) or 'output_file' in source:
@@ -721,15 +727,28 @@ def _verify_originals(payloads, inventory, envelope):
             if len(entries) != 1:
                 raise ValueError('Original file requires one matching inventory entry')
             entry = entries[0]
-            reference = entry.get('original_content')
-            if (entry.get('content_status') != 'original' or entry.get('collected_content') is not None
-                    or entry.get('status') != 'completed' or entry.get('bytes') != size
+            derivative = 'sanitized_from' in row
+            kind = 'sanitized' if derivative else 'original'
+            reference = entry.get(kind + '_content')
+            if derivative:
+                origin = row['sanitized_from']
+                if (not isinstance(origin, dict) or set(origin) != {'bytes', 'sha256'} or type(origin.get('bytes')) is not int
+                        or origin['bytes'] < size or not _digest_value(origin.get('sha256'))
+                        or origin['sha256'].lower() == digest or entry.get('original_content') is not None
+                        or not isinstance(reference, dict) or not {'bytes','sha256'} <= reference.keys()):
+                    raise ValueError('Invalid sanitized source binding')
+            else:
+                origin = row
+                if entry.get('sanitized_content') is not None:
+                    raise ValueError('Original source cannot also be sanitized')
+            if (entry.get('content_status') != kind or entry.get('collected_content') is not None
+                    or entry.get('status') != 'completed' or entry.get('bytes') != origin['bytes']
                     or ('host' in entry and entry['host'] != row['host'])
                     or ('collected_utc' in entry and entry['collected_utc'] != stamp)
-                    or _digest_value(entry.get('sha256')) != digest
+                    or _digest_value(entry.get('sha256')) != _digest_value(origin['sha256'])
                     or not isinstance(reference, dict) or reference.get('path') != name
-                    or reference.get('parser') != mode or reference.get('format') != 'original'
-                    or reference.get('original_copy') is not True or reference.get('status') != 'completed'):
+                    or reference.get('parser') != mode or reference.get('format') != kind
+                    or reference.get('original_copy') is not (kind == 'original') or reference.get('status') != 'completed'):
                 raise ValueError('Original file inventory reference differs from index')
             if (('bytes' in reference and (type(reference['bytes']) is not int or reference['bytes'] != size))
                     or ('sha256' in reference and _digest_value(reference['sha256']) != digest)):
@@ -806,7 +825,8 @@ def _verify_originals(payloads, inventory, envelope):
             generated.add(name)
         originals[name] = row
     for _, entry in inventory:
-        if ((entry.get('content_status') == 'original' or entry.get('original_content') is not None)
+        if ((entry.get('content_status') in {'original','sanitized'} or entry.get('original_content') is not None
+             or entry.get('sanitized_content') is not None)
                 and entry['path'] not in file_sources):
             raise ValueError('Original inventory entry is missing its index reference')
     if generated != {name for name in payloads if name.startswith('gerados/')}:
@@ -831,7 +851,8 @@ def _original_facts(payloads, originals, envelope, source_hashes, events):
         if entry['parser'].startswith(('system:', 'command:', 'sas:')):
             continue
         source = entry['source']
-        if (source.get('file', '').endswith(('/conf/server.xml','/conf/sas.conf','/conf/catalina.properties'))
+        if (source.get('file', '').endswith(('/conf/server.xml','/conf/sas.conf','/conf/catalina.properties',
+                                                       '/conf/startup.prerequisites'))
                 and _digest_value(source.get('sha256')) == _hash(payloads[name])):
             from .web_routes import configured_routes
             for value, ref in configured_routes(source['file'],payloads[name]):
@@ -878,6 +899,11 @@ def _original_facts(payloads, originals, envelope, source_hashes, events):
                     and source.get('file', '').endswith('/SASDeploymentAgent/9.4/agentadmin.sh')
                     and _agent_stat_up(payloads[name])):
                 row['value']['stat_up_handler'] = True
+            if 'sanitized_from' in entry:
+                # The copy can prove visible settings, never completeness or absence.
+                if row.get('key') in {'sas.jvm.xms_absence', 'sas.configuration.source_text'}:
+                    continue
+                source['sanitized_from'] = entry['sanitized_from']
             fact = _fact(row, envelope, payload=name, line=source.get('line', 1),
                          source_hashes=source_hashes)
             fact['validation'].update(parser_location='analysis_machine', parser_output_line=number)
@@ -965,6 +991,8 @@ def read_shell_collection(path):
     for name, raw in sorted(payloads.items()):
         if name.startswith('collection/') and name.endswith('.jsonl'):
             for line, row in _records(raw):
+                if isinstance(row.get('source'), dict) and 'sanitized_from' in row['source']:
+                    raise ValueError('Only verified offline sources can declare a sanitized copy')
                 fact = _fact(row, envelope, payload=name, line=line, source_hashes=source_hashes)
                 identity = _fact_identity(fact)
                 if identity in seen_facts:
@@ -1020,6 +1048,12 @@ def read_shell_collection(path):
     _safe_object(report, 'validation report')
     # Every envelope, fact, inventory, event and index has now been validated.
     # Original files are interpreted only after that complete validation stage.
+    # Collector observations above refer to installation bytes. Offline parsers
+    # consume the verified derivative and cite its own digest and source record.
+    for entry in originals.values():
+        if 'sanitized_from' in entry:
+            entry['source']['sanitized_from'] = entry['sanitized_from']
+            source_hashes[entry['source']['file']] = entry['sha256']
     for fact in _original_facts(payloads, originals, envelope, source_hashes, events):
         identity = _fact_identity(fact)
         if identity in seen_facts:

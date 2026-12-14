@@ -129,6 +129,8 @@ def build_identity_manifest(bundle, evidence_files, destination):
 
     def original_record(fact):
         source = fact.get('source', {})
+        if source.get('sanitized_from'):
+            return None
         digest = source.get('sha256')
         path = evidence_files.get(source.get('source_id')) or evidence_files.get(digest)
         if not path or not digest:

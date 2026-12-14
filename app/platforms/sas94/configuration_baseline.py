@@ -205,7 +205,8 @@ def project(payloads, originals, envelope, facts):
             continue
         selected=list(site_settings(path,raw))
         comparison = None
-        if REFERENCES:
+        # Redaction is not evidence that an installation setting was removed.
+        if REFERENCES and 'sanitized_from' not in entry:
             context=context_for(path,metadata)
             comparison=compare(snapshot(path,raw,context,{**{k:v for k,v in metadata.items() if isinstance(v,str)},
                                                           'level':context['level']}),REFERENCES)

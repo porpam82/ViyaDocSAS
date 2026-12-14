@@ -261,10 +261,10 @@ class SummaryData:
                               and self.r.same_host(f.get('scope',{}).get('host'),host)
                               and isinstance(item:=f.get('value'),dict) and item.get('rule')=='foundation_cfg'
                               and self.r.same_host(item.get('host'),host) and item.get('path')==path
-                              and item.get('status')=='completed' and item.get('content_status')=='original'
+                              and item.get('status')=='completed' and item.get('content_status') in {'original','sanitized'}
                               and re.fullmatch(r'[0-9a-f]{64}',item.get('sha256') or '')]
                     if captures:
-                        return self.record(path,captures,derivation='Original Foundation file captured on this host. Active use unverified.')
+                        return self.record(path,captures,derivation='Foundation path observed on this host. Active use unverified.')
                 return dict(home,value=path,status='inferred',method='derived',highlight=True,
                             derivation=GUIDANCE[name],validation={'status':'not_verified'},
                             path_basis='conventional_path_from_evidenced_sashome',
