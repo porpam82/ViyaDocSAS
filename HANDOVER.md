@@ -1,12 +1,72 @@
-# ViyaDocSAS handover · 14 December 2026
+# ViyaDocSAS handover · 15 December 2026
 
-## Collector 5.2.63 · approved release candidate
+## Collector 5.2.64 · approved regression corrections · 15 December 2026
 
-The owner approved source preservation and publication after the focused
-checks and release CI. Use release/sas94-5.2.63 and fast-forward main to the
-same tested commit on success. Verify Actions for both refs and the Coolify
-deployment against that SHA. See the run and deployment histories for final
-publication status. The records below for 23b0be3 refer to 5.2.62 only.
+The owner approved these corrections and publication through release CI
+before advancing main and the Coolify webhook. No customer collection,
+Word generation or configuration baseline change was requested.
+
+* **C03, C12–C19.** The previous history guard covered just three controls.
+  The shared Collector guard and lifecycle checks now exclude recognised
+  backup, ORIGINAL and historical configuration contents. Some paths remain
+  metadata-only. Preserve live backup policies, active product names and
+  existing native snapshot rules. For older packages, component_scope now
+  filters retained markers and supplies the same check for current settings,
+  Key Configuration files and service controllers/launchers. Keep diagnostic
+  evidence and blank service placeholders.
+* **C03, C14–C17, C24, C26–C29.** The line filter previously lost CERT_HOME
+  beside PASSWORD and MEMSIZE beside METAPASS. protect_sas94_source.awk
+  now retains independently delimited literal assignments or CFG options
+  on those lines. Preserve line positions and separate source/derivative
+  hashes. Ambiguous text, dedicated credentials and keys stay protected.
+* **C05–C07, C09.** A failed installation or Depot XML probe previously
+  prevented commercial file selection. Original mode now uses local
+  Deployment Manager order folders or an identified or unique Depot for
+  order.xml, order_ext.xml, soi.html and ordersummary.html. Known contributing
+  orders still constrain selection. With no order or local folder evidence,
+  do not guess among multiple child Depots. Folder selectors cannot establish
+  installed orders, authorise additional SID or Plan probes, or trigger
+  occupancy measurement. Existing extracts cannot recover omitted bytes.
+* **Deferred TODO C13–C16.** The private Metadata, Compute and Middle Tier
+  inventories contain 150, 406 and 8,114 records. Of 8,670, 22 are quarantined
+  and 8,648 are unverified candidates. No approved reference is available.
+  `configuration_baseline.py` has empty `REFERENCES`. Its existing server
+  comparison requires a compatible verified reference and complete original.
+  Keep current observations separate from proven changes. Complete baseline
+  review separately with owner approval. Never collect historical customer
+  files for that purpose.
+
+**Validation.** 161 targeted cases passed in 93.45 s in the offline parity
+container, including the default content path, protected export and backend
+settings, catalog eligibility, active backup exceptions, older archive
+selection, services, automatic resources and synthetic comparison checks.
+See private `review62-RnSmOKUm/restore_final`. Direct mixed-line checks
+agreed on default AWK, GNU AWK and BusyBox AWK. Both shell syntax checks
+and `git diff --check` passed. These local checks excluded full regression and customer
+acceptance. The earlier Lloyds evidence gaps remain open.
+
+## Collector 5.2.63 · published 15 December 2026 UTC
+
+Release branch `release/sas94-5.2.63`, remote main and Coolify match
+`8698675cdc5e5a9ba174bf17e805d8d62320a772`. Publication is complete.
+Initial release run 49375347142 on 09c8a28 failed two cases. The correction
+lets the existing validator reject malformed content status with ValueError
+and checks that a password-bearing registry copy retains technical content,
+omits the password and records separate hashes. Both cases passed locally.
+Collector and download code were unchanged by the correction.
+
+Release CI 49419796579 passed before main advanced. Main CI 49429573344
+also passed. Each recorded 4,733 passed, 9 skipped, 3 deselected, 3 warnings,
+the specification gate and 20 successful Microsoft Open XML SDK checks.
+Coolify webhook o97ledbiqi2mtowsrolzmc6b finished at the tested SHA.
+Production /health returned HTTP 200 with status ok after rollout and again
+after main CI. Download and checksum both returned HTTP 303 to /login.
+The deployed version and prior authenticated local package test confirm
+SAS94_Collector_v5.2.63.tar.gz with 23 files. Local package SHA-256
+`213733af8849ed692054d4e27f5f6f52ef41be1ce1e79974ed79ea93eb7bfe28`.
+No authenticated production attachment was retrieved. Native Word and
+customer report acceptance remain open. No new customer collection or report.
+The records below for 23b0be3 refer to 5.2.62 only.
 Keep the pre-existing untracked Single Machine results directory private.
 
 Prepublication replay of the current inputs confirmed a missing T05 row.

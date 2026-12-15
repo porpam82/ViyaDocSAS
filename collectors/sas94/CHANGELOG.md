@@ -1,4 +1,10 @@
-# CHANGELOG — SAS94 Collector v5.2.63
+# CHANGELOG — SAS94 Collector v5.2.64
+
+## v5.2.64 — Current configuration and commercial sources
+
+- Exclude retained configuration copies while preserving active backup policies.
+- Keep independent technical settings when removing sensitive shell and CFG values.
+- Preserve authorised order XML and HTML when preliminary order recognition fails.
 
 ## v5.2.63 — Private sources by default
 

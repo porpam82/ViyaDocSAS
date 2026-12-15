@@ -1,6 +1,7 @@
 """Recognize service control paths; never infer actions, accounts or dependencies."""
 import re
 
+from .component_scope import retained_configuration
 from .key_configuration import absolute
 
 
@@ -34,7 +35,7 @@ SERVICE_PATHS = (
 
 
 def service_label(path):
-    if not absolute(path):
+    if not absolute(path) or retained_configuration(path):
         return None
     if any(p.casefold() in {'backup', 'backups', 'archive', 'archives', 'old',
                            'scripts', 'src', 'templates', 'temp', 'bundles'}

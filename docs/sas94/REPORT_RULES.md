@@ -12,6 +12,11 @@ in force across all supported topologies.
   deterministic server parsing, consolidation and Word rendering. Reuse an
   existing archive when its evidence suffices. Accept legacy extracts and
   original-mode archives. Never fill gaps from a different run.
+  Exclude backup, ORIGINAL and historical configuration copies in both modes.
+  Retain lifecycle metadata where required. Apply the same exclusions to
+  current settings, component markers and service scripts from older packages.
+  Preserve active product paths, backup policies and the established exact
+  runtime checks for native Metadata snapshots.
 * **Confidentiality.** Keep dedicated credential stores, keys, process arguments,
   operational log bodies and activation secrets private. Retain the restricted
   wizard, BackupServer.ini and selected Environment Manager projections.
@@ -20,9 +25,16 @@ in force across all supported topologies.
   hash and size. Cite the bytes parsed. Redaction cannot prove absence, a
   complete baseline comparison or an original machine identity. Keep archive
   access restricted and run the independent document confidentiality gate.
+  On mixed lines, retain independent, safely delimited shell assignments
+  and SAS option/value pairs. Remove sensitive units, preserve line numbers
+  and withhold ambiguous content. Never execute configuration text.
 * **C05–C07, C09–C10.** Preserve matched current order.xml, order_ext.xml,
-  soi.html and ordersummary.html subject to key protection. Establish contributing
-  orders first. Show each matched Order Description in T05 after Order Date
+  soi.html and ordersummary.html subject to key protection. In original mode,
+  a failed preliminary probe must still allow these files within existing
+  installation and Depot locations. Use folder IDs only for file selection.
+  Establish contributing orders independently before using commercial fields.
+  A candidate folder alone cannot select a Plan, SID or measured Depot.
+  Show each matched Order Description in T05 after Order Date
   and in the applicable machine summaries. Require explicit Order Date evidence.
   Mail remains optional.
   Use complete live du -sh occupancy before numeric du -sk. Multiple owners
@@ -33,7 +45,10 @@ in force across all supported topologies.
   list does not prove additional entitlements or activation. Only matching SAS evidence supplies the SAS expiry. Preserve the
   distinction between runtime licence, runtime products and installed components.
 * **C12–C19, C23.** Apply existing configuration, service and URL rules on the
-  server. Retain unrecognised authorised inputs. Resolve a prerequisite only
+  server. Retain unrecognised authorised inputs. Use only a verified compatible
+  server reference for baseline comparison against a complete original.
+  Without one, distinguish current observations from proven modifications.
+  Never build a baseline from customer history. Resolve a prerequisite only
   for its exact instance from a supported endpoint, a unique installed service
   and corroborating owner and port. A timeout is not a port. Retain guide,
   configured and observed evidence separately. Keep LSF dependencies empty.
@@ -554,7 +569,8 @@ fields before matching Depot XML or labelled soi.html and ordersummary.html cell
 Require an explicit matching order within commercial data. Preserve separate
 orders across upgrades and products. Directory contents, timestamps and filenames
 cannot identify installed orders. An active licence may legitimately use another order.
-Keep installation keys withheld and avoid raw order documents and Wizard logs.
+Withhold installation keys. Preserve the four authorised commercial sources
+under the confidentiality rules above. Keep Wizard logs projection-only.
 
 Approved on 11 November 2026: keep Products from the installation registry;
 DocB application names do not replace this list. Recorded Depot fallback uses

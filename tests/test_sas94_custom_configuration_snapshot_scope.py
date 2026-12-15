@@ -188,3 +188,13 @@ def test_environment_manager_upgrade_backup_is_not_an_active_configuration():
              for root in ('agent-backup_2026-07-02-7-36-16', 'agent-5.8.0-EE')]
     rows = model(paths).custom('node-a')
     assert [row['directory']['value'] for row in rows] == [paths[1].rsplit('/',1)[0]]
+
+
+@pytest.mark.parametrize('folder', ['ORIGINAL', 'backup', 'Backups', 'history', 'bak', 'old', 'archive-2025'])
+def test_existing_archive_retains_history_only_in_diagnostics(folder):
+    active = '/site/Lev2/SASApp/sasv9_usermods.cfg'
+    retained = '/site/Lev2/' + folder + '/SASApp/sasv9_usermods.cfg'
+    data = model([active, retained])
+    row, = data.custom('node-a')
+    assert row['directory']['value'] == '/site/Lev2/SASApp'
+    assert data.issues[0]['candidate']['source_path'] == retained

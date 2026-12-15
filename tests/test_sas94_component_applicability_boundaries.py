@@ -110,6 +110,15 @@ def test_unqualified_process_link_does_not_activate_template(root, change):
     assert not any(r['path'].get('value') == root + '/logs/session.log' for r in LogData(resolver).rows(HOST))
 
 
+@pytest.mark.parametrize('folder', ['ORIGINAL', 'backup', 'history', 'Lev1.ORIGINAL'])
+def test_legacy_marker_in_retained_tree_cannot_establish_current_component(folder):
+    root = '/site/Lev7/' + folder + '/SASApp/WorkspaceServer'
+    resolver = resolver_with_log(component(root, 'workspace_server', 'WorkspaceServer.sh'))
+    observed, = resolver.inventory['discovered_components']
+    assert identified_component(observed, ACCEPTED) is None
+    assert not any(c.get('root') == root for c in ConfigurationData(resolver).components(HOST))
+
+
 @pytest.mark.parametrize('root', [
     '/site/active-backup-service/WorkspaceServer',
     '/site/SASHome/customer.backup/WorkspaceServer',

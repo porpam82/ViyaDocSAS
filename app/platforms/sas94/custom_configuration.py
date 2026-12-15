@@ -29,9 +29,9 @@ def source_selection(paths,components,accepted):
     ``components`` must already be restricted to the candidate's host. A current
     process attributed to the exact snapshot boundary is an explicit exception;
     a process at the parent MetadataServer does not activate its backups.
-    Ordinary backup/current/date-only folder names are not lifecycle evidence.
+    Preserve the existing runtime exception for native Metadata snapshots.
     """
-    from .component_scope import metadata_snapshot_root, current_component_source, runtime_binding
+    from .component_scope import metadata_snapshot_root, current_component_source, runtime_binding, retained_configuration
     # Environment Manager retains full configuration trees on agent upgrades.
     archived = [path for path in paths if path and re.search(
         r'/SASEnvironmentManager/(?:agent|server)-backup_\d{4}-\d{2}-\d{2}-\d{1,2}-\d{1,2}-\d{1,2}(?:/|$)', path, re.I)]
@@ -39,6 +39,11 @@ def source_selection(paths,components,accepted):
         return {'included_in_current_configuration':False, 'status':'archived_environment_manager',
                 'reason':'Timestamped Environment Manager upgrade backup.',
                 'unqualified_paths':archived, 'snapshot_roots':[], 'runtime_bindings':[]}
+    retained = [path for path in paths if path and retained_configuration(path)]
+    if retained:
+        return {'included_in_current_configuration':False, 'status':'retained_configuration',
+                'reason':'Retained configuration copy excluded from current settings.',
+                'unqualified_paths':retained, 'snapshot_roots':[], 'runtime_bindings':[]}
     snapshots={path:metadata_snapshot_root(path) for path in paths if path}
     snapshots={path:root for path,root in snapshots.items() if root}
     bindings=[];unqualified=[]

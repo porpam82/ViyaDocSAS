@@ -3,6 +3,32 @@ from pathlib import PurePosixPath
 import re
 
 
+def retained_configuration(path):
+    """Apply the collection exclusions to paths from earlier packages too."""
+    parts = PurePosixPath(path.lower()).parts
+    if not parts:
+        return False
+    name = parts[-1]
+    if (name.endswith(('.bak', '.backup', '.old', '.orig', '.original', '~'))
+            or re.search(r'[._-](?:old(?:[0-9_-].*)?|original|orig|backup|bak|history|historical|'
+                         r'\d{8}|\d{4}-\d{2}-\d{2})[.].*(?:cfg|sas|xml|properties|sh|conf)$', name)):
+        return True
+    for i, part in enumerate(parts[:-1]):
+        if part == 'backups' and i and parts[i-1] == 'metadataserver':
+            continue  # Native snapshots require the exact runtime check below.
+        if part == 'backup' and parts[i+1] == 'vault':
+            continue
+        if (part in {'original','originals','backup','backups','old','archive','archives',
+                     'history','historical','bak','orig'}
+                or re.match(r'(?:original|backup|archive|history|old)[._-]', part)
+                or (i and parts[i-1] == 'sasenvironmentmanager' and re.match(r'(agent|server)-backup_\d', part))
+                or part.endswith(('.bak','.old','.orig','.original'))
+                or re.fullmatch(r'lev\d+\.backup', part)
+                or part.endswith('.backup') and ('usermods.' in name or name in {'startup.prerequisites','lsf_daemons'})):
+            return True
+    return False
+
+
 def metadata_snapshot_root(path):
     """Return the native Collector's exact timestamp boundary, if evidenced."""
     timestamp = r'\d{4}-\d{2}-\d{2}T\d{2}_\d{2}_\d{2}'
@@ -71,7 +97,7 @@ def identified_component(row, accepted):
     # process still proves placement; that summary kind cannot revoke it.
     if runtime:
         return 'observed'
-    if not (path and path.startswith(root.rstrip('/') + '/') and digest
+    if not (path and path.startswith(root.rstrip('/') + '/') and not retained_configuration(path) and digest
             and re.fullmatch(r'[0-9a-f]{64}', digest)):
         return None
     if any(item.get('path') == path and item.get('lifecycle') == 'runtime'

@@ -61,6 +61,15 @@ def controller(path='/customer/Lev9/SASMeta/MetadataServer/MetadataServer.sh'):
             'case "$1" in\nstart)\nstart_servers;\n;;\nesac\n')
 
 
+@pytest.mark.parametrize('folder', ['ORIGINAL', 'history', 'backup-2024'])
+def test_archived_controllers_and_launchers_are_not_current(folder):
+    root = '/customer/Lev9/' + folder
+    launcher = root + '/ObjectSpawner/ObjectSpawner.sh'
+    assert service_label(launcher) is None
+    for facts in (startup_facts(controller(), source=root+'/sas.servers'), startup_facts(controller(launcher))):
+        assert not any(row['script']['value'] for row in model(facts).services('node-a'))
+
+
 def test_inventory_and_metadata_launchers_are_not_startup_membership(tmp_path):
     base=fixture(tmp_path)
     paths=['/customer/Lev9/ObjectSpawner/ObjectSpawner.sh',

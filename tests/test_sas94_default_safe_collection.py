@@ -102,3 +102,52 @@ def test_unrecognized_current_sources_survive_without_fields(tmp_path):
         assert (directory/('ficheiros'+str(path))).read_bytes()==raw
         assert any(s['path']==str(path) and s['sha256']==hashlib.sha256(raw).hexdigest()
                    for s in bundle['sources'])
+
+
+def test_current_sources_survive_mixed_lines_without_retained_copies(tmp_path):
+    from app.platforms.sas94.remaining_data import RemainingData
+    from app.platforms.sas94.report import Resolver
+    from tests.test_sas94_shell_entry import package
+
+    level = tmp_path / 'config/Lev2'
+    level.mkdir(parents=True)
+    env = level / 'level_env_usermods.sh'
+    cfg = level / 'SASApp/sasv9_usermods.cfg'
+    cfg.parent.mkdir()
+    env.write_text('export CERT_HOME=/lab; export PASSWORD="PRIVATE_TEST; masked"\n')
+    cfg.write_text('-METAPASS PRIVATE_TEST -MEMSIZE 4G\n')
+    for folder in ('backup', 'ORIGINAL', 'history', 'archive', 'backup-2024', 'Lev2.ORIGINAL'):
+        for name in (env.name, 'SASApp/sasv9_usermods.cfg', 'ObjectSpawner/ObjectSpawner.sh',
+                     'Web/WebAppServer/Example/conf/server.xml', 'Utilities/configuration.properties'):
+            path = level / folder / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('export CERT_HOME=/RETAINED_TEST\n')
+    for name in ('level_env_usermods.original.sh', 'level_env_usermods_20261201.sh',
+                 'level_env_usermods_2026-12-01.sh', 'level_env_usermods.history.sh'):
+        (level/name).write_text('export CERT_HOME=/RETAINED_TEST\n')
+    output = tmp_path / 'out'
+    result = subprocess.run(['/bin/sh', str(SCRIPT), '--non-interactive', '--yes', '--skip-sas',
+        '--client', 'Fixture', '--environment', 'TEST', '--roles', 'compute',
+        '--config-root', str(level.parent), '--output-root', str(output),
+        '--command-timeout', '1'], env=environment(tools_path(tmp_path, optional=('sha256sum',)), tmp_path),
+        capture_output=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    directory, _, bundle = package(output)
+    assert bundle['package_verification']['verified']
+    for path in directory.rglob('*'):
+        if path.is_file():
+            raw = path.read_bytes()
+            assert b'PRIVATE_TEST' not in raw and b'RETAINED_TEST' not in raw
+    expected = {env: 'export CERT_HOME=/lab', cfg: '-MEMSIZE 4G'}
+    records = [json.loads(line) for line in (directory/'evidence/original-files.jsonl').read_text().splitlines()]
+    assert {row['source']['file'] for row in records if row['source'].get('file','').startswith(str(level))} == set(map(str,expected))
+    for source, value in expected.items():
+        row, = [r for r in records if r['source'].get('file') == str(source)]
+        assert row['path'] == 'ficheiros' + str(source)
+        protected = (directory / row['path']).read_bytes()
+        assert protected == (value+'\n').encode()
+        assert row['sha256'] == hashlib.sha256(protected).hexdigest()
+        assert row['sanitized_from']['sha256'] == hashlib.sha256(source.read_bytes()).hexdigest()
+    resolver = Resolver(bundle, {})
+    rows = RemainingData(resolver).custom(resolver.hosts[0]['hostname'])
+    assert {row['change']['value'] for row in rows} == set(expected.values())

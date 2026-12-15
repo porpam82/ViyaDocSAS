@@ -333,6 +333,41 @@ discovery_lower_path() {
   fi
 }
 
+retained_configuration() {
+  # Test directory components, not substrings in active product names.
+  # Native vaults, Metadata snapshots and WARs have their own lifecycle rules.
+  rc_path=$1
+  case ${rc_path##*/} in
+    connectspawner_usermods.sh|startup.prerequisites|lsf_daemons) ;;
+    *)
+      # Remove only the active boundary. Still check both sides for copies.
+      case $rc_path in
+        */backup/backupserver.ini|*/backup/dropzone/*.xml|*/backup/vault/*|*/web/backup/activemq.*/examples/*)
+          rc_path=${rc_path%%/backup/*}/${rc_path#*/backup/};;
+        */metadataserver/backups/*)
+          rc_path=${rc_path%%/metadataserver/backups/*}/${rc_path#*/metadataserver/backups/};;
+        *service/backup/sasv9.cfg)
+          # A live service context may be called Backup.
+          [ -f "${2%/*/*}/sasv9.cfg" ] || rc_path=${rc_path%/backup/*};;
+        */backup/*.xml)
+          # Keep direct deployment backup policies and status files.
+          case ${rc_path%/*} in */backup)
+            case ${rc_path##*/} in *backup*.xml|*policy*.xml|*status*.xml) rc_path=${rc_path%/backup/*};; esac;;
+          esac;;
+      esac;;
+  esac
+  case $rc_path in
+    */original/*|*/originals/*|*/backup/*|*/backups/*|*/old/*|*/archive/*|*/archives/*|*/history/*|*/historical/*|*/bak/*|*/orig/*|\
+    *.bak/*|*.old/*|*.orig/*|*.original/*|*/backup[._-]*/*|*/original[._-]*/*|*/archive[._-]*/*|*/history[._-]*/*|*/old[._-]*/*|\
+    */sasenvironmentmanager/agent-backup_[0-9]*/*|*/sasenvironmentmanager/server-backup_[0-9]*/*) return 0;;
+    *.backup/*)
+      rc_parent=${rc_path%.backup/*}
+      case ${rc_parent##*/} in lev[0-9]*) return 0;; esac
+      case ${1##*/} in *usermods.*|startup.prerequisites|lsf_daemons) return 0;; esac;;
+  esac
+  return 1
+}
+
 report_file_allowed() {
   # Shared by discovery and process_file: operational log contents, dependency
   # payloads and credential stores do not supply report configuration. Trusted
@@ -341,12 +376,6 @@ report_file_allowed() {
   discovery_lower_path "$1"
   rf_lower=$DISCOVERY_LOWER_VALUE
   rf_base=${rf_lower##*/}
-  case $rf_base in
-    connectspawner_usermods.sh|startup.prerequisites|lsf_daemons)
-      case $rf_lower in
-        */original/*|*/originals/*|*/backup/*|*/backups/*|*/old/*|*/archive/*|*/archives/*|*/history/*|*/historical/*|*/bak/*|*/orig/*|*.bak/*|*.old/*|*.orig/*|*.backup/*|*/backup[_-]*/*|*/original[._-]*/*|*.original/*|*/backup.*/*|*/archive[._-]*/*|*/history[._-]*/*|*/old[._-]*/*) return 1;;
-      esac;;
-  esac
   case $rf_base in
     *.log|*.log.*|*.out|*.out.*|*_log|*_log.*)
       # Inventory is metadata only in both content modes. Never let a legacy
@@ -361,6 +390,15 @@ report_file_allowed() {
   case $rf_lower in
     */activemq/conf/users.properties|*/activemq/conf/groups.properties) return 1;;
   esac
+  # The name prefilter admits the Backup XML family for catalog lookup.
+  # Only policy/status files pass the subsequent content checks.
+  case $rf_lower in
+    */backup/*.xml) [ "${3:-}" = candidate ] && return 0;;
+    */old/install.properties)
+      # Allow metadata only, including in the native SASHome inventory.
+      case ${3:-} in candidate|discovery|lifecycle_historical_candidate) return 0;; esac;;
+  esac
+  retained_configuration "$rf_lower" "$1" && return 1
   return 0
 }
 
@@ -401,7 +439,7 @@ discovery_report_candidate() {
         return 0;;
     esac;;
   esac
-  report_file_allowed "$1" || return 1
+  report_file_allowed "$1" '' candidate || return 1
   case $rf_base in
     *.cfg|*.conf|*.xml|*.properties|*.response|*.responsefile|*.sid|*sas94_*.txt|\
     *deploymentregistry.txt|sas.servers|sas.servers.pre|sas.servers.mid|\
@@ -846,7 +884,7 @@ discovery_lifecycle() {
       DISCOVERY_LIFECYCLE=historical_candidate; return;;
     */webserver/conf/backup|*/webserver/conf/backup/*|*/webserver/ssl/old|*/webserver/ssl/old/*)
       DISCOVERY_LIFECYCLE=historical_candidate; return;;
-    *.bak|*.bak/*|*.old|*.old/*|*.orig|*.orig/*|*~)
+    */old/install.properties|*.original|*.bak|*.bak/*|*.old|*.old/*|*.orig|*.orig/*|*~)
       DISCOVERY_LIFECYCLE=historical_candidate; return;;
     *.backup)
       # Product and custom directory names may legitimately end in .backup.
@@ -855,10 +893,12 @@ discovery_lifecycle() {
       return;;
   esac
   dl_basename=${dl_lower##*/}
-  case $dl_basename in sasv9*.cfg|autoexec*.sas|appserver_autoexec*.sas|omaconfig*.xml|metadataconfig*.xml|context*.xml|agent*.properties|*usermods*.sh|postgresql*.conf|pg_hba*.conf|pg_ident*.conf|aacmndbsvrc*.sh|dcmcomdsvrc*.sh|webinfdsvrc*.sh)
+  case $dl_basename in *.cfg|*.sas|*.xml|*.properties|*.sh|*.conf|sasenv*)
     # Both YYYYMMDD and DDMMYYYY occur in administrator-retained copies. A
-    # filename is only a candidate, never proof that a file is inactive.
-    case $dl_basename in *_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].*|*_old*.*)
+    # retained name permits metadata only, never current settings.
+    case $dl_basename in *[._-][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].*|\
+      *[._-][0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].*|\
+      *[._-]old.*|*_old[0-9_-]*.*|*[._-]orig.*|*[._-]original.*|*[._-]bak.*|*[._-]backup.*|*[._-]history.*|*[._-]historical.*)
       DISCOVERY_LIFECYCLE=historical_candidate; return;;
     esac;;
   esac
@@ -999,7 +1039,7 @@ discovery_file_views() {
         DL_MODE=inventory DL_RULE=operational_log_inventory DL_ROLES=all
       fi;;
     esac
-    report_file_allowed "$dscan_path" "$DL_MODE" || continue
+    report_file_allowed "$dscan_path" "$DL_MODE" discovery || continue
     if [ -z "$DL_MODE" ]; then
       case $dv_kind:$rf_base in
         config:*.cfg|config:*.conf|config:*.xml|config:*.properties|\
@@ -1445,6 +1485,8 @@ discovery_classify() {
 # program or follow an archived machine's paths on the analysis workstation.
 resource_probe() {
   : > "$ri/probe"
+  discovery_lower_path "$1"
+  retained_configuration "$DISCOVERY_LOWER_VALUE" "$1" && return 1
   [ "$ri_count" -lt "$MAX_FILES" ] && [ "$ri_bytes" -lt "$MAX_TOTAL_BYTES" ] || { ri_limited=yes; return 1; }
   ri_count=$((ri_count+1))
   readable_file "$1" && file_size "$1" && [ "$FSIZE" -le "$MAX_FILE_BYTES" ] || return 1
@@ -1483,6 +1525,25 @@ resource_plan() {
   printf '%s\t%s\n' "$2" "$1" >> "$ri/plans"
 }
 
+# Folder names are file selectors only. Never feed them to plan matching
+# or emit them as installation evidence when the registry probe is incomplete.
+resource_media_folders() {
+  readable_dir "$1" || return
+  for rm_dir in "$1"/*; do
+    [ -d "$rm_dir" ] || continue
+    ri_count=$((ri_count+1))
+    if [ "$ri_count" -gt "$MAX_FILES" ]; then ri_limited=yes; return; fi
+    rm_id=${rm_dir##*/}
+    case $rm_id in [!A-Za-z0-9]*|*[!A-Za-z0-9_-]*) continue;; esac
+    [ "${#rm_id}" -le 64 ] && readable_dir "$rm_dir" || continue
+    for rm_name in "$2" "$3"; do
+      readable_file "$rm_dir/$rm_name" && report_file_allowed "$rm_dir/$rm_name" || continue
+      printf '%s\n' "$rm_id" >> "$ri/folders"
+      break
+    done
+  done
+}
+
 resource_depot() {
   readable_dir "$1/order_data" || return
   while IFS= read -r rd_id; do
@@ -1494,6 +1555,17 @@ resource_depot() {
       fi
     done
   done < "$ri/orders"
+  # Without an XML match, restrict this child to the commercial files.
+  # Do not enable SID, Plan or occupancy probes on a folder name alone.
+  [ "$FILE_CONTENT" = original ] || return
+  while IFS= read -r rd_id; do
+    for rd_file in "$1/order_data/$rd_id/order.xml" "$1/order_data/$rd_id/order_ext.xml" \
+                   "$1/install_doc/$rd_id/soi.html" "$1/install_doc/$rd_id/ordersummary.html"; do
+      readable_file "$rd_file" && report_file_allowed "$rd_file" || continue
+      printf '%s\n' "$1" >> "$ri/media-only"
+      return
+    done
+  done < "$ri/media-orders"
 }
 
 resource_media_path() {
@@ -1503,12 +1575,15 @@ resource_media_path() {
     if readable_dir "$rd_path/order_data"; then
       printf '%s\n' "$rd_path" >> "$ri/depots"
     else
-      rd_parent=no
+      rd_parent=no rd_count=0
       for rd_child in "$rd_path"/*/order_data; do
-        [ -d "$rd_child" ] || continue
-        rd_parent=yes
-        resource_depot "${rd_child%/order_data}"
+        readable_dir "$rd_child" || continue
+        rd_parent=yes rd_count=$((rd_count+1)) rd_only=${rd_child%/order_data}
+        resource_depot "$rd_only"
       done
+      if [ "$FILE_CONTENT" = original ] && [ ! -s "$ri/media-orders" ] && [ "$rd_count" = 1 ]; then
+        printf '%s\n' "$rd_only" >> "$ri/media-only"
+      fi
       if [ "$rd_parent" = no ] && [ -n "$DEPOT" ]; then MEASURE_DEPOT=$DEPOT; fi
     fi
   fi
@@ -1517,7 +1592,7 @@ resource_media_path() {
 discover_installation_resources() {
   ri=$S94_PRIVATE/resources ri_count=0 ri_bytes=0 ri_limited=no AUTO_PLAN= MEASURE_DEPOT=
   mkdir "$ri" || return
-  for rs in hints plans wizard depots properties homes checked-plans; do : > "$ri/$rs"; done
+  for rs in hints plans wizard depots media-only properties homes checked-plans; do : > "$ri/$rs"; done
   while IFS="$TAB" read -r rk rp; do
     case $rk in
       sas_home)
@@ -1533,6 +1608,16 @@ discover_installation_resources() {
     esac
   done < "$S94_PRIVATE/discovery-roots"
   awk -F '\t' '$1=="order" && !seen[$2]++ {print $2}' "$ri/hints" > "$ri/orders"
+  cp "$ri/orders" "$ri/media-orders" || return
+  if [ "$FILE_CONTENT" = original ] && [ ! -s "$ri/orders" ]; then
+    : > "$ri/folders"
+    while IFS= read -r rh; do
+      for rd_local in "$rh"/SASDeploymentManager/*/order_data; do
+        resource_media_folders "$rd_local" order.xml order_ext.xml
+      done
+    done < "$ri/homes"
+    sort -u "$ri/folders" > "$ri/media-orders"
+  fi
   awk -F '\t' '$3 !~ /^lifecycle_/ && $1 ~ /\/Utilities\/([^/]*[.])?configuration[.]properties$/ {
     if($1 ~ /\/Utilities\/configuration[.]properties$/) print $1; else more[++n]=$1
   } END{for(i=1;i<=n;i++)print more[i]}' "$S94_PRIVATE/discovery-plan" > "$ri/properties"
@@ -1578,6 +1663,15 @@ discover_installation_resources() {
       [ ! -s "$ri/depots" ] || break
     done
   fi
+  sort -u "$ri/depots" "$ri/media-only" > "$ri/media-depots"
+  if [ "$FILE_CONTENT" = original ] && [ ! -s "$ri/media-orders" ]; then
+    rd_single=$(awk 'END{if(NR==1) print}' "$ri/media-depots")
+    if [ -n "$rd_single" ]; then
+      resource_media_folders "$rd_single/order_data" order.xml order_ext.xml
+      resource_media_folders "$rd_single/install_doc" soi.html ordersummary.html
+      sort -u "$ri/folders" > "$ri/media-orders"
+    fi
+  fi
   if [ -s "$ri/depots" ]; then
     MEASURE_DEPOT=$(awk 'NR==1{v=$0} END{if(NR==1) print v}' "$ri/depots")
     while IFS= read -r rd; do
@@ -1590,6 +1684,8 @@ discover_installation_resources() {
     event installation_resources partial candidate_limit
     MEASURE_DEPOT=
     : > "$ri/depots"
+    : > "$ri/media-depots"
+    cp "$ri/orders" "$ri/media-orders"
     : > "$ri/plans"
     return
   fi
@@ -1616,7 +1712,7 @@ collect_installation_resources() {
       for rf in "$rh"/SASDeploymentManager/*/order_data/"$ro"/order.xml "$rh"/SASDeploymentManager/*/order_data/"$ro"/order_ext.xml; do
         readable_file "$rf" && process_file "$rf" commercial local_order all "$ro"
       done
-    done < "$ri/orders"
+    done < "$ri/media-orders"
   done < "$ri/homes"
   while IFS= read -r rd; do
     while IFS= read -r ro; do
@@ -1626,7 +1722,9 @@ collect_installation_resources() {
       for rf in "$rd/install_doc/$ro/soi.html" "$rd/install_doc/$ro/ordersummary.html"; do
         readable_file "$rf" && process_file "$rf" order_summary depot_summary all "$ro"
       done
-    done < "$ri/orders"
+    done < "$ri/media-orders"
+  done < "$ri/media-depots"
+  while IFS= read -r rd; do
     for rf in "$rd"/sid_files/*.txt "$rd"/sid_files/*.sid "$rd"/SAS94_*.txt; do
       ri_count=$((ri_count+1))
       if [ "$ri_count" -gt "$MAX_FILES" ]; then event installation_resources partial entry_limit; return; fi

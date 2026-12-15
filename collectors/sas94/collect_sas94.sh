@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN S94_CAPTURE_CWD S94_CAPTURE_PROBE S94_CAPTURE_STATUS S94_CAPTURE_EXIT_CODE S94_CAPTURE_OUTPUT_FILE ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.63
+VERSION=5.2.64
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -1701,7 +1701,7 @@ process_file() {
       registry_xml:*|registry_xml_variant:*|additional_registry:*|*:registry.xml) pf_mode=registry_xml_history;;
     esac
   fi
-  report_file_allowed "$pf_path" "$pf_mode" || return
+  report_file_allowed "$pf_path" "$pf_mode" "$pf_rule" || return
   absolute_safe "$pf_path" || { inventory "$pf_path" '' '' "$pf_rule" "$pf_roles" not_available unsafe_path_or_link; return; }
   grep -F -x "$pf_path" "$S94_PRIVATE/seen" >/dev/null 2>&1 && return
   printf '%s\n' "$pf_path" >> "$S94_PRIVATE/seen"

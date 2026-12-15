@@ -16,6 +16,31 @@ function sensitive(s) {
     return s ~ assignment || s ~ /(^|[^a-z0-9])pass[ \t]*[:=]|\{sas00[0-9]\}|authorization:[ \t]*(bearer|basic)|[a-z][a-z0-9+.-]*:\/\/[^\/[:space:]]+@/ ||
         (s94_secret!="" && (index($0,s94_secret) || index($0,s94_secret_sas) || index($0,csv_secret)))
 }
+# Keep only complete, independent assignments or option/value pairs on a
+# sensitive line. Never split inside quotes or accept an unparsed remainder.
+function adjacent_settings(s,    shell,out,unit,sep,removed,pattern) {
+    shell=(kind=="shell_env" || kind=="service_control" || kind=="startup")
+    if ((!shell && kind!="cfg") || length(s)>8192 || s ~ /[\\\140]/) return ""
+    pattern=shell ? "^(export[ \t]+)?[A-Za-z_][A-Za-z0-9_]*=" : "^-[A-Za-z][A-Za-z0-9_]*([ \t]+|=)"
+    pattern=pattern "(\"[^\"]*\"|'[^']*'|[A-Za-z0-9_./:+@%=-]+)"
+    sub(/^[ \t]+/,"",s)
+    sub(/[ \t\r]+$/,"",s)
+    while (s!="") {
+        if (!match(s,pattern)) return ""
+        unit=substr(s,1,RLENGTH)
+        s=substr(s,RLENGTH+1)
+        if (s!="") {
+            if (shell) {
+                if (!sub(/^[ \t]*;[ \t]*/,"",s)) return ""
+            } else if (!sub(/^[ \t]+/,"",s)) return ""
+        }
+        if (sensitive(tolower(unit)) || tolower(unit) ~ named) { removed=1; continue }
+        if (!safe(unit)) return ""
+        out=out sep unit
+        sep=shell ? "; " : " "
+    }
+    return removed && !sensitive(tolower(out)) ? out : ""
+}
 {
     line=$0
     low=tolower(line)
@@ -83,7 +108,7 @@ function sensitive(s) {
             (low ~ ("<" names ">") && low !~ ("</" names ">")) ||
             (low ~ named && low !~ /value[ \t]*=|<\/|\/>/) ||
             low ~ (names "[ \t]*[:=][ \t]*(\"[^\"]*$|'[^']*$)")) omit()
-        line=""; changed=1
+        line=adjacent_settings(line); changed=1
     }
     print line
 }

@@ -158,3 +158,56 @@ def test_matching_alternative_plan_keeps_configured_reference(tmp_path, source):
     assert [p for p, row in files.items() if row['rule'] == 'matched_plan'] == [str(candidate)]
     host = resolver.hosts[0]['hostname']
     assert DistributionData(resolver).path('plan_file', host)['value'] == str(plans / 'missing.xml')
+
+
+@pytest.mark.parametrize('location', ['local', 'configured', 'child'])
+def test_preserve_media_when_order_probe_cannot_read_installation(tmp_path, location):
+    home = tmp_path/'home'
+    (tmp_path/'config').mkdir()
+    depot = tmp_path/'distribution/actual'
+    hint = depot if location == 'configured' else depot.parent
+    put(home/'install.properties', f'sas.startup.location={hint}\n')
+    put(home/'deploymntreg/registry.xml', '<Registry><Unknown/></Registry>')
+    expected = []
+    if location == 'local':
+        expected.append(put(home/'SASDeploymentManager/9.4/order_data/FIRST/order.xml',
+                            '<order number="FIRST"><description v="Local"/></order>'))
+        put(depot.parent/'decoy/order_data/OTHER/order.xml', '<order number="OTHER"/>')
+    for name in ('order.xml', 'order_ext.xml'):
+        expected.append(put(depot/'order_data/FIRST'/name,
+                            '<order number="FIRST" installation_key="PRIVATE_TEST" future="retain"/>'))
+    for name in ('soi.html','ordersummary.html'):
+        expected.append(put(depot/'install_doc/FIRST'/name,
+                            '<tr><td>Order Number</td><td>FIRST</td></tr><p>Unmapped</p>'))
+    put(depot/'install_doc/ORIGINAL/soi.html','retained')
+    put(depot/'order_data/FIRST/other.xml','unrelated')
+    put(depot/'plan.xml',plan('FIRST'))
+    r, files = collect(tmp_path,'original')
+    for path in expected:
+        assert files[str(path)]['content_status'] in {'original','sanitized'}
+    unexpected = [p for p in files if p.startswith('/') and
+                  ('/ORIGINAL/' in p or '/decoy/' in p or p.endswith(('/other.xml','/plan.xml')))]
+    assert not unexpected
+    assert 'PRIVATE_TEST' not in json.dumps(r.bundle)
+    assert r.facts_by_key({'order.number'})
+    model = SoftwareOrderData(r)
+    assert not model.installed
+    assert model.resolve('software_order.order_number')['value'] is None
+    assert model.resolve('software_order.order_description')['value'] is None
+
+
+def test_identified_order_with_unparseable_depot_xml_keeps_summary(tmp_path):
+    depot = tmp_path/'distribution/actual'
+    put(tmp_path/'home/install.properties', f'sas.startup.location={depot.parent}\n')
+    put(tmp_path/'config/ConfigData/status.xml','<ConfigStatus><ConfiguredObject order="FIRST"/></ConfigStatus>')
+    xml = put(depot/'order_data/FIRST/order.xml','<unknown future="keep"/>')
+    summary = put(depot/'install_doc/FIRST/soi.html',
+                  '<tr><td>Order Number</td><td>FIRST</td></tr><tr><td>Order Date</td><td>2026-03-04</td></tr>')
+    put(depot/'order_data/OTHER/order.xml','<order number="OTHER"/>')
+    sid = put(depot/'sid_files/unrelated.txt','Order=FIRST\n')
+    r, files = collect(tmp_path,'original')
+    assert str(sid) not in files
+    assert all(files[str(p)]['content_status']=='original' for p in (xml,summary))
+    assert not any('/OTHER/' in p for p in files)
+    date = SoftwareOrderData(r).resolve('software_order.order_date')
+    assert date['value']=='2026-03-04' and any(s['path']==str(summary) for s in date['sources'])

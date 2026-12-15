@@ -9,6 +9,7 @@ from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 import re
 
+from .component_scope import retained_configuration
 from .engagement import missing
 from .key_configuration import absolute
 from .remaining_data import rec
@@ -30,7 +31,7 @@ def _line(row):
 
 
 def _controller_path(path):
-    return (absolute(path) and PurePosixPath(path).name in CONTROLLERS
+    return (absolute(path) and PurePosixPath(path).name in CONTROLLERS and not retained_configuration(path)
             and not {'templates', 'script_templates', 'examples'}.intersection(
                 part.casefold() for part in PurePosixPath(path).parts))
 
@@ -59,6 +60,7 @@ class _Evidence:
                     or not isinstance(value, dict) or not absolute(value.get('path'))
                     or value.get('status') not in {'completed', 'partial'}
                     or value.get('lifecycle') in {'reference', 'historical_candidate', 'payload'}
+                    or retained_configuration(value['path'])
                     or str(value.get('rule', '')).startswith('lifecycle_')
                     or not isinstance(value.get('bytes'), int) or isinstance(value['bytes'], bool)
                     or value['bytes'] < 0 or not HASH.fullmatch(value.get('sha256') or '')

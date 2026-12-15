@@ -331,3 +331,20 @@ def test_prohibited_or_ambiguous_sensitive_block_is_omitted(tmp_path,raw):
     result,output,private=invoke_helper(tmp_path,content=raw)
     assert result.returncode and not records(output/'evidence/original-files.jsonl')
     assert 'confidentiality_screen_failed' in (private/'events').read_text()
+
+
+@pytest.mark.parametrize('parser,raw,expected', [
+    ('cfg', b'-MEMSIZE 4G -METAPASS PRIVATE_VALUE', b'-MEMSIZE 4G'),
+    ('cfg', b'-METAPASS="PRIVATE_VALUE space" -SORTSIZE 1G', b'-SORTSIZE 1G'),
+    ('shell_env', b'export CERT_HOME="/site/certs"; export DB_PASSWORD=PRIVATE_VALUE',
+     b'export CERT_HOME="/site/certs"'),
+    ('service_control', b"TOKEN='x; PRIVATE_VALUE'; SERVERUSER=griduser; PASSWORD=PRIVATE_VALUE",
+     b'SERVERUSER=griduser'),
+    ('shell_env', b'PASSWORD=PRIVATE_VALUE; echo unparsed', b''),
+    ('cfg', b'-METAPASS PRIVATE_VALUE ambiguous -MEMSIZE 4G', b''),
+])
+def test_mixed_secret_line_requires_unambiguous_boundaries(tmp_path,parser,raw,expected):
+    result, output, _ = invoke_helper(tmp_path, parser=parser, content=b'# before\n'+raw+b'\n# after\n')
+    assert result.returncode == 0
+    row, = records(output/'evidence/original-files.jsonl')
+    assert (output/row['path']).read_bytes() == b'# before\n'+expected+b'\n# after\n'

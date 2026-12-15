@@ -12,6 +12,19 @@ pending. Retained means existing behaviour reused without fresh full validation.
 Open and gap identify outstanding work and missing evidence respectively.
 No row signifies final owner acceptance.
 
+## Restored selection and confidentiality rules · 15 December 2026
+
+Local corrections only. The existing C01–C29 rules and delivery gates still
+apply. These checks cover source selection and server interpretation. Word
+review and owner acceptance remain open.
+
+| IDs | Implementation and focused checks | Disposition |
+|---|---|---|
+| C03, C12–C19 | discovery_sas94.sh, component_scope, custom_configuration, service_configuration, startup_declarations. current_controls, active_backup_names, war_backup_boundary, custom_configuration_snapshot_scope, component_applicability_boundaries and service_configuration | Exclude retained configuration from new payloads and current settings, service membership and component markers in older archives. Preserve active backup services, policy files and native snapshot checks. |
+| C03, C14–C17, C24, C26–C29 | protect_sas94_source.awk. default_safe_collection and original_export | Checked mixed shell and CFG lines through protected file hashes and server settings. Ambiguous values stay withheld. Confidentiality and integrity gates unchanged. |
+| C05–C07, C09 | discovery_sas94.sh and automatic_resources | Checked missing installation hints and unrecognised order XML. Limit fallback to approved XML and HTML. Require independent installation evidence before report attribution. Keep Plan, SID and measurement eligibility separate. |
+| C13–C16 | configuration_baseline.compare and project. A comparison and change tests | Deferred. No approved references available. The private 8,670 records include 22 quarantined and 8,648 unverified candidates. No baseline changes. |
+
 ## Private source preservation · 14 December 2026
 
 This update supersedes earlier status statements for these IDs. The owner
