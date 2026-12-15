@@ -18,13 +18,16 @@ def test_metadata_backup_snapshot_is_inventory_boundary_and_keeps_policy(tmp_pat
     put(retained, 'ConfigurationFiles/sasv9_usermods.cfg', '-MEMSIZE 99G\n')
     current = put(server, 'omaconfig.xml', '<OMA PORT="8561"/>\n')
     policy = put(server, 'Backups/MetadataServerBackupConfiguration.xml', '<Backup><Property name="backup.retention" value="14"/></Backup>\n')
-    custom = put(config, 'CustomEngine/Backups/2026-11-04T01_00_00-06_00/sasv9.cfg', '-MEMSIZE 4G\n')
+    custom = put(config, 'CustomEngine/Current/sasv9.cfg', '-MEMSIZE 4G\n')
+    archived = put(config, 'CustomEngine/Backups/2026-11-04T01_00_00-06_00/sasv9.cfg', '-MEMSIZE 98G\n')
     result, output = run(tmp_path, '--offline', '--config-root', config,
                          '--additional', retained / 'ConfigurationFiles', '--file-content', content)
     assert result.returncode == 0, result.stderr
     directory, _, bundle = package(output)
     inventory = {r['path']: r for r in records(directory / 'evidence/files.jsonl')}
     assert all(inventory[str(path)]['status'] == 'completed' for path in (current, policy, custom))
+    assert str(archived) not in inventory
+    assert not any(b'-MEMSIZE 98G' in p.read_bytes() for p in directory.rglob('*') if p.is_file())
     assert not any(path.startswith(str(retained) + '/') for path in inventory)
     found = [r['value'] for r in records(directory / 'collection/sas_configuration/components.jsonl')
              if r.get('key') == 'sas.components' and r['value']['type'] == 'metadata_server']

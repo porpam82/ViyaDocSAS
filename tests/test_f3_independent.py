@@ -27,7 +27,8 @@ def test_manual_specialized_rows_and_observed_decision_reach_actual_word(tmp_pat
     bundle,identity=installation(tmp_path/'originals',1)
     # Optional repository/log rows are intentionally omitted without a useful
     # location. Exercise editing against genuine host-bound synthetic evidence.
-    component_root=tmp_path/'originals'/'Lev7'/'Finance'/'WorkspaceServer'
+    # Keep active component evidence outside the reserved originals tree.
+    component_root=tmp_path/'config'/'Lev7'/'Finance'/'WorkspaceServer'
     component_root.mkdir(parents=True)
     marker=component_root/'sasv9.cfg'
     marker.write_text('bihpgrdc.autoload.dir=/synthetic/autoload\n')
