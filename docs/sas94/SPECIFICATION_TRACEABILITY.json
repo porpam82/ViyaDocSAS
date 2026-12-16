@@ -1,7 +1,7 @@
 {
   "schema": "sas94-specification-traceability-v1",
   "template_field_count": 307,
-  "specification_source": "Recovered existing docs/sas94/REPORT_RULES.md index, its section documents, original executable template contract, and explicit owner correction and complete-cover-catalogue amendments dated 2026-12-11.",
+  "specification_source": "Recovered existing docs/sas94/REPORT_RULES.md index, its section documents, original executable template contract, and explicit owner correction and complete-cover-catalogue amendments dated 2026-12-11. The permanent V8 owner amendment of 16 December 2026 supersedes mixed-environment licensing.",
   "approval_gaps": [
     "REMAINING_SECTIONS.md records source-backed later-section drafts; complete historical owner approval is not recoverable. Specific later owner amendments remain authoritative.",
     "A synthetic passing gate does not approve real environment completeness, final PDF appearance, or host-image identity; those acceptance records remain private."
@@ -13,10 +13,11 @@
       "section": "Cover",
       "specification": [
         "docs/sas94/REPORT_RULES.md",
-        "docs/sas94/COVER.md"
+        "docs/sas94/COVER.md",
+        "docs/sas94/PAGE_09.md"
       ],
-      "expected_information": "Customer, logo, declared environment, operating systems and every product name from supplied licence files for the installation, consolidated across tiers without a 13-product cap, omission or summary; scope declarations stay distinct from observed hosts.",
-      "authoritative_source": "Operator context, authorized logo, complete supplied-SID/tletter product catalogue and original host observations. Supplied licence evidence takes precedence over a shorter manual catalogue; recorded query-session SETINIT, registry and planned products retain their separate evidence classes.",
+      "expected_information": "Customer, logo, deployment, environment, operating systems and every distinct product of applicable commercial groups on one page. No product-count cap.",
+      "authoritative_source": "Operator scope, authorised logo and observed host evidence. Use applicable order or renewal mail, SOI, corroborated local SASHome letter, Depot letter and eligible SETINIT fallback in order. Retain all other evidence separately.",
       "collector_implementation": [
         "collectors/sas94/collect_sas94.sh",
         "collectors/sas94/file_catalog.tsv",
@@ -26,17 +27,19 @@
         "app/platforms/sas94/cover.py",
         "app/platforms/sas94/evidence.py",
         "app/platforms/sas94/parsers.py",
-        "app/platforms/sas94/document_validation.py"
+        "app/platforms/sas94/document_validation.py",
+        "app/platforms/sas94/environment_licences.py",
+        "app/platforms/sas94/licensing.py"
       ],
-      "normalization_rule": "Preserve source host where evidenced, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Deduplicate equivalent supplied licence names in deterministic first-occurrence order, preserving every contributing source without claiming installation or execution. A manual subset cannot suppress supplied-licence names. Installed SASFoundation locale SID discovery remains automatic without a manually selected additional root; supplied names retain licence evidence class.",
+      "normalization_rule": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. Preserve source host where evidenced, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Deduplicate equivalent supplied licence names in deterministic first-occurrence order, preserving every contributing source without claiming installation or execution. A manual subset cannot suppress supplied-licence names. Installed SASFoundation locale SID discovery remains automatic without a manually selected additional root; supplied names retain licence evidence class.",
       "word_mapping": [
         "app/platforms/sas94/cover.py",
         "app/platforms/sas94/report.py",
         "app/platforms/sas94/assets/template-contract.json",
         "app/platforms/sas94/assets/page-01-mapping.json"
       ],
-      "expected_formatting": "Reuse original product paragraph typography, static cover content and following report structure. Automatically continue the complete catalogue onto additional cover pages as needed; the original 13 paragraphs are prototypes, not a limit. Preserve complete names in normal generation and targeted cover revision; highlight only genuine gaps and explicitly documented review states.",
-      "approval_status": "explicit_owner_cover_catalogue_amendment_2026_12_11; complete supplied-licence catalogue and automatic extra cover pages authorized without further layout approval",
+      "expected_formatting": "One page with every selected name and proportional logo or placeholder. Adapt type and spacing. Verify the following table starts on page two.",
+      "approval_status": "Owner requires environment-only licensing. Preserve all other V8 presentation, including key withholding. Owner accepted V9 licence scope and confirmed native V10 opening.",
       "validation_status": "behavior_tests_linked; execution_status_is_supplied_by_specification_regression_not_assumed",
       "fields": [
         "deployment.environment",
@@ -49,10 +52,10 @@
         "cover.products[].name": {
           "normalized_field": "cover.products[].name",
           "section": "3 Engagement Summary / cover",
-          "information": "Every product name from the installation supplied-licence catalogue, without truncation or summary.",
-          "origin": "Supplied SID/tletter product names and collected sas.supplied_license products, with individual source locators; recorded query-session SETINIT remains distinct. Existing explicit-catalogue/registry fallback applies only when supplied names are unavailable.",
+          "information": "Complete environment catalogue in first-occurrence order.",
+          "origin": "Use applicable order or renewal mail, SOI, corroborated local SASHome letter, Depot letter and eligible SETINIT fallback in order. Retain all other evidence separately.",
           "collection_method": "Existing SID selected-field projection and supplied-licence adapter; no runtime AI or manual injection.",
-          "validation": "Complete source-backed catalogue in the actual DOCX for small, original-boundary and larger lists; deterministic equivalent-name deduplication retaining all sources; automatic cover pagination; no supplied names suppressed by a manual subset; preserve following report sections.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. Check full names, source links, deduplication and one-page flow.",
           "state": "Source-backed values; missing/conflicting-source policy remains explicit.",
           "class": "installation_field",
           "required": true
@@ -153,7 +156,11 @@
         "tests/test_sas94_cover_independent_review.py::test_unresolved_supplied_licence_keeps_explicit_draft_marker_instead_of_manual_fallback",
         "tests/test_sas94_foundation_licence_discovery.py::test_installed_locale_sid_is_collected_without_additional_root",
         "tests/test_sas94_setinit_products.py::test_same_site_platform_expiry_does_not_merge_supplied_and_runtime_products",
-        "tests/test_sas94_supplied_license_adapter.py::test_supplied_license_preserves_selected_fields_without_physical_host_binding"
+        "tests/test_sas94_supplied_license_adapter.py::test_supplied_license_preserves_selected_fields_without_physical_host_binding",
+        "tests/test_sas94_functional_review.py::test_cover_preserves_all_products_and_proportions",
+        "tests/test_sas94_functional_review.py::test_cover_overflow_is_a_review_failure",
+        "tests/test_sas94_environment_licences.py::test_shared_order_is_not_environment_authority",
+        "tests/test_sas94_environment_licences.py::test_two_hosts_and_replacement_site_reach_all_word_consumers"
       ],
       "must_execute_without_skip": [
         "tests/test_sas94_branding_deployment.py::test_automatic_multi_uses_consolidated_observed_sas_machines",
@@ -197,7 +204,11 @@
         "tests/test_sas94_cover_independent_review.py::test_unresolved_supplied_licence_keeps_explicit_draft_marker_instead_of_manual_fallback",
         "tests/test_sas94_foundation_licence_discovery.py::test_installed_locale_sid_is_collected_without_additional_root",
         "tests/test_sas94_setinit_products.py::test_same_site_platform_expiry_does_not_merge_supplied_and_runtime_products",
-        "tests/test_sas94_supplied_license_adapter.py::test_supplied_license_preserves_selected_fields_without_physical_host_binding"
+        "tests/test_sas94_supplied_license_adapter.py::test_supplied_license_preserves_selected_fields_without_physical_host_binding",
+        "tests/test_sas94_functional_review.py::test_cover_preserves_all_products_and_proportions",
+        "tests/test_sas94_functional_review.py::test_cover_overflow_is_a_review_failure",
+        "tests/test_sas94_environment_licences.py::test_shared_order_is_not_environment_authority",
+        "tests/test_sas94_environment_licences.py::test_two_hosts_and_replacement_site_reach_all_word_consumers"
       ]
     },
     {
@@ -380,10 +391,11 @@
       "section": "2 Software Order Information",
       "specification": [
         "docs/sas94/REPORT_RULES.md",
-        "docs/sas94/SOFTWARE_ORDER.md"
+        "docs/sas94/SOFTWARE_ORDER.md",
+        "docs/sas94/PAGE_09.md"
       ],
-      "expected_information": "Order/site information, platform, expiry, commercial confirmations and depot size semantics; installation key is withheld.",
-      "authoritative_source": "SID/SETINIT, matching order.xml, Software Order E-mail and explicit commercial answers.",
+      "expected_information": "Original installation order, date, unchanged description and expiry, measured Depot usage and representative. Withhold the Installation Key. Resolve environment sites, names and platforms separately.",
+      "authoritative_source": "Installed orders and matching commercial evidence, measured media and customer answer. Use 3.3.1 groups for all visible site and platform fields.",
       "collector_implementation": [
         "collectors/sas94/collect_sas94.sh",
         "collectors/sas94/file_catalog.tsv",
@@ -392,16 +404,19 @@
       "parser_implementation": [
         "app/platforms/sas94/software_order.py",
         "app/platforms/sas94/evidence.py",
-        "app/platforms/sas94/parsers.py"
+        "app/platforms/sas94/parsers.py",
+        "app/platforms/sas94/private_order.py",
+        "app/platforms/sas94/environment_licences.py",
+        "app/platforms/sas94/licensing.py"
       ],
-      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Keep contract site, technical site, SiteID and occupied depot space distinct.",
+      "normalization_rule": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Keep contract site, technical site, SiteID and occupied depot space distinct. List site numbers once per order. Keep order labels where necessary and site labels for differing values. Preserve each supporting record.",
       "word_mapping": [
         "app/platforms/sas94/software_order.py",
         "app/platforms/sas94/report.py",
         "app/platforms/sas94/assets/template-contract.json"
       ],
-      "expected_formatting": "Preserve original template structure, labels, static prose and geometry; highlight only gaps and explicitly documented review states.",
-      "approval_status": "recovered_rule; retain later documented owner amendments",
+      "expected_formatting": "Always retain T05 and approved visible fields, with yellow gaps. Show order date as DD/MM/YYYY.",
+      "approval_status": "Owner requires environment-only licensing. Preserve all other V8 presentation, including key withholding. Owner accepted V9 licence scope and confirmed native V10 opening.",
       "validation_status": "behavior_tests_linked; execution_status_is_supplied_by_specification_regression_not_assumed",
       "fields": [
         "software_order.order_number",
@@ -465,10 +480,10 @@
           "normalized_field": "software_order.installation_key",
           "section": "2 Software Order Information",
           "information": "software order.installation key",
-          "origin": "Segredo excluído da recolha e do relatório",
-          "collection_method": "Não recolher",
-          "validation": "Nenhuma chave secreta pode aparecer no output.",
-          "state": "Excluído por política de segredos",
+          "origin": "Confidentiality policy",
+          "collection_method": "Retain screening.",
+          "validation": "Verify withheld placeholder and confidentiality of all parts.",
+          "state": "Withheld",
           "class": "withheld",
           "required": false
         },
@@ -476,9 +491,9 @@
           "normalized_field": "software_order.operating_systems",
           "section": "2 Software Order Information",
           "information": "software order.operating systems",
-          "origin": "Software Order E-mail, plan.xml, ficheiro SID/SETINIT e PROC SETINIT NOALIAS.",
-          "collection_method": "Parsing de fontes comerciais sem segredos; consulta SAS e confirmação contratual",
-          "validation": "Distinguir SiteID, site técnico e contrato; licença entregue não comprova aplicação/instalação nem direitos contratuais.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "Por recolher ou validar",
           "class": "installation_field",
           "required": true
@@ -509,9 +524,9 @@
           "normalized_field": "software_order.site_name",
           "section": "2 Software Order Information",
           "information": "software order.site name",
-          "origin": "Software Order E-mail, plan.xml, ficheiro SID/SETINIT e PROC SETINIT NOALIAS.",
-          "collection_method": "Parsing de fontes comerciais sem segredos; consulta SAS e confirmação contratual",
-          "validation": "Distinguir SiteID, site técnico e contrato; licença entregue não comprova aplicação/instalação nem direitos contratuais.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "Por recolher ou validar",
           "class": "installation_field",
           "required": true
@@ -531,9 +546,9 @@
           "normalized_field": "software_order.technical_support_sites[].display",
           "section": "2 Software Order Information",
           "information": "software order.technical support sites[].display",
-          "origin": "Software Order E-mail, plan.xml, ficheiro SID/SETINIT e PROC SETINIT NOALIAS.",
-          "collection_method": "Parsing de fontes comerciais sem segredos; consulta SAS e confirmação contratual",
-          "validation": "Distinguir SiteID, site técnico e contrato; licença entregue não comprova aplicação/instalação nem direitos contratuais.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "Por recolher ou validar",
           "class": "installation_field",
           "required": true
@@ -559,7 +574,17 @@
         "tests/test_sas94_software_order.py::test_provisional_size_is_case_specific_and_yellow_in_both_generation_paths",
         "tests/test_sas94_software_order.py::test_real_measurement_replaces_only_a_provisional_manual_size",
         "tests/test_sas94_software_order.py::test_revision_preserves_every_byte_outside_table_and_original_geometry",
-        "tests/test_sas94_software_order.py::test_shell_depot_order_collection_imports_without_python"
+        "tests/test_sas94_software_order.py::test_shell_depot_order_collection_imports_without_python",
+        "tests/test_sas94_private_order.py::test_document_only_key_and_unrelated_secrets",
+        "tests/test_sas94_private_order.py::test_private_binding_rejects_mismatch",
+        "tests/test_sas94_private_order.py::test_missing_or_duplicate_key_cannot_supply_a_value",
+        "tests/test_sas94_software_order.py::test_site_lines_keep_order_site_and_platform_without_repeating_identifiers",
+        "tests/test_sas94_environment_licences.py::test_shared_order_is_not_environment_authority",
+        "tests/test_sas94_environment_licences.py::test_two_hosts_and_replacement_site_reach_all_word_consumers"
+      ],
+      "must_execute_without_skip": [
+        "tests/test_sas94_environment_licences.py::test_shared_order_is_not_environment_authority",
+        "tests/test_sas94_environment_licences.py::test_two_hosts_and_replacement_site_reach_all_word_consumers"
       ]
     },
     {
@@ -768,8 +793,8 @@
         "docs/sas94/REPORT_RULES.md",
         "docs/sas94/PAGE_09.md"
       ],
-      "expected_information": "Separate licence site/platform/product records with order-scoped contractual identifiers.",
-      "authoritative_source": "SID/SETINIT, registry, order.xml and attributed order/site confirmation.",
+      "expected_information": "Applicable commercial products and expiration by technical support site, preserving order, renewal and platform scope.",
+      "authoritative_source": "Use applicable order or renewal mail, SOI, corroborated local SASHome letter, Depot letter and eligible SETINIT fallback in order. Retain all other evidence separately.",
       "collector_implementation": [
         "collectors/sas94/collect_sas94.sh",
         "collectors/sas94/file_catalog.tsv",
@@ -778,16 +803,19 @@
       "parser_implementation": [
         "app/platforms/sas94/licensing.py",
         "app/platforms/sas94/evidence.py",
-        "app/platforms/sas94/parsers.py"
+        "app/platforms/sas94/parsers.py",
+        "app/platforms/sas94/commercial_licences.py",
+        "app/platforms/sas94/commercial_sites.py",
+        "app/platforms/sas94/environment_licences.py"
       ],
-      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Merge equivalent licence observations with all sources; preserve distinct tiers/sites.",
+      "normalization_rule": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. Allow independently corroborated local renewal orders. Combine SAS and LSF only with compatible order, site, platform, identity, commercial inventory and validity. Retain all source links and distinct dates.",
       "word_mapping": [
         "app/platforms/sas94/licensing.py",
         "app/platforms/sas94/report.py",
         "app/platforms/sas94/assets/template-contract.json"
       ],
       "expected_formatting": "Preserve original template structure, labels, static prose and geometry; highlight only gaps and explicitly documented review states.",
-      "approval_status": "recovered_rule; retain later documented owner amendments",
+      "approval_status": "Owner requires environment-only licensing. Preserve all other V8 presentation, including key withholding. Owner accepted V9 licence scope and confirmed native V10 opening.",
       "validation_status": "behavior_tests_linked; execution_status_is_supplied_by_specification_regression_not_assumed",
       "fields": [
         "licensing.summary",
@@ -822,9 +850,9 @@
           "normalized_field": "licenses[].expiration_date",
           "section": "3.3.1 Licensed Software Components",
           "information": "Por licença: expiration date",
-          "origin": "SID EXPIRE, displayed as DDMMMYYYY with English month abbreviations.",
+          "origin": "Site commercial period or dated letter products, then supported licence evidence or session.",
           "collection_method": "Existing SID/tletter, registry.xml and order.xml projections",
-          "validation": "SID EXPIRE, displayed as DDMMMYYYY with English month abbreviations.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. Preserve distinct product dates and independent operational validity.",
           "state": "Evidence required; missing/conflicting fields remain yellow",
           "class": "installation_field",
           "required": true
@@ -835,7 +863,7 @@
           "information": "Por licença: internal reference",
           "origin": "Installed SAS release and media ship_event matched to this licence order, using registry.xml and order.xml.",
           "collection_method": "Existing SID/tletter, registry.xml and order.xml projections",
-          "validation": "Installed SAS release and media ship_event matched to this licence order, using registry.xml and order.xml.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. Installed SAS release and media ship_event matched to this licence order, using registry.xml and order.xml.",
           "state": "Evidence required; missing/conflicting fields remain yellow",
           "class": "installation_field",
           "required": true
@@ -846,7 +874,7 @@
           "information": "Por licença: operating system",
           "origin": "SID OSNAME licensed platform; expand recognised codes, without substituting the measured Linux distribution.",
           "collection_method": "Existing SID/tletter, registry.xml and order.xml projections",
-          "validation": "SID OSNAME licensed platform; expand recognised codes, without substituting the measured Linux distribution.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. SID OSNAME licensed platform; expand recognised codes, without substituting the measured Linux distribution.",
           "state": "Evidence required; missing/conflicting fields remain yellow",
           "class": "installation_field",
           "required": true
@@ -855,9 +883,9 @@
           "normalized_field": "licenses[].products[].name",
           "section": "3.3.1 Licensed Software Components",
           "information": "Por licença: products[].name",
-          "origin": "Names in this SID tletter.txt / collected supplied-licence product inventory; retain source order and deduplicate within this order/site/platform only.",
+          "origin": "Applicable optional order or renewal mail, SOI, local SASHome commercial letter, Depot letter and eligible SETINIT fallback. Preserve independent technical records.",
           "collection_method": "Existing SID/tletter, registry.xml and order.xml projections",
-          "validation": "Names in this SID tletter.txt / collected supplied-licence product inventory; retain source order and deduplicate within this order/site/platform only.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. Allow independently corroborated local renewal orders. Combine SAS and LSF only with compatible order, site, platform, identity, commercial inventory and validity. Retain all source links and distinct dates.",
           "state": "Evidence required; missing/conflicting fields remain yellow",
           "class": "installation_field",
           "required": true
@@ -868,7 +896,7 @@
           "information": "Por licença: site name",
           "origin": "SID SITEINFO NAME; retain the licensed site name, not the customer/project label.",
           "collection_method": "Existing SID/tletter, registry.xml and order.xml projections",
-          "validation": "SID SITEINFO NAME; retain the licensed site name, not the customer/project label.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. SID SITEINFO NAME; retain the licensed site name, not the customer/project label.",
           "state": "Evidence required; missing/conflicting fields remain yellow",
           "class": "installation_field",
           "required": true
@@ -879,7 +907,7 @@
           "information": "Por licença: technical support site number",
           "origin": "SID SITEINFO SITE; never substitute a contract-site identifier.",
           "collection_method": "Existing SID/tletter, registry.xml and order.xml projections",
-          "validation": "SID SITEINFO SITE; never substitute a contract-site identifier.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. SID SITEINFO SITE; never substitute a contract-site identifier.",
           "state": "Evidence required; missing/conflicting fields remain yellow",
           "class": "installation_field",
           "required": true
@@ -899,9 +927,9 @@
           "normalized_field": "licenses[].expiration_date",
           "section": "3.3.1 Licensed Software Components",
           "information": "Por licença: expiration date",
-          "origin": "SID EXPIRE, displayed as DDMMMYYYY with English month abbreviations.",
+          "origin": "Site commercial period or dated letter products, then supported licence evidence or session.",
           "collection_method": "Existing SID/tletter, registry.xml and order.xml projections",
-          "validation": "SID EXPIRE, displayed as DDMMMYYYY with English month abbreviations.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. Preserve distinct product dates and independent operational validity.",
           "state": "Evidence required; missing/conflicting fields remain yellow",
           "class": "installation_field",
           "required": true
@@ -912,7 +940,7 @@
           "information": "Por licença: internal reference",
           "origin": "Installed SAS release and media ship_event matched to this licence order, using registry.xml and order.xml.",
           "collection_method": "Existing SID/tletter, registry.xml and order.xml projections",
-          "validation": "Installed SAS release and media ship_event matched to this licence order, using registry.xml and order.xml.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. Installed SAS release and media ship_event matched to this licence order, using registry.xml and order.xml.",
           "state": "Evidence required; missing/conflicting fields remain yellow",
           "class": "installation_field",
           "required": true
@@ -923,7 +951,7 @@
           "information": "Por licença: operating system",
           "origin": "SID OSNAME licensed platform; expand recognised codes, without substituting the measured Linux distribution.",
           "collection_method": "Existing SID/tletter, registry.xml and order.xml projections",
-          "validation": "SID OSNAME licensed platform; expand recognised codes, without substituting the measured Linux distribution.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. SID OSNAME licensed platform; expand recognised codes, without substituting the measured Linux distribution.",
           "state": "Evidence required; missing/conflicting fields remain yellow",
           "class": "installation_field",
           "required": true
@@ -932,9 +960,9 @@
           "normalized_field": "licenses[].products[].name",
           "section": "3.3.1 Licensed Software Components",
           "information": "Por licença: products[].name",
-          "origin": "Names in this SID tletter.txt / collected supplied-licence product inventory; retain source order and deduplicate within this order/site/platform only.",
+          "origin": "Applicable optional order or renewal mail, SOI, local SASHome commercial letter, Depot letter and eligible SETINIT fallback. Preserve independent technical records.",
           "collection_method": "Existing SID/tletter, registry.xml and order.xml projections",
-          "validation": "Names in this SID tletter.txt / collected supplied-licence product inventory; retain source order and deduplicate within this order/site/platform only.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. Allow independently corroborated local renewal orders. Combine SAS and LSF only with compatible order, site, platform, identity, commercial inventory and validity. Retain all source links and distinct dates.",
           "state": "Evidence required; missing/conflicting fields remain yellow",
           "class": "installation_field",
           "required": true
@@ -945,7 +973,7 @@
           "information": "Por licença: site name",
           "origin": "SID SITEINFO NAME; retain the licensed site name, not the customer/project label.",
           "collection_method": "Existing SID/tletter, registry.xml and order.xml projections",
-          "validation": "SID SITEINFO NAME; retain the licensed site name, not the customer/project label.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. SID SITEINFO NAME; retain the licensed site name, not the customer/project label.",
           "state": "Evidence required; missing/conflicting fields remain yellow",
           "class": "installation_field",
           "required": true
@@ -956,7 +984,7 @@
           "information": "Por licença: technical support site number",
           "origin": "SID SITEINFO SITE; never substitute a contract-site identifier.",
           "collection_method": "Existing SID/tletter, registry.xml and order.xml projections",
-          "validation": "SID SITEINFO SITE; never substitute a contract-site identifier.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences. SID SITEINFO SITE; never substitute a contract-site identifier.",
           "state": "Evidence required; missing/conflicting fields remain yellow",
           "class": "installation_field",
           "required": true
@@ -965,9 +993,9 @@
           "normalized_field": "licensing.summary",
           "section": "3.3.1 Licensed Software Components",
           "information": "licensing.summary",
-          "origin": "Original standard introduction; customer/environment from collector, licensed platform from SID.",
-          "collection_method": "Existing SID/tletter, registry.xml and order.xml projections",
-          "validation": "Original standard introduction; customer/environment from collector, licensed platform from SID.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "Evidence required; missing/conflicting fields remain yellow",
           "class": "installation_field",
           "required": true
@@ -985,10 +1013,46 @@
         "tests/test_sas94_licensing.py::test_no_licence_does_not_borrow_products_or_platform_from_template",
         "tests/test_sas94_licensing.py::test_targeted_and_full_generation_share_rules_and_preserve_other_pages",
         "tests/test_sas94_licensing.py::test_targeted_revision_can_add_a_tier_without_changing_following_xml",
-        "tests/test_sas94_setinit_products.py::test_ambiguous_or_incomplete_sections_never_publish_earlier_products"
+        "tests/test_sas94_setinit_products.py::test_ambiguous_or_incomplete_sections_never_publish_earlier_products",
+        "tests/test_sas94_renewal_letters.py::test_renewal_not_media_order_and_identical_copies",
+        "tests/test_sas94_renewal_letters.py::test_unrelated_or_ambiguous_renewals_do_not_replace_session",
+        "tests/test_sas94_renewal_letters.py::test_combine_only_corroborated_siblings",
+        "tests/test_sas94_renewal_letters.py::test_letter_whitespace_calendar_and_confidentiality",
+        "tests/test_sas94_renewal_letters.py::test_preserve_letter_but_omit_activation_stream",
+        "tests/test_sas94_renewal_letters.py::test_renewal_mail_site_precedes_letter_without_soi",
+        "tests/test_sas94_renewal_letters.py::test_conflicting_letter_dates_unresolved",
+        "tests/test_sas94_commercial_sources.py::test_site_summary_applies_per_field_with_sibling_families",
+        "tests/test_sas94_renewal_letters.py::test_local_grid_renewal_keeps_independent_companion_validity",
+        "tests/test_sas94_environment_licences.py::test_shared_order_is_not_environment_authority",
+        "tests/test_sas94_environment_licences.py::test_two_hosts_and_replacement_site_reach_all_word_consumers",
+        "tests/test_sas94_environment_licences.py::test_shared_commercial_site_keeps_each_host_and_each_environment_independent",
+        "tests/test_sas94_environment_licences.py::test_order_only_and_unmatched_media_do_not_establish_a_site",
+        "tests/test_sas94_environment_licences.py::test_unresolved_or_conflicting_applicability_keeps_candidates_internal",
+        "tests/test_sas94_environment_licences.py::test_no_session_requires_a_verified_installation_site",
+        "tests/test_sas94_environment_licences.py::test_same_number_different_platform_needs_independent_machine_evidence",
+        "tests/test_sas94_environment_licences.py::test_foreign_soi_with_matching_identifiers_cannot_replace_environment_letter",
+        "tests/test_sas94_environment_licences.py::test_conflicting_period_in_one_capture_does_not_choose_first_result",
+        "tests/test_sas94_environment_licences.py::test_distinct_configuration_levels_preserve_two_runtime_sites_on_one_host",
+        "tests/test_sas94_environment_licences.py::test_same_site_with_one_missing_letter_does_not_duplicate_commercial_group",
+        "tests/test_sas94_environment_licences.py::test_excluded_local_files_are_not_repeated_in_installation_resources",
+        "tests/test_sas94_environment_licences.py::test_local_renewal_alone_is_not_an_original_order"
       ],
       "must_execute_without_skip": [
-        "tests/test_sas94_setinit_products.py::test_ambiguous_or_incomplete_sections_never_publish_earlier_products"
+        "tests/test_sas94_setinit_products.py::test_ambiguous_or_incomplete_sections_never_publish_earlier_products",
+        "tests/test_sas94_renewal_letters.py::test_local_grid_renewal_keeps_independent_companion_validity",
+        "tests/test_sas94_environment_licences.py::test_shared_order_is_not_environment_authority",
+        "tests/test_sas94_environment_licences.py::test_two_hosts_and_replacement_site_reach_all_word_consumers",
+        "tests/test_sas94_environment_licences.py::test_shared_commercial_site_keeps_each_host_and_each_environment_independent",
+        "tests/test_sas94_environment_licences.py::test_order_only_and_unmatched_media_do_not_establish_a_site",
+        "tests/test_sas94_environment_licences.py::test_unresolved_or_conflicting_applicability_keeps_candidates_internal",
+        "tests/test_sas94_environment_licences.py::test_no_session_requires_a_verified_installation_site",
+        "tests/test_sas94_environment_licences.py::test_same_number_different_platform_needs_independent_machine_evidence",
+        "tests/test_sas94_environment_licences.py::test_foreign_soi_with_matching_identifiers_cannot_replace_environment_letter",
+        "tests/test_sas94_environment_licences.py::test_conflicting_period_in_one_capture_does_not_choose_first_result",
+        "tests/test_sas94_environment_licences.py::test_distinct_configuration_levels_preserve_two_runtime_sites_on_one_host",
+        "tests/test_sas94_environment_licences.py::test_same_site_with_one_missing_letter_does_not_duplicate_commercial_group",
+        "tests/test_sas94_environment_licences.py::test_excluded_local_files_are_not_repeated_in_installation_resources",
+        "tests/test_sas94_environment_licences.py::test_local_renewal_alone_is_not_an_original_order"
       ]
     },
     {
@@ -1016,7 +1080,7 @@
         "app/platforms/sas94/report.py",
         "app/platforms/sas94/assets/template-contract.json"
       ],
-      "expected_formatting": "Preserve original template structure, labels, static prose and geometry; highlight only gaps and explicitly documented review states. Validate exact embedded diagram bytes against mapped machines.",
+      "expected_formatting": "One dynamic inline diagram with functional roles, verified FQDNs, no software or OS versions, proportional scaling and heading on the same page.",
       "approval_status": "recovered_rule; retain later documented owner amendments",
       "validation_status": "behavior_tests_linked; execution_status_is_supplied_by_specification_regression_not_assumed",
       "fields": [
@@ -1156,7 +1220,9 @@
         "tests/test_sas94_multihost_word.py::test_identity_manifest_builder_requires_original_bytes_and_conflict_free_lines",
         "tests/test_sas94_multihost_word.py::test_known_roles_remain_manual_and_shared_host_needs_its_own_identity",
         "tests/test_sas94_multihost_word.py::test_one_partial_collection_does_not_assert_single_machine_or_internal_communication",
-        "tests/test_sas94_multihost_word.py::test_only_explicit_host_bound_relationships_are_drawn"
+        "tests/test_sas94_multihost_word.py::test_only_explicit_host_bound_relationships_are_drawn",
+        "tests/test_sas94_functional_review.py::test_combined_roles_keep_independent_database_and_drop_versions",
+        "tests/test_sas94_functional_review.py::test_database_placement_needs_server_evidence"
       ]
     },
     {
@@ -1164,7 +1230,8 @@
       "section": "3.5 Installation Distribution",
       "specification": [
         "docs/sas94/REPORT_RULES.md",
-        "docs/sas94/PAGE_11.md"
+        "docs/sas94/PAGE_11.md",
+        "docs/sas94/PAGE_09.md"
       ],
       "expected_information": "Per-host Depot, Plan, SID and installed product inventory with original narrative.",
       "authoritative_source": "Collector resource selection, matching responsefiles/install.properties and per-host registry.",
@@ -1176,16 +1243,18 @@
       "parser_implementation": [
         "app/platforms/sas94/installation_distribution.py",
         "app/platforms/sas94/evidence.py",
-        "app/platforms/sas94/parsers.py"
+        "app/platforms/sas94/parsers.py",
+        "app/platforms/sas94/environment_licences.py",
+        "app/platforms/sas94/licensing.py"
       ],
-      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Do not borrow another host path or infer Depot from SID parent directory.",
+      "normalization_rule": "Show the Depot in Media only. Resources contain the plan and machine-attributed licence paths, including applicable configured Grid paths. Use the shared environment decision with host attribution for machine fields.",
       "word_mapping": [
         "app/platforms/sas94/installation_distribution.py",
         "app/platforms/sas94/report.py",
         "app/platforms/sas94/assets/template-contract.json"
       ],
       "expected_formatting": "Preserve original template structure, labels, static prose and geometry; highlight only gaps and explicitly documented review states.",
-      "approval_status": "recovered_rule; retain later documented owner amendments",
+      "approval_status": "Owner requires environment-only licensing. Preserve all other V8 presentation, including key withholding. Owner accepted V9 licence scope and confirmed native V10 opening.",
       "validation_status": "behavior_tests_linked; execution_status_is_supplied_by_specification_regression_not_assumed",
       "fields": [
         "server_01.installation.media_location",
@@ -1234,7 +1303,7 @@
           "information": "Por servidor: installation.sid file",
           "origin": "Host-bound collector observations, responsefiles and registry.xml. Recorded Depot fallback joins sas.startup.location and hostname from the same install.properties using exact identity or scoped operator-confirmed aliases; never example Word values or a SID parent-path inference.",
           "collection_method": "Existing hostname/FQDN, Depot-path answer, registry and responsefile projections",
-          "validation": "Keep the original heading pattern, static sentence and labels. Bind each product to its source host; retain all distinct registry names. Missing values alone remain yellow.",
+          "validation": "Keep the original heading pattern, static sentence and labels. Bind each product to its source host; retain all distinct registry names. Missing values alone remain yellow. Require a machine-specific association. Retain technical location evidence independently.",
           "state": "Source-backed per-host installation block",
           "class": "installation_field",
           "required": true
@@ -1278,7 +1347,7 @@
           "information": "Por servidor: installation.sid file",
           "origin": "Host-bound collector observations, responsefiles and registry.xml. Recorded Depot fallback joins sas.startup.location and hostname from the same install.properties using exact identity or scoped operator-confirmed aliases; never example Word values or a SID parent-path inference.",
           "collection_method": "Existing hostname/FQDN, Depot-path answer, registry and responsefile projections",
-          "validation": "Keep the original heading pattern, static sentence and labels. Bind each product to its source host; retain all distinct registry names. Missing values alone remain yellow.",
+          "validation": "Keep the original heading pattern, static sentence and labels. Bind each product to its source host; retain all distinct registry names. Missing values alone remain yellow. Require a machine-specific association. Retain technical location evidence independently.",
           "state": "Source-backed per-host installation block",
           "class": "installation_field",
           "required": true
@@ -1322,7 +1391,7 @@
           "information": "Por servidor: installation.sid file",
           "origin": "Host-bound collector observations, responsefiles and registry.xml. Recorded Depot fallback joins sas.startup.location and hostname from the same install.properties using exact identity or scoped operator-confirmed aliases; never example Word values or a SID parent-path inference.",
           "collection_method": "Existing hostname/FQDN, Depot-path answer, registry and responsefile projections",
-          "validation": "Keep the original heading pattern, static sentence and labels. Bind each product to its source host; retain all distinct registry names. Missing values alone remain yellow.",
+          "validation": "Keep the original heading pattern, static sentence and labels. Bind each product to its source host; retain all distinct registry names. Missing values alone remain yellow. Require a machine-specific association. Retain technical location evidence independently.",
           "state": "Source-backed per-host installation block",
           "class": "installation_field",
           "required": true
@@ -1366,7 +1435,7 @@
           "information": "Por servidor: installation.sid file",
           "origin": "Host-bound collector observations, responsefiles and registry.xml. Recorded Depot fallback joins sas.startup.location and hostname from the same install.properties using exact identity or scoped operator-confirmed aliases; never example Word values or a SID parent-path inference.",
           "collection_method": "Existing hostname/FQDN, Depot-path answer, registry and responsefile projections",
-          "validation": "Keep the original heading pattern, static sentence and labels. Bind each product to its source host; retain all distinct registry names. Missing values alone remain yellow.",
+          "validation": "Keep the original heading pattern, static sentence and labels. Bind each product to its source host; retain all distinct registry names. Missing values alone remain yellow. Require a machine-specific association. Retain technical location evidence independently.",
           "state": "Source-backed per-host installation block",
           "class": "installation_field",
           "required": true
@@ -1398,10 +1467,15 @@
         "tests/test_sas94_installation_distribution.py::test_plan_uses_collector_selection_not_historical_responsefile",
         "tests/test_sas94_installation_distribution.py::test_product_sources_deduplicate_only_within_host_and_reject_plans",
         "tests/test_sas94_installation_distribution.py::test_recorded_plan_conflicts_and_unbound_paths_remain_unresolved",
-        "tests/test_sas94_installation_distribution.py::test_unbound_depot_and_sid_parent_cannot_fill_actual_media"
+        "tests/test_sas94_installation_distribution.py::test_unbound_depot_and_sid_parent_cannot_fill_actual_media",
+        "tests/test_sas94_owner_sections.py::test_depot_inventory_requires_machine_attribution_for_resources",
+        "tests/test_sas94_environment_licences.py::test_shared_order_is_not_environment_authority",
+        "tests/test_sas94_environment_licences.py::test_two_hosts_and_replacement_site_reach_all_word_consumers"
       ],
       "must_execute_without_skip": [
-        "tests/test_sas94_highlight_range_review.py::test_specialized_installation_fields_bind_hostname_occurrence_separately_from_depot_path"
+        "tests/test_sas94_highlight_range_review.py::test_specialized_installation_fields_bind_hostname_occurrence_separately_from_depot_path",
+        "tests/test_sas94_environment_licences.py::test_shared_order_is_not_environment_authority",
+        "tests/test_sas94_environment_licences.py::test_two_hosts_and_replacement_site_reach_all_word_consumers"
       ]
     },
     {
@@ -1409,7 +1483,8 @@
       "section": "4.n.1 General Summary",
       "specification": [
         "docs/sas94/REPORT_RULES.md",
-        "docs/sas94/GENERAL_SUMMARY.md"
+        "docs/sas94/GENERAL_SUMMARY.md",
+        "docs/sas94/PAGE_09.md"
       ],
       "expected_information": "Host hardware, OS, network, SAS release/order/site/path and scoped authentication evidence.",
       "authoritative_source": "Read-only hostname, OS, CPU, memory, disk/network probes; installed registry and active configuration.",
@@ -1421,16 +1496,18 @@
       "parser_implementation": [
         "app/platforms/sas94/general_summary.py",
         "app/platforms/sas94/evidence.py",
-        "app/platforms/sas94/parsers.py"
+        "app/platforms/sas94/parsers.py",
+        "app/platforms/sas94/environment_licences.py",
+        "app/platforms/sas94/licensing.py"
       ],
-      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Preserve units, complete disk rows and host scope; licence platform is not OS hardware.",
+      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Preserve units, complete disk rows and host scope; licence platform is not OS hardware. Retain model text including any declared clock. A sampled CPU speed is not nominal. Provisional SAS Authentication remains yellow. Use the shared environment decision with host attribution for machine fields.",
       "word_mapping": [
         "app/platforms/sas94/general_summary.py",
         "app/platforms/sas94/report.py",
         "app/platforms/sas94/assets/template-contract.json"
       ],
       "expected_formatting": "Preserve original template structure, labels, static prose and geometry; highlight only gaps and explicitly documented review states.",
-      "approval_status": "recovered_rule; retain later documented owner amendments",
+      "approval_status": "Owner requires environment-only licensing. Preserve all other V8 presentation, including key withholding. Owner accepted V9 licence scope and confirmed native V10 opening.",
       "validation_status": "behavior_tests_linked; execution_status_is_supplied_by_specification_regression_not_assumed",
       "fields": [
         "server_01.summary.machine_name",
@@ -1620,9 +1697,9 @@
           "normalized_field": "servers[].summary.sas_operating_system",
           "section": "4.1.1 General Summary",
           "information": "Por servidor: summary.sas operating system",
-          "origin": "SAS platform from the matching order/SID, distinct from the observed Linux distribution.",
-          "collection_method": "SAS platform from the matching order/SID, distinct from the observed Linux distribution.",
-          "validation": "Retain source host/hash/locator and original table labels. Match order information to installed registry orders. Missing values alone are yellow.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "General Summary evidence mapping",
           "class": "installation_field",
           "required": true
@@ -1664,9 +1741,9 @@
           "normalized_field": "servers[].summary.technical_support_site_numbers",
           "section": "4.1.1 General Summary",
           "information": "Por servidor: summary.technical support site numbers",
-          "origin": "Match registry order numbers to order.xml SID setnumid or the same order in the supplied SID.",
-          "collection_method": "Match registry order numbers to order.xml SID setnumid or the same order in the supplied SID.",
-          "validation": "Retain source host/hash/locator and original table labels. Match order information to installed registry orders. Missing values alone are yellow.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "General Summary evidence mapping",
           "class": "installation_field",
           "required": true
@@ -1818,9 +1895,9 @@
           "normalized_field": "servers[].summary.sas_operating_system",
           "section": "4.2.1 General Summary",
           "information": "Por servidor: summary.sas operating system",
-          "origin": "SAS platform from the matching order/SID, distinct from the observed Linux distribution.",
-          "collection_method": "SAS platform from the matching order/SID, distinct from the observed Linux distribution.",
-          "validation": "Retain source host/hash/locator and original table labels. Match order information to installed registry orders. Missing values alone are yellow.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "General Summary evidence mapping",
           "class": "installation_field",
           "required": true
@@ -1873,9 +1950,9 @@
           "normalized_field": "servers[].summary.technical_support_site_numbers",
           "section": "4.2.1 General Summary",
           "information": "Por servidor: summary.technical support site numbers",
-          "origin": "Match registry order numbers to order.xml SID setnumid or the same order in the supplied SID.",
-          "collection_method": "Match registry order numbers to order.xml SID setnumid or the same order in the supplied SID.",
-          "validation": "Retain source host/hash/locator and original table labels. Match order information to installed registry orders. Missing values alone are yellow.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "General Summary evidence mapping",
           "class": "installation_field",
           "required": true
@@ -2016,9 +2093,9 @@
           "normalized_field": "servers[].summary.sas_operating_system",
           "section": "4.3.1 General Summary",
           "information": "Por servidor: summary.sas operating system",
-          "origin": "SAS platform from the matching order/SID, distinct from the observed Linux distribution.",
-          "collection_method": "SAS platform from the matching order/SID, distinct from the observed Linux distribution.",
-          "validation": "Retain source host/hash/locator and original table labels. Match order information to installed registry orders. Missing values alone are yellow.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "General Summary evidence mapping",
           "class": "installation_field",
           "required": true
@@ -2071,9 +2148,9 @@
           "normalized_field": "servers[].summary.technical_support_site_numbers",
           "section": "4.3.1 General Summary",
           "information": "Por servidor: summary.technical support site numbers",
-          "origin": "Match registry order numbers to order.xml SID setnumid or the same order in the supplied SID.",
-          "collection_method": "Match registry order numbers to order.xml SID setnumid or the same order in the supplied SID.",
-          "validation": "Retain source host/hash/locator and original table labels. Match order information to installed registry orders. Missing values alone are yellow.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "General Summary evidence mapping",
           "class": "installation_field",
           "required": true
@@ -2225,9 +2302,9 @@
           "normalized_field": "servers[].summary.sas_operating_system",
           "section": "4.4.1 General Summary",
           "information": "Por servidor: summary.sas operating system",
-          "origin": "SAS platform from the matching order/SID, distinct from the observed Linux distribution.",
-          "collection_method": "SAS platform from the matching order/SID, distinct from the observed Linux distribution.",
-          "validation": "Retain source host/hash/locator and original table labels. Match order information to installed registry orders. Missing values alone are yellow.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "General Summary evidence mapping",
           "class": "installation_field",
           "required": true
@@ -2280,9 +2357,9 @@
           "normalized_field": "servers[].summary.technical_support_site_numbers",
           "section": "4.4.1 General Summary",
           "information": "Por servidor: summary.technical support site numbers",
-          "origin": "Match registry order numbers to order.xml SID setnumid or the same order in the supplied SID.",
-          "collection_method": "Match registry order numbers to order.xml SID setnumid or the same order in the supplied SID.",
-          "validation": "Retain source host/hash/locator and original table labels. Match order information to installed registry orders. Missing values alone are yellow.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "General Summary evidence mapping",
           "class": "installation_field",
           "required": true
@@ -2302,7 +2379,15 @@
         "tests/test_sas94_general_summary.py::test_saved_owner_confirmation_removes_path_highlight_only_for_its_host",
         "tests/test_sas94_general_summary.py::test_shell_records_checked_batch_config_hotfix_directory_without_python",
         "tests/test_sas94_general_summary.py::test_supplied_cpu_model_hypervisor_and_cores_have_exact_source_lines",
-        "tests/test_sas94_general_summary.py::test_targeted_revision_preserves_other_xml_original_prose_and_only_marks_gaps"
+        "tests/test_sas94_general_summary.py::test_targeted_revision_preserves_other_xml_original_prose_and_only_marks_gaps",
+        "tests/test_sas94_general_summary.py::test_processor_retains_only_frequency_in_the_model",
+        "tests/test_sas94_general_summary.py::test_home_configuration_and_os_remain_host_bound",
+        "tests/test_sas94_environment_licences.py::test_shared_order_is_not_environment_authority",
+        "tests/test_sas94_environment_licences.py::test_two_hosts_and_replacement_site_reach_all_word_consumers"
+      ],
+      "must_execute_without_skip": [
+        "tests/test_sas94_environment_licences.py::test_shared_order_is_not_environment_authority",
+        "tests/test_sas94_environment_licences.py::test_two_hosts_and_replacement_site_reach_all_word_consumers"
       ]
     },
     {
@@ -4088,7 +4173,8 @@
         "tests/test_sas94_custom_configuration_snapshot_scope.py::test_unqualified_runtime_evidence_cannot_activate_a_snapshot",
         "tests/test_sas94_custom_configuration_snapshot_scope.py::test_vault_timestamp_process_does_not_activate_a_different_snapshot",
         "tests/test_sas94_highlight_range_review.py::test_generated_jvm_review_cell_stays_yellow_when_another_heap_value_is_missing",
-        "tests/test_sas94_highlight_range_review.py::test_missing_marker_pass_preserves_deliberate_review_without_changing_initial_template_rule"
+        "tests/test_sas94_highlight_range_review.py::test_missing_marker_pass_preserves_deliberate_review_without_changing_initial_template_rule",
+        "tests/test_sas94_functional_review.py::test_grid_purpose_requires_source_and_matching_local_context"
       ],
       "must_execute_without_skip": [
         "tests/test_sas94_custom_configuration.py::test_observed_heap_lines_are_highlighted",
@@ -4118,7 +4204,8 @@
         "tests/test_sas94_custom_configuration_snapshot_scope.py::test_unqualified_runtime_evidence_cannot_activate_a_snapshot",
         "tests/test_sas94_custom_configuration_snapshot_scope.py::test_vault_timestamp_process_does_not_activate_a_different_snapshot",
         "tests/test_sas94_highlight_range_review.py::test_generated_jvm_review_cell_stays_yellow_when_another_heap_value_is_missing",
-        "tests/test_sas94_highlight_range_review.py::test_missing_marker_pass_preserves_deliberate_review_without_changing_initial_template_rule"
+        "tests/test_sas94_highlight_range_review.py::test_missing_marker_pass_preserves_deliberate_review_without_changing_initial_template_rule",
+        "tests/test_sas94_functional_review.py::test_grid_purpose_requires_source_and_matching_local_context"
       ]
     },
     {
@@ -5124,7 +5211,8 @@
         "tests/test_sas94_account_rules.py::test_generic_ownership_conflicts_secrets_and_unknown_person_roles",
         "tests/test_sas94_account_rules.py::test_metadata_failure_header_exists_before_inventory_compilation_and_note_is_one_statement",
         "tests/test_sas94_account_rules.py::test_portable_metadata_output_preserves_all_selected_account_fields_including_logical_servers",
-        "tests/test_sas94_account_rules.py::test_sas_awk_account_projection_is_synchronized"
+        "tests/test_sas94_account_rules.py::test_sas_awk_account_projection_is_synchronized",
+        "tests/test_sas94_functional_review.py::test_grid_assignments_require_original_current_unambiguous_declarations"
       ]
     },
     {
@@ -5135,7 +5223,7 @@
         "docs/sas94/GROUPS_CREATED.md"
       ],
       "expected_information": "Actual host OS groups for SAS accounts, preserving scope and incomplete lookup status.",
-      "authoritative_source": "Read-only id/getent/group queries; Metadata identity groups remain separate inventories.",
+      "authoritative_source": "Bounded user candidates from current authorised declarations. Independent local UID, primary and supplementary GIDs and NSS group names. Exclude queue selectors and Metadata groups.",
       "collector_implementation": [
         "collectors/sas94/collect_sas94.sh",
         "collectors/sas94/file_catalog.tsv",
@@ -5196,7 +5284,8 @@
         "tests/test_sas94_os_groups.py::test_metadata_groups_are_preserved_but_excluded_from_os_table",
         "tests/test_sas94_os_groups.py::test_missing_names_and_incomplete_supplementary_query_remain_visible_gaps",
         "tests/test_sas94_os_groups.py::test_primary_supplementary_groups_deduplicate_and_ignore_unrelated_users",
-        "tests/test_sas94_os_groups.py::test_same_group_gid_on_different_hosts_stays_separate"
+        "tests/test_sas94_os_groups.py::test_same_group_gid_on_different_hosts_stays_separate",
+        "tests/test_sas94_renewal_letters.py::test_bounded_admin_candidates_require_actual_os_observation"
       ]
     },
     {
@@ -5666,7 +5755,7 @@
         "app/platforms/sas94/deployment_backup.py",
         "app/platforms/sas94/report_metadata.py"
       ],
-      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Do not convert template defaults into observed backup settings. An explicit empty successful SoftwareComponent svrbakupevm Common Vault property establishes confirmed absence; failed/inaccessible queries, other owners, invalid values or missing properties remain gaps. Local vaults never supply Common Vault. Keep local host/configuration/capture boundaries, conflicts and Metadata backup scope; retain only selected sanitized configuration without backup contents or credentials. Both extracts and original collection modes retain only the approved local backup projection; original mode never exports the unredacted BackupServer.ini or backup payload. Local BackupServer.ini discovery supports a selected deployment level and a parent configuration root, preserving exact-depth exclusions and the same four sanitized values.",
+      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Do not convert template defaults into observed backup settings. An explicit empty successful SoftwareComponent svrbakupevm Common Vault property establishes confirmed absence; failed/inaccessible queries, other owners, invalid values or missing properties remain gaps. Local vaults never supply Common Vault. Keep local host/configuration/capture boundaries, conflicts and Metadata backup scope; retain only selected sanitized configuration without backup contents or credentials. Both extracts and original collection modes retain only the approved local backup projection; original mode never exports the unredacted BackupServer.ini or backup payload. Local BackupServer.ini discovery supports a selected deployment level and a parent configuration root, preserving exact-depth exclusions and the same four sanitized values. Bind the existing local vault sentence to the table evidence per host and configuration. Preserve generic documentation and highlight unresolved coverage.",
       "word_mapping": [
         "app/platforms/sas94/remaining_sections.py",
         "app/platforms/sas94/remaining_data.py",
@@ -5770,7 +5859,8 @@
         "tests/test_sas94_scoped_xml.py::test_schema_aliases_preserve_literal_xpath_without_stripping_unrelated_namespaces",
         "tests/test_sas94_scoped_xml.py::test_selected_schema_values_apply_loaded_secret_filter",
         "tests/test_sas94_scoped_xml.py::test_unreferenced_nonfile_definition_does_not_claim_enabled_routing",
-        "tests/test_sas94_scoped_xml.py::test_unsupported_or_rebound_namespace_cannot_promote_fields"
+        "tests/test_sas94_scoped_xml.py::test_unsupported_or_rebound_namespace_cannot_promote_fields",
+        "tests/test_sas94_deployment_backup.py::test_vault_narrative_tracks_each_configuration_and_preserves_generic_guidance"
       ],
       "must_execute_without_skip": [
         "tests/test_sas94_backup_root_discovery.py::test_local_backup_projection_under_selected_or_nested_configuration_root",
@@ -5812,7 +5902,8 @@
         "tests/test_sas94_scoped_xml.py::test_schema_aliases_preserve_literal_xpath_without_stripping_unrelated_namespaces",
         "tests/test_sas94_scoped_xml.py::test_selected_schema_values_apply_loaded_secret_filter",
         "tests/test_sas94_scoped_xml.py::test_unreferenced_nonfile_definition_does_not_claim_enabled_routing",
-        "tests/test_sas94_scoped_xml.py::test_unsupported_or_rebound_namespace_cannot_promote_fields"
+        "tests/test_sas94_scoped_xml.py::test_unsupported_or_rebound_namespace_cannot_promote_fields",
+        "tests/test_sas94_deployment_backup.py::test_vault_narrative_tracks_each_configuration_and_preserves_generic_guidance"
       ]
     },
     {
@@ -5820,10 +5911,11 @@
       "section": "11 Additional Support and SAS Training",
       "specification": [
         "docs/sas94/REPORT_RULES.md",
-        "docs/sas94/ADDITIONAL_SUPPORT.md"
+        "docs/sas94/ADDITIONAL_SUPPORT.md",
+        "docs/sas94/PAGE_09.md"
       ],
       "expected_information": "Original standard support/training wording plus actual scoped licence support sites/platforms.",
-      "authoritative_source": "Owner-approved standard template sentence and matching SID/order technical support sites.",
+      "authoritative_source": "Standard support sentence and environment commercial groups. No unsupported manual site substitution.",
       "collector_implementation": [
         "collectors/sas94/collect_sas94.sh",
         "collectors/sas94/file_catalog.tsv",
@@ -5834,9 +5926,11 @@
       "parser_implementation": [
         "app/platforms/sas94/remaining_data.py",
         "app/platforms/sas94/evidence.py",
-        "app/platforms/sas94/parsers.py"
+        "app/platforms/sas94/parsers.py",
+        "app/platforms/sas94/environment_licences.py",
+        "app/platforms/sas94/licensing.py"
       ],
-      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Standard text is not live verification of entitlement or links.",
+      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Standard text is not live verification of entitlement or links. Use the shared environment decision with host attribution for machine fields.",
       "word_mapping": [
         "app/platforms/sas94/remaining_sections.py",
         "app/platforms/sas94/remaining_data.py",
@@ -5844,7 +5938,7 @@
         "app/platforms/sas94/assets/template-contract.json"
       ],
       "expected_formatting": "Preserve original template structure, labels, static prose and geometry; highlight only gaps and explicitly documented review states. Approved standard support sentence remains unhighlighted and does not ask a confirmation question.",
-      "approval_status": "standard_support_sentence_owner_approved; remaining dynamic fields require evidence",
+      "approval_status": "Owner requires environment-only licensing. Preserve all other V8 presentation, including key withholding. Owner accepted V9 licence scope and confirmed native V10 opening.",
       "validation_status": "behavior_tests_linked; execution_status_is_supplied_by_specification_regression_not_assumed",
       "fields": [
         "support.entitlement_statement",
@@ -5867,9 +5961,9 @@
           "normalized_field": "support.sites[].number",
           "section": "11 Additional Support",
           "information": "support.sites[].number",
-          "origin": "Software Order E-mail, plan.xml, ficheiro SID/SETINIT e PROC SETINIT NOALIAS.",
-          "collection_method": "Parsing de fontes comerciais sem segredos; consulta SAS e confirmação contratual",
-          "validation": "Distinguir SiteID, site técnico e contrato; licença entregue não comprova aplicação/instalação nem direitos contratuais.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "Por recolher ou validar",
           "class": "installation_field",
           "required": true
@@ -5878,9 +5972,9 @@
           "normalized_field": "support.sites[].platform",
           "section": "11 Additional Support",
           "information": "support.sites[].platform",
-          "origin": "Software Order E-mail, plan.xml, ficheiro SID/SETINIT e PROC SETINIT NOALIAS.",
-          "collection_method": "Parsing de fontes comerciais sem segredos; consulta SAS e confirmação contratual",
-          "validation": "Distinguir SiteID, site técnico e contrato; licença entregue não comprova aplicação/instalação nem direitos contratuais.",
+          "origin": "Environment licence evidence, scoped by host for machine fields.",
+          "collection_method": "Reuse verified installation, commercial and runtime records.",
+          "validation": "Verify case, host, source hash, applicable site, platform and capture before ranking. Shared media and renewal dates alone do not assign licences.",
           "state": "Por recolher ou validar",
           "class": "installation_field",
           "required": true
@@ -5888,7 +5982,7 @@
       },
       "scenarios": [],
       "tests": [
-        "tests/test_sas94_highlight_range_review.py::test_numeric_manual_support_site_remains_supported_with_exact_binding",
+        "tests/test_sas94_highlight_range_review.py::test_numeric_environment_support_site_has_exact_binding",
         "tests/test_sas94_remaining_sections.py::test_client_library_remote_address_is_sourced_without_cross_library_fallback",
         "tests/test_sas94_remaining_sections.py::test_contextroot_maps_custom_url_only_on_evidenced_host",
         "tests/test_sas94_remaining_sections.py::test_full_and_targeted_render_identical_remaining_cells",
@@ -5899,10 +5993,14 @@
         "tests/test_sas94_remaining_sections.py::test_original_prose_and_prior_xml_preserved",
         "tests/test_sas94_remaining_sections.py::test_portable_metadata_report_properties_and_edges_feed_report",
         "tests/test_sas94_remaining_sections.py::test_ports_urls_and_library_ownership_use_relationships",
-        "tests/test_sas94_remaining_sections.py::test_rendered_support_is_standard_without_entitlement_question"
+        "tests/test_sas94_remaining_sections.py::test_rendered_support_is_standard_without_entitlement_question",
+        "tests/test_sas94_environment_licences.py::test_shared_order_is_not_environment_authority",
+        "tests/test_sas94_environment_licences.py::test_two_hosts_and_replacement_site_reach_all_word_consumers"
       ],
       "must_execute_without_skip": [
-        "tests/test_sas94_highlight_range_review.py::test_numeric_manual_support_site_remains_supported_with_exact_binding"
+        "tests/test_sas94_highlight_range_review.py::test_numeric_environment_support_site_has_exact_binding",
+        "tests/test_sas94_environment_licences.py::test_shared_order_is_not_environment_authority",
+        "tests/test_sas94_environment_licences.py::test_two_hosts_and_replacement_site_reach_all_word_consumers"
       ]
     },
     {
@@ -7005,9 +7103,10 @@
         "app/jobs.py",
         "app/platforms/sas94/document_validation.py",
         "app/platforms/sas94/evidence.py",
-        "app/platforms/sas94/parsers.py"
+        "app/platforms/sas94/parsers.py",
+        "app/platforms/sas94/private_order.py"
       ],
-      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Redaction may not change original archives; failures return safe diagnostic codes. Public failures use typed static categories and safe document rule codes; arbitrary exception text cannot leak values or impersonate a rule code. Original-byte validation must precede projection on genuine BusyBox and the existing AWK variants, including stdin, explicit dash and named inputs. Missing or failed validation, including a valid partial prefix, cannot publish a complete configuration or licence projection. Treat filenames as data without shell evaluation; preserve valid values, physical source lines, exact configuration snapshots and byte counts. XML reference portability must retain entity/subset rejection without loading external resources.",
+      "normalization_rule": "Preserve source host, original path, SHA-256 and locator; retain conflicts and attributed manual resolutions. Redaction may not change original archives; failures return safe diagnostic codes. Public failures use typed static categories and safe document rule codes; arbitrary exception text cannot leak values or impersonate a rule code. Original-byte validation must precede projection on genuine BusyBox and the existing AWK variants, including stdin, explicit dash and named inputs. Missing or failed validation, including a valid partial prefix, cannot publish a complete configuration or licence projection. Treat filenames as data without shell evaluation; preserve valid values, physical source lines, exact configuration snapshots and byte counts. XML reference portability must retain entity/subset rejection without loading external resources. Private T05 inclusion requires a verified case binding. Keep diagnostic exports and pagination artifacts free of the key.",
       "word_mapping": [
         "app/platforms/sas94/document_validation.py",
         "app/platforms/sas94/report.py",
@@ -7074,7 +7173,10 @@
         "tests/test_sas94_service_source_effects.py::test_private_assignment_name_and_value_never_leave_the_shell_projection",
         "tests/test_sas94_service_source_effects.py::test_private_java_product_directory_remains_a_technical_path_and_safe_source",
         "tests/test_sas94_service_source_effects.py::test_sensitive_source_identifiers_and_expressions_are_omitted_without_claiming_complete_effects",
-        "tests/test_sas94_service_source_effects.py::test_source_minimization_preserves_custom_technical_mutation_barriers"
+        "tests/test_sas94_service_source_effects.py::test_source_minimization_preserves_custom_technical_mutation_barriers",
+        "tests/test_sas94_private_order.py::test_document_only_key_and_unrelated_secrets",
+        "tests/test_sas94_private_order.py::test_private_binding_rejects_mismatch",
+        "tests/test_sas94_private_order.py::test_missing_or_duplicate_key_cannot_supply_a_value"
       ],
       "must_execute_without_skip": [
         "tests/test_confidentiality_policy.py::test_all_document_parts_are_projected_and_gate_rejects_unprocessed_package",
@@ -7116,7 +7218,10 @@
         "tests/test_sas94_service_source_effects.py::test_private_assignment_name_and_value_never_leave_the_shell_projection",
         "tests/test_sas94_service_source_effects.py::test_private_java_product_directory_remains_a_technical_path_and_safe_source",
         "tests/test_sas94_service_source_effects.py::test_sensitive_source_identifiers_and_expressions_are_omitted_without_claiming_complete_effects",
-        "tests/test_sas94_service_source_effects.py::test_source_minimization_preserves_custom_technical_mutation_barriers"
+        "tests/test_sas94_service_source_effects.py::test_source_minimization_preserves_custom_technical_mutation_barriers",
+        "tests/test_sas94_private_order.py::test_document_only_key_and_unrelated_secrets",
+        "tests/test_sas94_private_order.py::test_private_binding_rejects_mismatch",
+        "tests/test_sas94_private_order.py::test_missing_or_duplicate_key_cannot_supply_a_value"
       ]
     },
     {
@@ -7144,7 +7249,9 @@
         "app/platforms/sas94/document_validation.py",
         "app/platforms/sas94/report.py",
         "app/platforms/sas94/assets/template-contract.json",
-        "app/documents/text_ranges.py"
+        "app/documents/text_ranges.py",
+        "app/platforms/sas94/toc.py",
+        "scripts/render_sas94_pagination.py"
       ],
       "expected_formatting": "Preserve original template structure, labels, static prose and geometry; highlight only gaps and explicitly documented review states. Validate XML/relationships, required chapters/tables, exact diagram association and confidentiality.",
       "approval_status": "recovered_rule; retain later documented owner amendments",
@@ -7195,7 +7302,7 @@
         "tests/test_sas94_highlight_range_review.py::test_generated_fields_bind_equal_or_overlapping_text_to_their_own_occurrence",
         "tests/test_sas94_highlight_range_review.py::test_generated_jvm_review_cell_stays_yellow_when_another_heap_value_is_missing",
         "tests/test_sas94_highlight_range_review.py::test_missing_marker_pass_preserves_deliberate_review_without_changing_initial_template_rule",
-        "tests/test_sas94_highlight_range_review.py::test_numeric_manual_support_site_remains_supported_with_exact_binding",
+        "tests/test_sas94_highlight_range_review.py::test_numeric_environment_support_site_has_exact_binding",
         "tests/test_sas94_highlight_range_review.py::test_occurrence_gate_checks_exact_ranges_and_rejects_corrupt_bindings",
         "tests/test_sas94_highlight_range_review.py::test_specialized_installation_fields_bind_hostname_occurrence_separately_from_depot_path",
         "tests/test_sas94_service_coverage_document.py::test_actual_docx_is_a_valid_explicit_draft_with_clean_service_cells",
@@ -7213,7 +7320,9 @@
         "tests/test_sas94_word_integrity.py::test_cloned_table_row_marks_share_the_paragraph_id_namespace",
         "tests/test_sas94_word_integrity.py::test_comment_anchor_ambiguity_is_not_silently_retargeted",
         "tests/test_sas94_word_integrity.py::test_invalid_paragraph_ids_are_replaced",
-        "tests/test_sas94_word_integrity.py::test_paragraph_id_hex_case_does_not_create_distinct_identities"
+        "tests/test_sas94_word_integrity.py::test_paragraph_id_hex_case_does_not_create_distinct_identities",
+        "tests/test_sas94_toc.py::test_cache_refresh_preserves_dynamic_fields_and_rejects_wrong_anchor",
+        "tests/test_sas94_toc.py::test_private_pagination_checks_both_measurements_without_pdf"
       ],
       "must_execute_without_skip": [
         "tests/test_job_failure_codes.py::test_exception_message_cannot_impersonate_a_document_validation_code",
@@ -7250,7 +7359,7 @@
         "tests/test_sas94_highlight_range_review.py::test_generated_fields_bind_equal_or_overlapping_text_to_their_own_occurrence",
         "tests/test_sas94_highlight_range_review.py::test_generated_jvm_review_cell_stays_yellow_when_another_heap_value_is_missing",
         "tests/test_sas94_highlight_range_review.py::test_missing_marker_pass_preserves_deliberate_review_without_changing_initial_template_rule",
-        "tests/test_sas94_highlight_range_review.py::test_numeric_manual_support_site_remains_supported_with_exact_binding",
+        "tests/test_sas94_highlight_range_review.py::test_numeric_environment_support_site_has_exact_binding",
         "tests/test_sas94_highlight_range_review.py::test_occurrence_gate_checks_exact_ranges_and_rejects_corrupt_bindings",
         "tests/test_sas94_highlight_range_review.py::test_specialized_installation_fields_bind_hostname_occurrence_separately_from_depot_path",
         "tests/test_sas94_service_coverage_document.py::test_actual_docx_is_a_valid_explicit_draft_with_clean_service_cells",
@@ -7268,7 +7377,9 @@
         "tests/test_sas94_word_integrity.py::test_cloned_table_row_marks_share_the_paragraph_id_namespace",
         "tests/test_sas94_word_integrity.py::test_comment_anchor_ambiguity_is_not_silently_retargeted",
         "tests/test_sas94_word_integrity.py::test_invalid_paragraph_ids_are_replaced",
-        "tests/test_sas94_word_integrity.py::test_paragraph_id_hex_case_does_not_create_distinct_identities"
+        "tests/test_sas94_word_integrity.py::test_paragraph_id_hex_case_does_not_create_distinct_identities",
+        "tests/test_sas94_toc.py::test_cache_refresh_preserves_dynamic_fields_and_rejects_wrong_anchor",
+        "tests/test_sas94_toc.py::test_private_pagination_checks_both_measurements_without_pdf"
       ]
     },
     {
@@ -7624,7 +7735,8 @@
         "tests/test_web_platforms.py::test_collector_download_is_complete_authenticated_and_matches_checksum",
         "tests/test_web_platforms.py::test_replacement_of_invalid_main_source_preserves_original_bytes",
         "tests/test_web_platforms.py::test_sas94_topologies_multi_collection_web_edit_word_history_without_excel",
-        "tests/test_web_platforms.py::test_stale_tab_notes_unknown_metadata_and_name_are_preserved"
+        "tests/test_web_platforms.py::test_stale_tab_notes_unknown_metadata_and_name_are_preserved",
+        "tests/test_sas94_original_import.py::test_original_private_content_is_parsed_on_workstation_with_source_provenance"
       ],
       "must_execute_without_skip": [
         "tests/test_sas94_upload_archives.py::test_sevenzip_and_multiple_uploads_preserve_report_history_and_identity",
@@ -7633,7 +7745,8 @@
         "tests/test_web_platforms.py::test_collector_download_is_complete_authenticated_and_matches_checksum",
         "tests/test_web_platforms.py::test_replacement_of_invalid_main_source_preserves_original_bytes",
         "tests/test_web_platforms.py::test_sas94_topologies_multi_collection_web_edit_word_history_without_excel",
-        "tests/test_web_platforms.py::test_stale_tab_notes_unknown_metadata_and_name_are_preserved"
+        "tests/test_web_platforms.py::test_stale_tab_notes_unknown_metadata_and_name_are_preserved",
+        "tests/test_sas94_original_import.py::test_original_private_content_is_parsed_on_workstation_with_source_provenance"
       ]
     },
     {
@@ -7859,9 +7972,10 @@
         "app/platforms/viya4/validation.py",
         "app/platforms/sas94/remaining_sections.py",
         "app/platforms/viya4/product_table.py",
-        "scripts/openxml_regression.py"
+        "scripts/openxml_regression.py",
+        "app/platforms/sas94/word_integrity.py"
       ],
-      "normalization_rule": "Construct updateFields in schema order even when inherited. Never repair final DOCX or silently reorder unrelated settings. Reject broken content types/relationships/unsafe XML. All final checks run before atomic publication; failed/interrupted generation preserves valid prior versions. Service row flags use CT_OnOffOnly: construct enabled cantSplit/tblHeader with val omitted; the runtime gate rejects unsupported explicit values such as 1/0/true/false without repairing the package, while preserving valid omitted/on/off forms. Microsoft SDK validation remains mandatory in development/CI and distinct from native Word acceptance. The same row-flag rule applies to populated Viya product catalogues; shared runtime and SDK regressions must execute that table-construction path with all supplied licence products preserved, rather than relying on an empty catalogue fixture. Populated Viya table border/margin children must follow the pinned schema particle order. The shared runtime gate rejects reordered or duplicate known tblBorders/tblCellMar children without repair; unrecognized extensions remain subject to comprehensive SDK validation.",
+      "normalization_rule": "Construct updateFields in schema order even when inherited. Never repair final DOCX or silently reorder unrelated settings. Reject broken content types/relationships/unsafe XML. All final checks run before atomic publication; failed/interrupted generation preserves valid prior versions. Service row flags use CT_OnOffOnly: construct enabled cantSplit/tblHeader with val omitted; the runtime gate rejects unsupported explicit values such as 1/0/true/false without repairing the package, while preserving valid omitted/on/off forms. Microsoft SDK validation remains mandatory in development/CI and distinct from native Word acceptance. The same row-flag rule applies to populated Viya product catalogues; shared runtime and SDK regressions must execute that table-construction path with all supplied licence products preserved, rather than relying on an empty catalogue fixture. Populated Viya table border/margin children must follow the pinned schema particle order. The shared runtime gate rejects reordered or duplicate known tblBorders/tblCellMar children without repair; unrecognized extensions remain subject to comprehensive SDK validation. Require paired paragraph and text identifiers when text versions are present. Preserve dynamic fields and compare final caches with the measured rendering. Native Word must open without recovery. For SAS 9.4, write dcterms:created and dcterms:modified in docProps/core.xml as YYYY-MM-DDTHH:MM:SSZ from the actual UTC instants. Reject noncanonical core timestamps after pagination. Keep visible dates separate. Require the shared core_timestamp formatter for whole UTC seconds. Reject fractions and numeric zone suffixes in both final properties. Enforce this after optional review and final ZIP writing. Bind publication, recovery and download to the validated report digest.",
       "word_mapping": [
         "app/documents/integrity.py",
         "app/platforms/sas94/report.py",
@@ -7869,10 +7983,12 @@
         "app/platforms/sas94/word_review.py",
         "app/jobs.py",
         "app/web/routes.py",
-        "app/platforms/viya4/product_table.py"
+        "app/platforms/viya4/product_table.py",
+        "app/platforms/sas94/cli.py",
+        "app/platforms/sas94/toc.py"
       ],
       "expected_formatting": "Keep template binary and all unrelated properties/content intact; preserve configured updateFields boolean behavior. Native Word warning clearance cannot be claimed from ZIP/PDF/SDK checks alone.",
-      "approval_status": "explicit_user_P0_requirement_and_recovered_previous_structural_correction",
+      "approval_status": "The owner accepted the original V10 in native Microsoft Word. Control A required recovery. Control E changed only the two core timestamps and reached a separate field-update prompt. V10 opened without either warning.",
       "validation_status": "behavior_tests_linked; execution_status_is_supplied_by_specification_regression_not_assumed",
       "fields": [],
       "field_requirements": {},
@@ -7886,14 +8002,16 @@
         "docx.settings_sequence",
         "docx.shared_platform_gate",
         "docx.table_border_margin_order",
-        "docx.targeted_revision_gate"
+        "docx.targeted_revision_gate",
+        "docx.core_utc_seconds",
+        "docx.final_package_identity"
       ],
       "release_validation": [
         "scripts/openxml_regression.py",
         "scripts/openxml/Validator.csproj",
         ".github/workflows/regression.yml"
       ],
-      "native_word_acceptance": "Outstanding until untouched downloaded reports open without warning in licensed Microsoft Word.",
+      "native_word_acceptance": "Passed for the original V10 without manual repair or resaving. Preserve this behaviour. LibreOffice and SDK results alone cannot establish desktop acceptance.",
       "tests": [
         "tests/test_docx_integrity_gate.py::test_actual_zip_duplicate_and_truncation_are_rejected",
         "tests/test_docx_integrity_gate.py::test_atomic_publication_preserves_previous_valid_version_on_failure",
@@ -7916,7 +8034,35 @@
         "tests/test_docx_table_property_integrity.py::test_valid_known_order_and_extension_namespace_do_not_false_positive",
         "tests/test_sas94_service_presentation.py::test_all_service_rows_keep_geometry_and_ordered_pagination_properties",
         "tests/test_sas94_service_presentation.py::test_format_audit_admits_only_service_row_pagination",
-        "tests/test_sas94_service_presentation.py::test_untouched_generated_docx_has_service_name_and_pagination"
+        "tests/test_sas94_service_presentation.py::test_untouched_generated_docx_has_service_name_and_pagination",
+        "tests/test_sas94_word_integrity.py::test_core_timestamp_preserves_utc_second",
+        "tests/test_sas94_word_integrity.py::test_core_timestamp_requires_explicit_zone",
+        "tests/test_sas94_document_validation.py::test_final_core_times_match_generation_clock",
+        "tests/test_sas94_document_validation.py::test_invalid_core_time_rejected_in_actual_package",
+        "tests/test_sas94_document_validation.py::test_timestamp_regression_during_pagination_blocks_publication",
+        "tests/test_sas94_word_review.py::test_review_preserves_legacy_creation_instant_and_writes_utc_seconds",
+        "tests/test_sas94_word_integrity.py::test_order_description_clone_preserves_properties_without_orphan_text_ids",
+        "tests/test_sas94_word_integrity.py::test_word_gate_blocks_unpaired_text_id_without_repair",
+        "tests/test_sas94_document_validation.py::test_generation_truncates_microseconds_only_in_word_properties",
+        "tests/test_sas94_document_validation.py::test_normal_generation_contains_no_postprocessing_dependency_for_property_order_or_page_refresh",
+        "tests/test_sas94_document_validation.py::test_confidential_content_is_blocked_without_exposing_values_in_error",
+        "tests/test_sas94_document_validation.py::test_unpaired_order_description_text_id_blocks_publication",
+        "tests/test_sas94_word_review.py::test_review_rejects_timestamp_corruption_during_final_zip_write",
+        "tests/test_sas94_word_review.py::test_complete_review_does_not_reintroduce_hidden_creator_metadata",
+        "tests/test_sas94_toc.py::test_cache_refresh_preserves_dynamic_fields_and_rejects_wrong_anchor",
+        "tests/test_sas94_toc.py::test_private_pagination_checks_both_measurements_without_pdf",
+        "tests/test_sas94_toc.py::test_toc_revision_rejects_invalid_inherited_core_times",
+        "tests/test_sas94_toc.py::test_review_pagination_rejects_late_timestamp_change",
+        "tests/test_sas94_toc.py::test_unverified_pagination_is_rejected",
+        "tests/test_sas94_toc.py::test_page_caches_need_new_measurement_after_label_changes",
+        "tests/test_docx_publication_integrity.py::test_sas94_bad_timestamp_before_publication_is_blocked",
+        "tests/test_docx_publication_integrity.py::test_sas94_changed_after_verification_cannot_publish_or_recover",
+        "tests/test_docx_publication_integrity.py::test_sas94_download_rechecks_timestamp_and_serves_validated_snapshot",
+        "tests/test_docx_publication_integrity.py::test_sas94_cli_manifest_rejects_changed_document",
+        "tests/test_web_platforms.py::test_sas94_topologies_multi_collection_web_edit_word_history_without_excel",
+        "tests/test_sas94_repository_markdown_provenance.py::test_normal_cli_publication_finishes_with_normalized_local_vault_evidence",
+        "tests/test_docx_publication_integrity.py::test_sas94_recovery_keeps_validated_report_bytes",
+        "tests/test_sas94_toc.py::test_pagination_refuses_noncanonical_input_before_measurement"
       ],
       "must_execute_without_skip": [
         "tests/test_docx_integrity_gate.py::test_actual_zip_duplicate_and_truncation_are_rejected",
@@ -7940,7 +8086,35 @@
         "tests/test_docx_table_property_integrity.py::test_valid_known_order_and_extension_namespace_do_not_false_positive",
         "tests/test_sas94_service_presentation.py::test_all_service_rows_keep_geometry_and_ordered_pagination_properties",
         "tests/test_sas94_service_presentation.py::test_format_audit_admits_only_service_row_pagination",
-        "tests/test_sas94_service_presentation.py::test_untouched_generated_docx_has_service_name_and_pagination"
+        "tests/test_sas94_service_presentation.py::test_untouched_generated_docx_has_service_name_and_pagination",
+        "tests/test_sas94_word_integrity.py::test_core_timestamp_preserves_utc_second",
+        "tests/test_sas94_word_integrity.py::test_core_timestamp_requires_explicit_zone",
+        "tests/test_sas94_document_validation.py::test_final_core_times_match_generation_clock",
+        "tests/test_sas94_document_validation.py::test_invalid_core_time_rejected_in_actual_package",
+        "tests/test_sas94_document_validation.py::test_timestamp_regression_during_pagination_blocks_publication",
+        "tests/test_sas94_word_review.py::test_review_preserves_legacy_creation_instant_and_writes_utc_seconds",
+        "tests/test_sas94_word_integrity.py::test_order_description_clone_preserves_properties_without_orphan_text_ids",
+        "tests/test_sas94_word_integrity.py::test_word_gate_blocks_unpaired_text_id_without_repair",
+        "tests/test_sas94_document_validation.py::test_generation_truncates_microseconds_only_in_word_properties",
+        "tests/test_sas94_document_validation.py::test_normal_generation_contains_no_postprocessing_dependency_for_property_order_or_page_refresh",
+        "tests/test_sas94_document_validation.py::test_confidential_content_is_blocked_without_exposing_values_in_error",
+        "tests/test_sas94_document_validation.py::test_unpaired_order_description_text_id_blocks_publication",
+        "tests/test_sas94_word_review.py::test_review_rejects_timestamp_corruption_during_final_zip_write",
+        "tests/test_sas94_word_review.py::test_complete_review_does_not_reintroduce_hidden_creator_metadata",
+        "tests/test_sas94_toc.py::test_cache_refresh_preserves_dynamic_fields_and_rejects_wrong_anchor",
+        "tests/test_sas94_toc.py::test_private_pagination_checks_both_measurements_without_pdf",
+        "tests/test_sas94_toc.py::test_toc_revision_rejects_invalid_inherited_core_times",
+        "tests/test_sas94_toc.py::test_review_pagination_rejects_late_timestamp_change",
+        "tests/test_sas94_toc.py::test_unverified_pagination_is_rejected",
+        "tests/test_sas94_toc.py::test_page_caches_need_new_measurement_after_label_changes",
+        "tests/test_docx_publication_integrity.py::test_sas94_bad_timestamp_before_publication_is_blocked",
+        "tests/test_docx_publication_integrity.py::test_sas94_changed_after_verification_cannot_publish_or_recover",
+        "tests/test_docx_publication_integrity.py::test_sas94_download_rechecks_timestamp_and_serves_validated_snapshot",
+        "tests/test_docx_publication_integrity.py::test_sas94_cli_manifest_rejects_changed_document",
+        "tests/test_web_platforms.py::test_sas94_topologies_multi_collection_web_edit_word_history_without_excel",
+        "tests/test_sas94_repository_markdown_provenance.py::test_normal_cli_publication_finishes_with_normalized_local_vault_evidence",
+        "tests/test_docx_publication_integrity.py::test_sas94_recovery_keeps_validated_report_bytes",
+        "tests/test_sas94_toc.py::test_pagination_refuses_noncanonical_input_before_measurement"
       ]
     },
     {

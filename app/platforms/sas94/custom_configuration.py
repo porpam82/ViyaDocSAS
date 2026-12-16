@@ -191,7 +191,37 @@ def custom_row(candidate):
             'filename':candidate['filename'],'change':change,'reason':missing('No attributed reason supplied.')}
 
 
-def technical_purpose(records):
+def grid_spawner_evidence(model, host, change, text):
+    """Match the named spawner and DNS option to a local Grid configuration."""
+    from .capture_scope import same_capture
+    from .component_scope import component_reference, identified_component
+    if not model or not host:
+        return []
+    names = re.findall(r'(?im)^\s*(?:export\s+)?SPWNNAME\s*=\s*(.+)$', text)
+    options = re.findall(r'(?im)^\s*(?:export\s+)?CMD_OPTIONS\s*=\s*(.+)$', text)
+    if (len(names) != 1 or len(options) != 1
+            or not re.search(r'(?i)\bgrid\b', names[0].split('#')[0])
+            or not re.search(r'(?i)(?:^|\s)-dnsmatch\s+\$(?:HOSTNAME|\{HOSTNAME\})(?=\s|$)',
+                             options[0].strip(' "\'').split('#')[0])):
+        return []
+    refs = change.get('sources', [])
+    if not refs or len({ref.get('source_id') for ref in refs}) != 1:
+        return []
+    catalog = {s['id']: s for s in model.r.bundle.get('sources', [])}
+    original = catalog.get(refs[0].get('source_id'), {})
+    if not original.get('sha256') or not model.r.same_host(original.get('collection_host'), host):
+        return []
+    if any(ref.get('sha256') != original['sha256'] or ref.get('path') != original.get('path')
+           or ref.get('hash_basis') != 'source_content' for ref in refs):
+        return []
+    return [component_reference(row) for row in model.r.inventory.get('discovered_components', [])
+            if row.get('type') in {'lsf_cluster', 'lsf_control', 'lsf_execution', 'sas_grid_server'}
+            and model.scope.belongs(row.get('scope', {}).get('host'), host)
+            and identified_component(row, model.scope.accepted)
+            and same_capture(row, {'source':refs[0]}, catalog)]
+
+
+def technical_purpose(records, model=None, host=None):
     """Describe the active syntax after resolving saved answers, without asserting intent."""
     from .remaining_data import rec
     _, directory, filename, change, reason = records
@@ -204,6 +234,11 @@ def technical_purpose(records):
     text = re.sub(r'/\*.*?\*/', '', change['value'], flags=re.S)
     text = '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith(('#', '*')))
     purposes = []
+    context = []
+    if name == 'objectspawner.sh' and path.endswith('/objectspawner'):
+        context = grid_spawner_evidence(model, host, change, text)
+        if context:
+            purposes.append('Enable SAS Object Spawner for Grid operation.')
     def add(pattern, description):
         if re.search(pattern, text, re.I | re.M):
             purposes.append(description)
@@ -228,6 +263,6 @@ def technical_purpose(records):
                                 ('memsize', 'session memory limits'), ('sortsize', 'sorting memory limits')]:
         add(r'^\s*-' + option + r'\s+\S+', 'Configure SAS ' + description + '.')
     add(r'^\s*-?Xm[sx]\s*\d+[kmgt]?\b', 'Configure JVM heap memory.')
-    record = rec('\n'.join(purposes) or 'Custom configuration', change, 'Technical purpose of selected configuration only.')
+    record = rec('\n'.join(purposes) or 'Custom configuration', [change, *context], 'Technical purpose of selected configuration only.')
     if record.get('value'):
         reason.update(record, highlight=not purposes)

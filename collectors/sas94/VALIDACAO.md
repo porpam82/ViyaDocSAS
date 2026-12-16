@@ -1,10 +1,24 @@
+# Validação — SAS94 Collector v5.2.65
+
+O teste test_sas94_renewal_letters verifica a preservação
+de linhas comerciais e a remoção de material de ativação. Simula nomes
+variáveis, administradores partilhados, seletores, cópias antigas, contas
+ausentes, grupos primários e suplementares e proteção de campos restritos.
+A melhoria de descoberta não cria observações retroativas em arquivos antigos.
+
+Os testes dirigidos em test_sas94_commercial_sources cobrem
+HTML e XML independentes, chaves protegidas, precedência e validade de datas,
+caminhos de licença externos, ficheiros ausentes ou proibidos e associação por
+hash. A validação de fontes omitidas em arquivos
+anteriores está limitada aos bytes disponíveis.
+
 # Validação — SAS94 Collector v5.2.64
 
-Candidata local. Passaram 472 casos dirigidos e 243 verificações de
+Passaram 472 casos dirigidos e 243 verificações de
 rastreabilidade. A execução sem opções usou SAS simulado. Verificaram-se
 os dois modos, cópias sanitizadas, exclusões, integridade e compatibilidade
 com arquivos anteriores. Não houve nova recolha de cliente, regressão
-completa, geração integral de Word nem publicação desta versão.
+completa ou geração integral de Word nessa validação local.
 
 # Validação — SAS94 Collector v5.2.62
 

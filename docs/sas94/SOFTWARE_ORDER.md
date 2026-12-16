@@ -2,14 +2,59 @@
 
 # Original template page 7 — Software Order Information
 
-The reviewed area is original template table **T05, SAS Software Order**. It
-appears on physical page 6 in both current Lloyds reports. The semantic table
+The reviewed area is original template table **T05, SAS Software Order**. Always
+render the section and every approved visible field, even when evidence is
+absent, incomplete or conflicting. Preserve yellow unresolved values. The semantic table
 label, not a fixed XML index or page number, identifies it during revision.
 
 T05 includes Order Description immediately after Order Date, using the
 same verified installed-order descriptions as General Summary. Preserve each
 order label when there are multiple orders. Unmatched media cannot supply a
 description. This supersedes historical field counts below.
+
+## Permanent T05 source split after V8
+
+This supersedes the older site, cover and private key instructions below.
+Keep labels, ordering, type and missing-value treatment unchanged.
+
+| Fields | Source |
+|---|---|
+| Number, date, description and software expiration | Original contributing installation orders. Keep the literal commercial description even if it identifies another environment. Preserve the installation revision independently. |
+| Site Name, Technical Support Site Number and Operating Systems | The environment groups used by 3.3.1. Use labels for differing values and multiple orders. List equivalent platforms once. |
+| Installation Key | Withheld under the approved sanitisation rule. No private key binding for this work. |
+| Depot Size and representative | Measured occupancy and the existing customer answer. |
+
+A corroborated renewal can change site, products, platform, commercial
+period and cover contents without changing the original order. A local SID
+alone cannot reconstruct a missing original installation order.
+See [environment applicability](PAGE_09.md). The optional original
+or renewal email is never required. Preserve independent SOI, summary and
+XML evidence. Never infer activation from supplied resources.
+
+Resolve commercial fields independently. Match order or renewal, site,
+platform, family and environment before ranking products. Use optional
+authorised order or renewal mail, SOI, corroborated local SASHome SID
+tletter.txt, Depot SID tletter.txt, then eligible SETINIT. A renewal can
+carry a different order. Require verified local installation, host, capture,
+site, platform, compatible name and session validity for the automatic
+local renewal join. Preserve conflicting candidates without recency guesses.
+Keep the installed order and measured occupancy in mandatory T05.
+
+Keep each dated letter line and source hash. Deduplicate equivalent names
+without losing punctuation. Present corroborated SAS Grid and LSF siblings
+once only for the same commercial order, site, platform, compatible identity,
+dated inventory and validity. Different inventories require a joint commercial
+source accounting for all products. Preserve product-specific dates, conflicts,
+separate SID references, technical families, authorisation and runtime records.
+License_prod identifies the family. Commercial expiry never proves operational
+LSF validity. Keep the approved site table and headings unchanged.
+
+For each installed order, prefer an explicit matching commercial Order Date.
+The matching order.xml root time is the sole approved fallback. Validate the
+YYYYMMDD prefix, display DD/MM/YYYY, and retain the original source locator
+and fallback classification. Leave invalid or missing dates unresolved.
+Preserve all applicable XML and HTML sources independently. Email is optional.
+This rule supersedes previous media timestamp exclusions.
 
 The complete twelve-field mapping is maintained in
 [`software-order-mapping.json`](../../app/platforms/sas94/assets/software-order-mapping.json).
@@ -20,6 +65,38 @@ in `Software_Order_Mapping.json`; `Software_Order_Mapping.md` provides a readabl
 source index. The current page-by-page deliveries also provide identical
 `Page_07_Mapping.json/md` copies for navigation. `Page_06_Mapping.json/md` belongs
 exclusively to Document History and is preserved from the approved delivery.
+
+## Historical V7 owner amendment · 16 December 2026
+
+T05 retains its labels, sequence and formatting. Show each technical support
+site once per order. For one order, show the number alone. Use the site to
+attribute differing names, platforms and site-specific expiries. Retain order
+identifiers when more than one order contributes. Equal shared values may
+appear once. Keep all records and sources. Section 3.3.1 remains unchanged.
+
+For authorised private generation, use the trusted server input
+`processing.generate(..., private_soi=PrivateSOI(...))` from private_order.py.
+Bind the separately authorised original path, case client and environment,
+imported screened source ID and independently verified original SHA-256.
+Use the private case record, never a path from uploaded evidence, a public
+setting or a manual key answer. Never search neighbouring directories.
+The Collector still screens key rows and retains the original and derivative
+digests. The ordinary parser imports labelled commercial facts only.
+
+The server checks case identity, a single installed order, the corresponding
+install_doc source and confirmed order fact, and reproduces the exact screened
+hash with the Collector filter. Require one labelled key in the same table as
+the matching order. Ambiguity or integrity failure stops private inclusion.
+An absent value in verified private media gets a yellow gap. Ordinary reports
+remain withheld. The explicit matching order-mail revision option remains
+separate. No mail or repeat collection is required.
+
+Only the controlled T05 value cell receives the private value. Bind it before
+measuring pagination, check the exact cell and all package parts again after
+measurement, and retain standard confidentiality and document validation.
+Return only a document-only marker with source references. Never output the
+value to diagnostic or review artifacts. Keep the original and Word private.
+These decisions supersede older rules below.
 
 ## Requested Installation Key inclusion — 2026-11-06 (v14)
 
@@ -34,13 +111,13 @@ It requires an already parsed source with an unchanged SHA-256 and matching
 single order/technical-site context. The value goes directly into the Word
 document and its PDF rendering. Diagnostic mappings retain the original source
 path/hash/body-line locator with `value_storage=document_only`; they do not
-duplicate the key. The ordinary evidence importer and Linux collector keep
-their selected-field export behavior.
+duplicate the key. This was a case-specific delivery. The ordinary importer
+withholds keys and the Collector preserves authorised sources with secrets
+removed or withheld.
 
 Each v14 delivery records the inclusion request and original e-mail path in
-`Software_Order_Options.json`; retain that option in future revisions of this
-page without asking the user to confirm again. Other clients' documents are
-not implicitly changed. Missing, changed or mismatched e-mail sources produce
+`Software_Order_Options.json`. This historical option grants no authority to
+include keys in normal reports. Missing, changed or mismatched e-mail sources produce
 an explicit error rather than importing another order's key.
 
 ## Order e-mail review — 2026-11-06 (v13)
@@ -58,11 +135,9 @@ environment. They contain no separate commercial Site Number or Contracts Site
 Number, so those two fields remain yellow. The customer remains the collector's
 customer name. The actual SID continues to supply the licence expiration date.
 
-The documented 18.7GB requirement supersedes the provisional 20GB answer and
-loses its provisional highlight. Actual `du` usage stays a separate measurement;
-it does not replace a documented requirement. An explicit non-provisional manual
-answer can override it; when no documented requirement exists, the earlier
-occupied-size fallback remains available.
+This historical capacity decision has been superseded. Report measured
+occupancy from `du -sh` with the existing numeric fallback. Recommended
+storage capacity cannot supply Software Depot Size.
 
 `order_email.py` imports `.msg` using the existing olefile dependency and `.eml`
 using the standard library. Only selected labels from one Order Summary are
@@ -87,7 +162,7 @@ The report owner requested two explicit changes after the initial v11 review:
   It is an organisation label under the unchanged template heading; no personal
   contact is inferred. An attributed field-specific answer can override it.
 - **Software Depot Size** uses complete occupied space from the selected
-  live Depot (`du -sh`, numeric `du -sk` fallback). Omit absent usage.
+  live Depot (`du -sh`, numeric `du -sk` fallback). Show the yellow placeholder for absent usage.
   Keep conflicts for review. Order email is optional. Its recommended
   capacity cannot populate this field. Historical decisions below are
   retained for reference and do not override the current mapping.
@@ -156,26 +231,22 @@ from this table. No installation values come from the original example document.
 
 | Field | Required source / action |
 |---|---|
-| Order Date | Resolved from the matching order e-mail; media timestamps, transport headers and SID birthday remain excluded |
+| Order Date | Resolved from the matching order email. The approved XML fallback applies only when an explicit date is absent. Exclude transport headers and SID birthday |
 | Site Number | Explicit commercial Site Number from the order e-mail; do not duplicate the SID technical site or use plan SiteID=00 |
 | Contracts Site Number | Explicit contract-site identifier from the order e-mail or customer contract contact |
-| Space Required for Software Depot | Historical only. Documented 18.7GB requirement superseded provisional 20GB. Future Depot disk usage is retained separately; it is only a labelled fallback when no requirement is known. |
+| Space Required for Software Depot | Historical only. Current Software Depot Size requires measured occupancy. |
 | SAS Installation Representative (customer) | Reuse the collector's customer/project name; no separate contact question or licence-site substitution. |
-| SAS Installation Key | Intentionally withheld; do not request or collect it |
+| SAS Installation Key | See the V7 private generation exception above. Collector copies stay screened. |
 
 Missing fields display **To be confirmed** with yellow highlighting. The withheld
 key displays **Withheld — confidential**, without treating it as missing evidence.
 Explicitly provisional answers also retain yellow highlighting for verification.
 Generic text, row labels, dimensions and formatting remain those of the template.
 
-The Shell collector 5.2.5 adds safe `order.xml` projection using its existing
-bounded XML parser and catalogue. It collects automatically from the selected
-depot/additional roots, preserving file limits and omission diagnostics. It
-inventories `order_ext.xml` and `platreq.xml` without guessing their semantics.
-There is no new operator question: these commercial gaps normally cannot be
-measured on a SAS host. Obtain the non-secret order fields once per order rather
-than asking for them repeatedly on every tier. Existing workstation answers
-support explicit human input with attribution.
+The 5.2.5 projection was historical. Normal collection preserves each
+authorised source under the current confidentiality and scope rules.
+The server interprets preserved evidence. Explicit workstation answers
+retain their attribution.
 
 ## Reusable targeted command
 

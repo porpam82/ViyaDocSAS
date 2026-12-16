@@ -134,6 +134,7 @@ def test_other_order_and_site_do_not_borrow_current_release_or_products():
 
 def test_runtime_observation_is_not_merged_into_supplied_entitlement():
     package = data()
+    package['facts'][-1]['value']['products'][0]['site_number'] = '12345678'
     package['facts'].append({
         'key': 'sas.license',
         'value': {'site_number': '12345678', 'platform': 'LIN X64',
@@ -154,8 +155,82 @@ def test_runtime_observation_is_not_merged_into_supplied_entitlement():
     from app.platforms.sas94.report import NS
     with ZipFile(DEFAULT_TEMPLATE) as template:
         body = etree.fromstring(template.read('word/document.xml')).find('w:body',NS)
-    model.describe_block(body[165],observed)
-    model.describe_block(body[166],observed)
-    assert 'PROC SETINIT' in ''.join(body[165].itertext())
-    assert 'Site Name:' not in ''.join(body[166].itertext())
-    assert 'Product(s):' in ''.join(body[166].itertext())
+    from app.platforms.sas94.report import text_of
+    from app.platforms.sas94.cover import prepare_cover
+    from app.platforms.sas94.template import load_contract
+    from hashlib import sha256
+    assert sha256(DEFAULT_TEMPLATE.read_bytes()).hexdigest() == load_contract()['neutral_template_sha256']
+    with ZipFile(DEFAULT_TEMPLATE) as template:
+        original = etree.fromstring(template.read('word/document.xml')).find('w:body',NS)
+    nodes = list(body)
+    cover = prepare_cover(nodes, model.resolver)
+    assert cover.has_supplied_products and cover.resolve('cover.products[].name',13)['value']=='Base SAS'
+    assert text_of(nodes[12]) == text_of(original[12]) == ''
+    def labels(table):
+        return [text_of(r.find('w:tc', NS)) for r in table.findall('w:tr', NS)]
+    expected = [v for v in labels(original[166]) if 'Contracts Site Number' not in v]
+    supplied = next(g for g in model.groups if g['evidence_class']=='supplied_license')
+    for row in (observed, supplied, dict(supplied,source={'path':'/test/LSF94_example.txt'})):
+        heading, table = deepcopy(original[165]), deepcopy(original[166])
+        model.describe_block(heading,row)
+        model.describe_block(table,row)
+        assert text_of(heading) == text_of(original[165])
+        assert labels(table) == expected
+        assert 'Site Name:' in text_of(table) and 'Product(s):' in text_of(table)
+
+
+def test_same_order_sites_require_matching_local_selection_preserve_other_families():
+    from app.platforms.sas94.general_summary import SummaryData
+    package = data()
+    supplied = package['facts'][-1]
+    supplied['value']['products'][0]['site_number'] = '12345678'
+    for name, site, digest in [('other.txt','87654321','d'), ('LSF94_example.txt','11111111','e')]:
+        other = deepcopy(supplied)
+        other['source'].update(file='/synthetic/licenses/'+name, sha256=digest*64)
+        other['value']['site_number'] = site
+        other['value']['products'] = [dict(name=name,site_number=site)]
+        other['value'].pop('expiry_date')
+        package['facts'].append(other)
+    def check(bundle, sites, expected):
+        resolver = Resolver(bundle,{})
+        model = LicenseData(resolver)
+        from app.platforms.sas94.licensing import supplied_products
+        assert {p['site_number'] for p in supplied_products(resolver)} == sites
+        assert len(model.groups) == 3
+        assert {g['site_number'] for g in model.report_groups} == sites
+        lsf = next(g for g in model.groups if g['site_number']=='11111111')
+        assert model.resolve('expiration_date',lsf)['value'] is None
+        record = SummaryData(resolver).resolve('technical_support_site_numbers',HOST)
+        assert record['value'] == expected
+        if expected:
+            assert {'/synthetic/response.properties','/synthetic/licenses/selected.txt'} <= {s['path'] for s in record['sources']}
+    check(adapt(package),set(),None)
+    package['facts'].append(dict(key='sas.sid_file',value=supplied['source']['file'],host=HOST,
+        status='confirmed',evidence_class='recorded_configuration',
+        source=dict(file='/synthetic/response.properties',sha256='f'*64,collected_utc=WHEN,line=2)))
+    bundle = adapt(package)
+    check(bundle,{'12345678'},'12345678')
+    selected = next(s for s in bundle['sources'] if s['path']==supplied['source']['file'])
+    for key, value in [('collection_host','unrelated'),('sha256','9'*64)]:
+        previous = selected[key]
+        selected[key] = value
+        check(bundle,set(),None)
+        selected[key] = previous
+    # Partial coverage cannot promote unselected inventory on either host.
+    order = next(f for f in bundle['facts'] if f['key']=='software_order.order_number')
+    bundle['facts'].append(dict(order,scope=dict(order['scope'],host='second.example')))
+    check(bundle,{'12345678'},'12345678')
+
+
+def test_empty_session_site_does_not_hide_matched_local_order_or_borrow_other_runtime():
+    from app.platforms.sas94.general_summary import SummaryData
+    package = data()
+    package['facts'].append(dict(key='sas.license',value={'platform':'LIN X64'},host=HOST,
+        status='confirmed',evidence_class='sas_session',
+        source=dict(file='/query/setinit.log',sha256='d'*64,collected_utc=WHEN,line=1)))
+    bundle = adapt(package)
+    sessions = bundle['inventories']['licenses']
+    sessions.append(dict(sessions[-1],site_number='99999999',scope={'host':'other'}))
+    model = SummaryData(Resolver(bundle,{}))
+    assert model.resolve('technical_support_site_numbers',HOST)['value'] is None
+    assert model.resolve('technical_support_site_numbers','unassociated')['value'] is None

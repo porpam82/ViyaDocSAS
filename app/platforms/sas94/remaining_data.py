@@ -486,7 +486,7 @@ class RemainingData:
     def support_sites(self):
         from .licensing import LicenseData
         model=LicenseData(self.r)
-        values=[model.value(row,'site_number') for row in model.report_groups]
+        values=[model.value(row,'site_number') for row in model.support_groups]
         known=[v for v in values if v.get('value')]
         if not known:return missing('Technical-support site numbers require the actual SID/order records.')
         result=rec(', '.join(dict.fromkeys(str(v['value']) for v in known)),known,

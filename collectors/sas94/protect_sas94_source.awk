@@ -41,10 +41,80 @@ function adjacent_settings(s,    shell,out,unit,sep,removed,pattern) {
     }
     return removed && !sensitive(tolower(out)) ? out : ""
 }
+# Screen complete table rows before the line-oriented fallback. SAS HTML
+# can wrap a label and its value in several tags and physical lines.
+function commercial_rows(s,    out,part,endpos,label,blank,n) {
+    while (s!="") {
+        if (!html_row) {
+            if (!match(tolower(s),/<tr[[:space:]>]/)) return out s
+            out=out substr(s,1,RSTART-1)
+            s=substr(s,RSTART); html_row=1
+        }
+        endpos=match(tolower(s),/<\/tr[[:space:]]*>/)
+        n=endpos ? endpos+RLENGTH-1 : length(s)
+        part=substr(s,1,n)
+        # A layout table may wrap the actual data table. Pass its opening
+        # markup through the ordinary screen and process the inner row.
+        if (match(substr(tolower(part),2),/<tr[[:space:]>]/)) {
+            out=out html_buf substr(s,1,RSTART)
+            s=substr(s,RSTART+1); html_buf=""
+            continue
+        }
+        if (length(html_buf)+n>131072) omit()
+        html_buf=html_buf part
+        if (!endpos) return out
+        label=tolower(html_buf)
+        gsub(/<[^>]*>|&nbsp;|&#160;|&#xa0;|[[:space:]]/,"",label)
+        if (match(label,names "|activationcode|activationkey")) {
+            # A label without a bounded value may refer to another row.
+            if (substr(label,RSTART+RLENGTH) ~ /^[:=]*$/) omit()
+            if (label ~ /^(sas)?installationkey:[^:]/) key_row=1
+            # Keep unrelated cells in a row of ordinary label/value pairs.
+            if (substr(label,RSTART+RLENGTH) !~ (names "|activationcode|activationkey") &&
+                match(tolower(html_buf),/<t[dh][^>]*>[[:space:]]*(sas[[:space:]]+)?install(ation)?([[:space:]]|&nbsp;)*key[[:space:]:]*<\/t[dh]>[[:space:]]*<t[dh][^>]*>[^<>]+<\/t[dh]>/)) {
+                blank=substr(html_buf,RSTART,RLENGTH)
+                out=out substr(html_buf,1,RSTART-1) "<td></td><td></td>"
+                html_buf=substr(html_buf,RSTART+RLENGTH)
+            } else {
+                blank=html_buf
+                out=out "<tr></tr>"
+                html_buf=""
+            }
+            gsub(/[^\n]/,"",blank)
+            out=out blank html_buf
+            changed=1
+        } else out=out html_buf
+        html_buf=""; html_row=0
+        s=substr(s,n+1)
+    }
+    return out
+}
+function licence_line(s,    text) {
+    # Licence payloads can contain opaque activation strings. Preserve the
+    # declaration and technical prefix, never signatures or continuation data.
+    text=tolower(s)
+    if (text ~ /^[ \t]*(license_prod[ \t]*=[ \t]*[a-z][a-z0-9_.-]*|setnumid[ \t]*=[ \t]*[0-9]+|order[ \t]*=[ \t]*[a-z0-9_-]+)[ \t\r]*$/ && safe(s)) return s
+    if (match(text,/^[ \t]*(feature|increment)[ \t]+[a-z0-9_.+-]+[ \t]+[a-z0-9_.-]+[ \t]+[0-9.]+[ \t]+([0-9][0-9]?-[a-z][a-z][a-z]-[0-9][0-9][0-9][0-9]|permanent)([ \t\r]|$)/))
+        return substr(s,1,RLENGTH)
+    if (text ~ /^[ \t]*(expire|siteinfo|osname|birthday)[ \t=]/ &&
+        match(text,/(^|[ \t;])expire[ \t]*=[ \t]*'[0-9][0-9]?[a-z][a-z][a-z][0-9][0-9][0-9][0-9]'d([; \t\r]|$)/))
+        return substr(s,RSTART,RLENGTH)
+    return ""
+}
 {
     line=$0
     low=tolower(line)
     if (low ~ /-----begin .*private key|^putty-user-key-file-/) omit()
+    if (kind=="lsf_license") {
+        if (low ~ /^[ \t]*\$_filename[ \t]*=/) letter=low ~ /^[ \t]*\$_filename[ \t]*=[ \t]*tletter[.]txt[ \t\r]*$/
+        if (letter) { print ""; changed=1; next }
+        line=licence_line(line)
+        if (line!="" && safe(line) && !sensitive(tolower(line))) licence_visible=1
+        else line=""
+        if (line!=$0) changed=1
+        print line
+        next
+    }
     if (probe=="os_account" || probe=="os_group") {
         split(line,fields,":")
         if (fields[2] !~ /^(x|!+|\*|)$/) omit()
@@ -52,9 +122,19 @@ function adjacent_settings(s,    shell,out,unit,sep,removed,pattern) {
     # Do not export activation payloads. Retain the SID header, SITEINFO,
     # validity declarations and independent product letter with original lines.
     if (kind=="sid") {
-        if (low ~ /^\$_filename=/) activation=low !~ /^\$_filename=[ \t]*tletter[.]txt[ \t\r]*$/
-        if (activation && low !~ /^(\$_|[ \t]*(siteinfo|site[ \t]*=|birthday[ \t]*=|expire[ \t]*=|osname[ \t]*=))/) {
-            line=""; changed=1
+        if (flex_continuation || low ~ /^[ \t]*(feature|increment)[ \t]/) {
+            # A configured file may already have been selected as a Depot SID.
+            line=flex_continuation ? "" : licence_line(line)
+            flex_continuation=(low ~ /\\[ \t\r]*$/)
+            if (line!=$0) changed=1
+        } else if (activation && low ~ /^[ \t]*expire[ \t]*=/) {
+            line=licence_line(line)
+            if (line!=$0) changed=1
+        }
+        if (low ~ /^[ \t]*\$_filename[ \t]*=/) activation=low !~ /^[ \t]*\$_filename[ \t]*=[ \t]*tletter[.]txt[ \t\r]*$/
+        if (activation && low !~ /^([ \t]*\$_|[ \t]*(siteinfo|site[ \t]*=|birthday[ \t]*=|expire[ \t]*=|osname[ \t]*=))/) {
+            line=licence_line(line)
+            if (line!=$0) changed=1
         }
     }
     # Strip only the sensitive attribute where an entire quoted value is visible.
@@ -83,6 +163,40 @@ function adjacent_settings(s,    shell,out,unit,sep,removed,pattern) {
     # Mask an adjacent HTML value even when the cells span lines. A split
     # or unrecognised key field must never cause the next value to be copied.
     if (kind=="order_summary") {
+        if (s94_secret!="" && (index(line,s94_secret) || index(line,s94_secret_sas) || index(line,csv_secret))) omit()
+        # SOI introduction can refer to an installation key in a separate
+        # table. Suppress the sensitive tail, retaining markup and line numbers.
+        # Require an independently masked value row before releasing the file.
+        if (notice) {
+            if (low ~ /<t[rdh][[:space:]>]|<p[[:space:]>]/) omit()
+            if (low ~ /<\/p>/) {
+                if (low !~ /<\/p>[[:space:]]*$/) omit()
+                notice=0; paragraph=0; print "</p>"; next
+            }
+            print ""; next
+        }
+        if (!html_row && low ~ /^[[:space:]]*<p>[[:space:]]*$/) paragraph=1
+        if (paragraph && low ~ /<\/p>|<t[rdh][[:space:]>]/) paragraph=0
+        if (paragraph && low ~ /<b>(sas[[:space:]]+)?installation[[:space:]]+key<\/b>/) {
+            notice=1; referenced=1; changed=1
+            print ""; next
+        }
+        line=commercial_rows(line "\n")
+        if (line=="") next
+        if (!html_row) sub(/\n$/,"",line)
+        # A standalone paragraph may contain both the label and the value.
+        # Require a closed boundary and an actual value before masking it.
+        rest=line; line=""
+        while (match(tolower(rest),/<p([ \t][^>]*)?>[^<>]*<\/p>/)) {
+            chunk=substr(rest,RSTART,RLENGTH)
+            line=line substr(rest,1,RSTART-1)
+            rest=substr(rest,RSTART+RLENGTH)
+            if (tolower(chunk) ~ /install(ation)?([ \t]|&nbsp;)*key[ \t]*[:=][ \t]*[^ \t<]/) {
+                chunk="<p></p>"; changed=1
+            }
+            line=line chunk
+        }
+        line=line rest
         if (await_cell) {
             if (!match(tolower(line),/<\/t[dh][ \t]*>/)) { print ""; next }
             line=substr(line,RSTART+RLENGTH); await_cell=0
@@ -110,9 +224,20 @@ function adjacent_settings(s,    shell,out,unit,sep,removed,pattern) {
             low ~ (names "[ \t]*[:=][ \t]*(\"[^\"]*$|'[^']*$)")) omit()
         line=adjacent_settings(line); changed=1
     }
-    print line
+    if (html_row) printf "%s",line
+    else print line
 }
 END {
-    if (blocked || await_cell || s94_helper_failed) exit 2
+    if (kind=="lsf_license" && !licence_visible) exit 2
+    if (blocked || await_cell || s94_helper_failed || notice || (referenced && !key_row)) exit 2
+    # HTML permits an implied end tag. Keep an unclosed tail only when it
+    # passes the screen without requiring a boundary for redaction.
+    if (html_row) {
+        label=tolower(html_buf)
+        if (sensitive(label) || label ~ names || label ~ named) exit 2
+        gsub(/<[^>]*>|&nbsp;|&#160;|&#xa0;|[[:space:]]/,"",label)
+        if (label ~ (names "|activationcode|activationkey") || label ~ /install(ation)?$/) exit 2
+        printf "%s",html_buf
+    }
     if (changed) print "sanitized" > ENVIRON["S94_CHANGED"]
 }

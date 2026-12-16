@@ -71,3 +71,13 @@ creating a core file. Private real-environment validation additionally uses its
 reviewed subprocess containment wrapper.
 
 No private core dump is needed for these tests or for report generation.
+
+### SAS 9.4 authorised private Word field · 16 December 2026
+
+The narrow [T05 exception](sas94/SOFTWARE_ORDER.md) leaves archive screening,
+ordinary imports, public metadata and general redaction unchanged. Only a
+trusted, case-bound original supplied separately to private generation may
+populate this cell. The key must occur only there. Block mismatches and
+repeated values, including split XML runs. Never export the key in mappings,
+logs, diagnostics, field presentations or PDFs. Use restricted Word staging
+and bookmark-only measurement. All other secrets remain prohibited.

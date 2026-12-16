@@ -1,3 +1,216 @@
+## Permanent native Word compatibility · V10 accepted on 16 December 2026
+
+The owner opened untouched V10 in native Word without recovery, field-update
+confirmation, repair or resaving. Control A reproduced the unreadable-content
+dialog. Control E changed only the two core timestamps and retained the dirty
+template fields. Its separate field prompt was absent on generated V10.
+
+Use `word_integrity.core_timestamp` for the actual creation and modification
+instants in UTC at whole-second precision, exactly `YYYY-MM-DDTHH:MM:SSZ`.
+Raw ISO output with fractions or numeric offsets is prohibited. Keep the
+visible date rules unchanged. Preserve editable TOC, PAGEREF and page fields,
+verified caches, bookmarks and approved hyperlinks. Keep dynamic fields
+unlocked, no unnecessary dirty fields and automatic updates disabled.
+
+Follow [DOCX integrity](DOCX_INTEGRITY.md) on every generation, revision
+and review path. The final package must pass validation after all processing.
+Bind publication and download to those bytes. Preserve mandatory P0 regression
+coverage. LibreOffice and SDK checks alone cannot prove native compatibility.
+
+## Permanent V8 owner amendment · 16 December 2026
+
+This supersedes every earlier mixed-environment acceptance and all unqualified
+instructions to display the full supplied catalogue. Retain the approved
+C01–C29 layout and source controls. Keep the Installation Key withheld.
+Native Word requested recovery on both V7 and V8. Follow
+[DOCX integrity](DOCX_INTEGRITY.md) before publication.
+
+* Determine installation orders from installation and configuration evidence.
+  Keep their original commercial descriptions verbatim, even when media were
+  shared across environments. Preserve order dates, release revisions, order
+  expirations, measured Depot usage and the representative rule.
+* Independently resolve current environment licensing in
+  [Licensed Software Components](PAGE_09.md). Resolve scope before commercial
+  priority. The complete catalogue means the union of applicable groups.
+  Renewal orders can differ from installed orders. Runtime components,
+  technical LSF evidence and unused commercial candidates remain independent.
+* Use those groups for cover products, T05 site names, technical support
+  numbers and platforms, the 3.3.1 introduction and tables and Technical
+  Support. Use host associations for General Summary and resource paths.
+  Preserve provenance. No manual site override or customer-specific filter.
+
+## Native V7 review · 16 December 2026
+
+These decisions supersede conflicting historical rules. Keep C01–C29.
+
+* The owner approved the complete one-page cover and logo placement, commercial
+  catalogue, grouping, renewal precedence and expiry presentation. Preserve
+  the functional version-free diagram and role selection, installation
+  resources, Grid spawner purpose, Scheduling Server operands, WAS dependencies,
+  users and groups, JVM marks and original section 3.3 hyperlink.
+* C03, C06, C24. Follow [Software Order](SOFTWARE_ORDER.md) for compact site
+  labels and the current withheld Installation Key.
+  Keep all ten visible T05 fields and the entire source chain.
+* C01, C10, C24. Use one host and configuration-specific local vault resolution
+  for the table and sentence. Preserve generic SAS text, including Levn,
+  documented defaults and the distinct Metadata backup. See [Backup](BACKUP.md).
+  Keep the full CPU model, including any clock in that text. Do not treat
+  observed virtual CPU MHz as nominal. Keep the approved provisional yellow
+  SAS Authentication default. Better detection is deferred.
+* Keep the cover on UTC generation month and the four yellow history and
+  engagement defaults on extraction month per [page 6](PAGE_06.md) and
+  [page 8](PAGE_08.md). Preserve explicit document collection date precedence.
+  Do not substitute installation, configuration, file or analysis timestamps.
+* C04, C19. Retain the live TOC and measured caches, with no automatic update
+  request. Native opening behaviour needs independent review. Inventory
+  coverage remains a private warning. Keep unsupported execution identities
+  unresolved. Do not substitute administrators or controller privileges.
+
+## Permanent section rules after the v6 Word review · 16 December 2026
+
+These owner amendments supersede conflicting historical entries. Apply them
+across topologies, using the existing template and the common backend.
+
+* **Cover · C04–C05.** Preserve all source-selected products in order. Fit the
+  identity, inline proportional logo or placeholder, version and date with
+  the catalogue on one page. Compact blank paragraphs and adapt product
+  type within 9–11 pt. Reject measured overflow for layout review. Check
+  placement in native Word separately. This supersedes cover continuation.
+* **Software Order Information · C06.** Always render T05 and all approved
+  visible fields. Preserve approved labels, sequence and yellow placeholders
+  even for absent or conflicting media and unknown Depot occupancy. Screen
+  SOI introductory key references and the separate value row without losing
+  safe order and site blocks. Record the original and derivative hashes.
+  Check source coordinates through to Word. Keep order expiry distinct from
+  each licensed site and applied runtime expiry.
+* **3.3.1 · C06–C07.** Resolve commercial fields independently. Match order or renewal, site,
+  platform, family and environment before ranking products. Use optional
+  authorised order or renewal mail, SOI, corroborated local SASHome SID
+  tletter.txt, Depot SID tletter.txt, then eligible SETINIT. A renewal can
+  carry a different order. Require verified local installation, host, capture,
+  site, platform, compatible name and session validity for the automatic
+  local renewal join. Preserve conflicting candidates without recency guesses.
+  Keep the installed order and measured occupancy in mandatory T05.
+
+  Keep each dated letter line and source hash. Deduplicate equivalent names
+  without losing punctuation. Present corroborated SAS Grid and LSF siblings
+  once only for the same commercial order, site, platform, compatible identity,
+  dated inventory and validity. Different inventories require a joint commercial
+  source accounting for all products. Preserve product-specific dates, conflicts,
+  separate SID references, technical families, authorisation and runtime records.
+  License_prod identifies the family. Commercial expiry never proves operational
+  LSF validity. Keep the approved site table and headings unchanged.
+  Match release and revision to the verified installation registry and
+  media. A commercial renewal cannot replace installation identity.
+* **6.1–6.2 · C24.** Retain distinct usage assignments. Probe literal relevant
+  user references from current approved evidence within existing limits.
+  Group selectors never seed user lookups. Require local UID and primary GID
+  observations in the candidate capture before extending the OS table.
+  Preserve independent primary and supplementary associations. A failed
+  lookup cannot establish OS identity or invalidate a configured role.
+* **3.4 · C04, C08.** Use one aspect-preserving inline diagram for the whole
+  installation. Include verified FQDNs, environment, tiers, combined roles,
+  applicable Grid roles, OS and software names without versions. Show SAS
+  Metadata Server and context-backed SAS Application Server roles. Keep
+  same-level auxiliary data services in the technical inventory. Preserve
+  dedicated and declared database roles. Client connectivity alone cannot
+  establish hosting. Show only sourced relationships.
+  Follow the private style reference in [PAGE_10](PAGE_10.md). Use simple
+  server columns, pale tiers, blue component blocks and concise text.
+  Keep diagnostics internal. Require review if the original margins and
+  readable type cannot accommodate the inventory on one page.
+* **3.5.1 · C09.** Show the Depot once in Installation Media. Resources
+  contains the Plan and deduplicated machine-attributed licence paths only.
+  Preserve explicit scoped selections, verified SASHome copies matched by
+  installation site and capture, and configured LSF paths. Shared Depot
+  inventory alone cannot attribute a SID. Retain origin. A path alone
+  establishes neither activation nor Foundation applicability. Omit unknown
+  SID paths, status labels and all key material.
+* **Custom Configuration · C14, C17.** Preserve the Object Spawner settings.
+  A Grid name, host DNS match and verified Grid placement on the same host
+  and capture together support the Grid purpose without yellow. Respect
+  attributed answers. Never infer intent from a flag in isolation.
+* **6.1 · original requirement 13, C24.** Retain the two existing columns.
+  Reconcile attributable Metadata, registry and active component-specific
+  Wizard assignments, including service, internal and database identities.
+  Merge identical usage and identity pairs with provenance. Preserve all
+  distinct usages. Ignore unrelated users, placeholders, secrets and
+  unbound setup defaults. Preserve existing scoped answers. Include verified
+  direct LSF ClusterAdmins and Process Manager JS_ADMINS assignments.
+  Section 6.2 requires actual OS group and membership evidence. Configured
+  IDs, queue selectors and class names cannot supply that evidence.
+
+## Permanent template authority · 15 December 2026
+
+The original approved Word template and explicit owner amendments are authoritative.
+Preserve C01–C29. Never invent or add titles, subtitles, headings, labels, sections,
+chapters or other document content. Keep internal classifications and backend
+terminology out of the report. Preserve approved fonts, styles, formatting, table
+structures, layout and hierarchy. Every technical value and relationship needs
+sufficient evidence. Never hardcode customer values. Report any proposed new
+requirement or deviation and obtain explicit owner approval before implementation.
+
+These owner decisions supersede conflicting historical presentation notes.
+
+All rules apply across operating systems, installation roots, levels,
+topologies, node counts, combined roles, accounts, products, licences and
+endpoints. Correct underlying shared defects using approved SAS conventions
+and verified evidence. Customer values belong exclusively in private validation
+or controlled fixtures. No production exceptions. Keep current source selection,
+confidentiality and provenance on the Collector. All interpretation for reports,
+baseline comparisons, cross-host joins, mapping and Word validation run on
+the deterministic server without AI. Reuse preserved evidence after corrections.
+
+* C05–C07. Keep the original cover product lines and the original technical
+  support site heading and table in 3.3.1. Retain the approved Contracts Site
+  Number omission. Keep installed orders, applied licences, runtime products,
+  supplied SAS and LSF letters and installed components distinct internally.
+  A supplied letter never proves an effective LSF licence, expiry or runtime.
+  Use only explicit installation selections corroborated by the same machine,
+  capture, path, source ID, hash and order to distinguish competing supplied
+  sites in one family and platform. Keep candidates for review when contributing
+  machines disagree or lack a selection. Never borrow another machine's session.
+  Resolve the configured LSF licence location from the owner's lsf.conf.
+  A matching js.conf corroborates the path. Neither proves products or expiry.
+  Follow only the literal, authorised local file from selected current Grid
+  configuration, including outside the installation tree. Respect offline,
+  symlink, ownership, access, size, sensitive-store and history restrictions.
+  Record unavailable or restricted evidence. Never require a query to succeed.
+  Retain safe declaration context and line coordinates. Withhold signatures,
+  keys and opaque activation data. Bind supported licence records to the
+  same machine, capture, configuration and source path. Match copies by
+  verified original digest. Never transfer an expiry between different
+  features or promote a tletter product or date to runtime evidence.
+* C09–C10. Media holds the Depot. Resources holds Plan and attributed licence paths.
+  Retain SID paths and application status in evidence. Prefer sid.site.num in
+  the machine's selected SASHome/install.properties for General Summary.
+  Preserve local SETINIT and matched order or unambiguous SAS SID fallbacks
+  when absent. Retain conflicts for review. The installation site supplies
+  no proof of a local runtime. A current registry without Base SAS and without
+  local Foundation paths requires no local SID or SETINIT and contributes no
+  Foundation runtime products. Use actual runtime evidence on Foundation
+  machines regardless of deployment roles. Keep legacy evidence when the
+  registry cannot establish absence.
+* C13–C18. Keep proven changes distinct from supported current settings. Use
+  only compatible approved server references. Baseline completion is deferred.
+* C19.4. Every automatic Web Application Server dependency requires the owning
+  instance's current startup.prerequisites plus corroborated service, host and
+  port. Reject ambiguous endpoints. A resource, proxy, another instance,
+  guidance or installed component alone cannot supply an edge. Keep LSF blank.
+  Match SDW data server properties to the component's own prefix, host and
+  endpoint and verify its PostgreSQL instance at the same level and capture.
+  A locator can prove its port in its own control script. Resolve peers on
+  each owner and retain every source when displaying a name once.
+* C20, C23. Keep filename-only directories and historical configurations in
+  diagnostics. Preserve configured destinations, verified product mappings,
+  PostgreSQL filenames and the separate console rule. Each URL requires its
+  own routing proof, including a distinct context for Flex.
+* C08, C24 and Backup and Recovery. Display one configured local vault path
+  only when it is identical across all contributing machines with complete
+  evidence. Keep per-machine references and distinct local ownership. Preserve
+  differing paths with evidenced machine FQDNs and flag identity gaps. Preserve
+  Common Vault, retention and tool version. Equal paths do not prove sharing.
+
 ## Authorised sources and server processing · 14 December 2026
 
 The owner approved this change to collection and interpretation. It supersedes
@@ -31,12 +244,20 @@ in force across all supported topologies.
 * **C05–C07, C09–C10.** Preserve matched current order.xml, order_ext.xml,
   soi.html and ordersummary.html subject to key protection. In original mode,
   a failed preliminary probe must still allow these files within existing
-  installation and Depot locations. Use folder IDs only for file selection.
+  installation and Depot locations. Check both HTML names independently in
+  `install_doc/<order>/` and both XML names in `order_data/<order>/`,
+  including `SASHome/SASDeploymentManager/<version>/order_data/<order>/`.
+  A successful match never suppresses a sibling source. Record omissions.
+  Use folder IDs only for file selection.
   Establish contributing orders independently before using commercial fields.
   A candidate folder alone cannot select a Plan, SID or measured Depot.
   Show each matched Order Description in T05 after Order Date
-  and in the applicable machine summaries. Require explicit Order Date evidence.
-  Mail remains optional.
+  and in the applicable machine summaries. Resolve each contributing order's
+  explicit commercial Order Date first, including matching optional mail.
+  If absent, use only the matching order.xml root order/@time. Validate the
+  first eight digits as YYYYMMDD and display DD/MM/YYYY without time. Retain
+  the fallback basis and source coordinates internally. Never use installation,
+  filesystem or licence dates. Retain conflicts and the approved unknown value.
   Use complete live du -sh occupancy before numeric du -sk. Multiple owners
   require agreeing measurements, path and matching order media in each capture.
   Never add the readings. Group supplied SAS and LSF separately even at the
@@ -60,7 +281,7 @@ in force across all supported topologies.
 The [acceptance matrix](ACCEPTANCE_MATRIX.md) is part of these rules.
 Apply C01–C29 together with all sixteen original requirements below. The newer
 owner instructions take precedence where earlier examples require fixed widths,
-a single cover page, a page per architecture panel, a service warning in Word,
+a page per architecture panel, a service warning in Word,
 all observed options as changes, or an empty solution chapter. Keep historical
 decisions for traceability. Add a permanent ID and regression case when behaviour
 is approved. Record open evidence and manual review separately.
@@ -100,7 +321,8 @@ evidence and provenance private. Mark inapplicable content separately from gaps.
 1. **Software Order.** Establish deployment orders from installed registries and
    configured objects before joining order media, commercial mail and SID records.
    Show evidenced number, date, description, site name, technical support number,
-   expiry, platform and products. Media timestamps cannot supply commercial dates.
+   expiry, platform and products. Only the matching root order/@time in order.xml
+   can supply the approved calendar fallback when the explicit date is absent.
    Keep every applicable supplied product on the cover. Separate supplied entitlements
    from runtime SETINIT and attributable Metadata licence evidence. Preserve other
    orders internally. Neither filename nor environment alone proves application.
@@ -196,7 +418,7 @@ whole project audit or authorize changing the approved report structure.
   blacklist directory names: a genuine configured destination remains valid.
 - Use a shared local catalogue of verified SAS product aliases and component
   display names. Preserve unknown sourced names and distinct components. Keep
-  original names/provenance and the complete supplied-SID cover catalogue.
+  original names/provenance and the complete environment-scoped cover catalogue.
 - Service cells contain only names, script paths, supported public operands,
   established effective accounts and confirmed dependencies. Keep shell flow,
   line numbers, internal tags and parser diagnostics outside Word. A field's
@@ -229,12 +451,11 @@ processing, offline/repeated processing, CLI/web comparison and independent
 review. No AI dependency, manual technical injection or manual DOCX repair is
 part of the production workflow.
 
-## Cover catalogue amendment — 11 December 2026
+## Historical cover capacity amendment — 11 December 2026 (scope superseded above)
 
 The report owner explicitly requires **every product from the applicable supplied licence
-files to appear on the cover**, with automatic continuation onto as many pages as
-needed. This is the owner's decision for the existing report specification; no
-additional layout approval is required to implement it.
+files to appear on the cover**. The subsequent v6 review requires a single
+page. Keep every product and adapt spacing, type and proportional logo size.
 
 - Include the complete supplied-SID product catalogue for the installation's
   customer and environment, consolidated across its collected tiers. Preserve
@@ -245,7 +466,7 @@ additional layout approval is required to implement it.
   to fit, or reject an otherwise valid catalogue because it exceeds 13 entries.
   A shorter manually supplied catalogue cannot suppress known supplied-licence
   products.
-- Expand and paginate the cover automatically through the shared generation
+- Fit the expanded cover on one page through the shared generation
   engine. Preserve the existing template's typography, static content and
   subsequent report structure. Cover-only revision and normal CLI/web generation
   must retain the same complete technical catalogue.
@@ -256,11 +477,11 @@ additional layout approval is required to implement it.
   still apply; this change does not invent missing product names.
 - Regression acceptance must inspect the actual generated DOCX for small,
   original-boundary and larger catalogues, including every source name and
-  continuation behavior. Verify supplied-SID/session separation, provenance,
+  single-page placement. Verify supplied-SID/session separation, provenance,
   deduplication and preservation of following sections. Test fixtures remain
   synthetic and CI must not require customer collections.
 
-This amendment supersedes the previous 13-line rejection/no-extra-page rule in
+This amendment supersedes the previous 13-line rejection rule in
 [COVER.md](COVER.md), the page-01 mapping catalogue and historical notes below.
 It changes cover capacity and pagination without reopening unrelated approved
 section rules.
@@ -479,7 +700,7 @@ resolver coverage; the current 4.1.4 tests do not certify all report chapters.
 | Provenance | Retain the field, value, source file or command, source host when established, hash, line/XML locator, status and transformation. Distinguish manual assertions, planned values, installed components and observed operation. | `collection.json` and per-delivery `Page_*_Mapping.json/md` |
 | Customer and environment | Use the collector/project answers. A licence site name, hostname or example customer cannot substitute the report customer. | [Cover](COVER.md), [Document History](PAGE_06.md) |
 | Deployment type | Only `Single Machine Deployment` or `Multi-Machine Deployment`. Consolidated observed hosts may prove multiple machines. A single sample or local role selection alone cannot prove complete single-machine scope. Explicit All-in-One selection declares that scope. | `deployment.py`, `cover.py`; [cover mapping](../../app/platforms/sas94/assets/page-01-mapping.json) |
-| Cover products | Include all products from supplied licence files across the installation's tiers, remove equivalent duplicate names and retain full names/source order/provenance. Automatically continue the cover across pages; no 13-product cap, summary or omission. Keep session SETINIT products separate. | Cover catalogue amendment above; `cover.py`; cover mapping |
+| Cover products | Include every product selected from applicable environment groups across tiers, remove equivalent duplicate names and retain full names/source order/provenance. Fit the complete cover on one page without a 13-product cap, summary or omission. Keep session SETINIT products separate. | Cover catalogue amendment above; `cover.py`; cover mapping |
 | Licence tables | Preserve order/site/platform context. Deduplicate within the same group; do not combine conflicting renewals or fill one tier from another tier's licence. | [Licensed Software Components](PAGE_09.md), `licensing.py` |
 | Customer logo | Ask for the official customer website in the collector. Obtain the logo on the report workstation with source attribution; preserve its original report position. Missing logos remain explicit. | `branding.py`; cover mapping |
 | Document name | `SAS® 9.4 CustomerName - Environment - Post-Engagement Implementation Report v1.00`; the Document Name equals the published filename stem. | `document_history.py`; [Document History](PAGE_06.md) |
@@ -561,11 +782,11 @@ CUSTOMIZED_PLAN_PATH fallback. Offline staging paths never establish installatio
 Use install.properties sas.startup.location first, then Wizard LastSSDDir and
 startuplocation. LastSidFile is supporting evidence only. Distinguish historical
 paths from accessible media. Measure only an identified Depot using bounded du.
-Omit unavailable occupied size from Word. Never infer minimum space from usage.
+Retain the yellow placeholder for unavailable occupied size. Never infer minimum space from usage.
 
 Retain each machine's registry common and product orders and ConfigData configured
-orders. Prefer matching local SASDeploymentManager order.xml and order_ext.xml
-fields before matching Depot XML or labelled soi.html and ordersummary.html cells.
+orders. Resolve explicit matching mail and SOI fields first. Prefer local
+SASDeploymentManager XML among equivalent XML sources for the same order.
 Require an explicit matching order within commercial data. Preserve separate
 orders across upgrades and products. Directory contents, timestamps and filenames
 cannot identify installed orders. An active licence may legitimately use another order.
@@ -586,8 +807,7 @@ need correction. The architecture renderer is explicitly partial: it does not
 yet render the entire discovered-component graph. At that review stage, layout
 limits included the original cover's 13 product lines and the diagram's four
 host cards. The cover limit and its approval prerequisite are superseded by the
-explicit cover catalogue amendment above; this historical note must not block
-automatic cover continuation.
+cover catalogue amendment and subsequent one-page rule above.
 
 Preserving the template is the general rule. The previously documented page
 break before 3.4 is a specific layout correction to prevent the original-sized
@@ -612,9 +832,9 @@ Apply the [v3 matrix](ACCEPTANCE_MATRIX.md#word-v3-review) in all SAS 9.4
 topologies including Single Tier, Multi-Tier, LSF and SWO. Earlier snapshots
 remain historical. The owner has reopened the listed items.
 
-* C05–07. Label the complete cover catalogue as supplied licence entitlements
-  when sourced from SID. Lead with per-host runtime products and distinguish
-  supplementary SID blocks. A registered product or an applied site alone
+* C05–07. Retain the complete applicable cover catalogue without an added
+  classification heading. Keep runtime and supplied records separate under
+  the original template headings. A registered product or an applied site alone
   cannot establish a runtime product. Preserve complete typed SETINIT sections,
   product spelling, expiry, site, line and digest. Keep installed order,
   maintenance, commercial ship event and active licensing independent. Required
@@ -623,8 +843,8 @@ remain historical. The owner has reopened the listed items.
   substitute recommended capacity. Order email is optional for every field.
   Preserve XML, HTML, SID and Installation Key confidentiality rules.
 * C09–10. Display concise installation-time paths without diagnostic suffixes.
-  Repeat the actual supplied paths as shared only for a matching order and
-  Depot with retained ownership. Identify unknown applied SID separately.
+  Show the Depot in Media and Plan and attributed licences in Resources. Keep supplied
+  and applied SID evidence separate in the underlying mapping.
   Confirm configured HotFix directories and runtime launchers only from local
   matching evidence. Keep unverified defaults yellow, including global web
   authentication until independently confirmed.
@@ -639,9 +859,8 @@ remain historical. The owner has reopened the listed items.
   wrapper branches only. Preserve service-specific and system accounts before
   using unique host registry administration evidence for applicable SAS
   controls. Show usernames only. Never transfer that fallback to OS or Grid
-  controls. Keep LSF dependencies empty. Check each startup.prerequisites
-  first. Name only installed targets supported by the guide or by instance
-  routing, named resource, owner and port evidence. Record the distinction
+  controls. Keep LSF dependencies empty. Require each instance's own
+  startup.prerequisites and corroborated owner, service and port for WAS. Record the distinction
   between configured dependencies, startup requirements and observed state.
 * C04, C23. Keep resource and licence titles with following content, preserve
   bookmarks and avoid empty paragraphs ahead of inherited chapter breaks.

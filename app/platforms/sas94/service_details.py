@@ -223,6 +223,9 @@ def enrich(model, host, rows):
                 else:
                     row['run_as'] = rec(next(iter(accounts)), [*installers, *defaults], 'Owner-requested installer-account proposal; not evidence of the effective service account.')
                     row['run_as'].update(status='inferred', highlight=True, reason='Installer account proposed for visual review; confirm with service execution configuration or matching process identity.')
+        if label.split(': ', 1)[0] == 'SAS Web Application Server':
+            # Generic service matrices cannot supply an instance prerequisite.
+            continue
         guidance = [r for r in model.r.inventory.get('service_dependency_guidance', [])
                     if r.get('service_type') == label and r.get('status') in model.scope.accepted
                     and model.scope.belongs(r.get('scope', {}).get('host'), host) and r.get('text')]

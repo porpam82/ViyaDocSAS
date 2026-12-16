@@ -4,6 +4,7 @@ from copy import deepcopy
 import hashlib
 import json
 from pathlib import Path
+import re
 from zipfile import ZipFile, ZIP_DEFLATED
 
 from lxml import etree
@@ -226,7 +227,7 @@ def render(key,model,host=None):
                 'locator':'word/document.xml: Additional Support / SAS Technical Support / introductory paragraph'}],
             'recorded_entitlement':entitlement,'contract_validation_performed':False,
             'reason':'Preserve the original sentence without highlighting by default in every report.'})
-        site=model.r.manual_record('support.sites[].number',model.support_sites())
+        site=model.support_sites()
         for node in nodes:
             for p in node.findall('.//w:p',NS):
                 if '{{support.sites}}' in text_of(p):
@@ -285,17 +286,34 @@ def render(key,model,host=None):
             record=mapped_record(model,key,index,index,record,host)
             fill_cell(cell,record);mapping['cells'].append(record)
         if key == 'backup':
+            from .deployment_backup import displayed_vaults, vault_narrative
             local_rows = rows[0].get('local_vaults', [])
-            hosts = {entry['host'] for entry in local_rows}
-            for offset, vault in enumerate(local_rows):
+            displayed = list(displayed_vaults(model, local_rows))
+            marker = re.compile(r'SAS-configuration-directory/Lev[0-9]+/Backup/Vault')
+            (paragraph, match), = [(node, m) for node in nodes if node.tag.endswith('}p')
+                                   for m in marker.finditer(text_of(node))]
+            start, end = match.span()
+            narrative = vault_narrative(model, displayed)
+            value = narrative.get('value') or MISSING
+            replace_range(paragraph, start, end, value)
+            if narrative.get('highlight'):
+                highlight_phrases(paragraph, value)
+            mapping['vault_narrative'] = dict(narrative, field='backup.local_vault',
+                rendered=value, rendered_character_ranges=[[start, start + len(value)]],
+                paragraph_index=nodes.index(paragraph))
+            for offset, (owner, vault) in enumerate(displayed):
                 label = 'Local Vault Location (configured)'
-                if len(hosts) > 1 or len(model.r.hosts) > 1:
-                    label += ' — ' + vault['host']
+                if owner:
+                    label += ' — ' + owner
                 prototype = table.findall('w:tr', NS)[1]
                 extra = deepcopy(prototype)
                 first, second = extra.findall('w:tc', NS)
                 fill_cell(first, {'value':label}, clear_highlight=True)
-                field = 'backup.local_vault[' + vault['host'] + '|' + vault['configuration_file'] + ']'
+                if owner == MISSING:
+                    highlight_phrases(first.find('w:p', NS), MISSING)
+                field = 'backup.local_vault'
+                if 'local_configurations' not in vault:
+                    field += '[' + vault['host'] + '|' + vault['configuration_file'] + ']'
                 record = {'field':field, 'answer_key':field, **vault}
                 fill_cell(second, record, clear_highlight=True)
                 table.insert(table.index(prototype) + 1 + offset, extra)
@@ -319,7 +337,7 @@ def render(key,model,host=None):
                                    previous_identity=previous) for column in columns]
             if key=='custom':
                 from .custom_configuration import technical_purpose
-                technical_purpose(records)
+                technical_purpose(records, model, host)
             if key=='services':
                 service_display(records)
             if key=='services' and not any(str(record.get('display_value',record.get('value')) or '').strip()
@@ -439,7 +457,7 @@ def revise_remaining(bundle,base_docx,output_docx,*,manual_answers=None,sections
     if [before[a:b] for i,(a,b) in enumerate(spans) if i not in excluded] != [after[a:b] for i,(a,b) in enumerate(newspans) if i not in newexcluded]:
         raise ValueError('Content outside remaining sections changed.')
     parts['word/document.xml']=after;output.parent.mkdir(parents=True,exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     return {'document':str(output.resolve()),'sections':mappings,'issues':model.issues,
         'validation':{'status':'passed','other_body_xml_byte_identical':True,'other_zip_members_byte_identical':True,

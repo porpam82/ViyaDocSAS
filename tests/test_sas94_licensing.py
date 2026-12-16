@@ -33,7 +33,7 @@ def data(tmp_path):
     # Real-shaped registry release observation, bound to the same order source.
     (tmp_path/'registry.xml').write_text('''<Registry><Key name="Machine"><Key name="COMMON"><Value name="last_order" data="TEST01"/></Key>
     <Key name="INSTALL"><Key name="lax"><Key name="base"><Key name="9.4"><Key name="maintenance"><Key name="1"><Value name="displayname" data="9.4_M9"/></Key></Key></Key></Key></Key></Key></Key></Registry>''')
-    return analyze_sources(tmp_path,client='Example Customer',environment='TEST')
+    return analyze_sources(tmp_path,client='Example Customer',environment='TEST', source_bindings={'SAS94_test.txt':'node-a'})
 
 
 def test_licence_fields_preserve_their_meaning_and_source(tmp_path):
@@ -124,7 +124,8 @@ def test_targeted_revision_can_add_a_tier_without_changing_following_xml(tmp_pat
     second=inputs/'second'
     second.mkdir()
     (second/'registry.xml').write_text((inputs/'registry.xml').read_text().replace('TEST01','OTHER01'))
-    extended=analyze_sources(inputs,client='Example Customer',environment='TEST')
+    extended=analyze_sources(inputs,client='Example Customer',environment='TEST',
+                             source_bindings={'SAS94_test.txt':'node-a','SAS94_second.txt':'node-b'})
     revised=tmp_path/'two-tiers.docx'; revise_licenses(extended,base,revised)
     with ZipFile(base) as before,ZipFile(revised) as after:
         a,b=before.read('word/document.xml'),after.read('word/document.xml')
@@ -158,16 +159,18 @@ def test_lsf_and_sas_same_site_and_platform_are_separate(tmp_path):
     inv['licenses'].insert(0, lsf)
     resolver = Resolver(bundle,{})
     model = LicenseData(resolver)
-    assert len(model.report_groups) == 2
+    assert len(model.groups) == 2 and len(model.report_groups) == 1
     fields = [item['field'] for item in model.mapping()['fields']]
-    assert len(fields) == len(set(fields)) and any('licenses[LSF/' in key for key in fields)
+    assert len(fields) == len(set(fields)) and not any('licenses[LSF/' in key for key in fields)
     assert not model.products(lsf)[0]['value']
     product = deepcopy(inv['licensed_products'][0])
     product.update(source=lsf['source'], name='Independent LSF product', field_sources={})
     inv['licensed_products'].append(product)
     from app.platforms.sas94.cover import CoverData
-    assert 'Independent LSF product' in {row['value'] for row in CoverData(resolver).products}
-    assert [r['value'] for r in model.products(lsf)] == ['Independent LSF product']
+    assert 'Independent LSF product' not in {row['value'] for row in CoverData(resolver).products}
+    assert not model.products(lsf)[0]['value']  # A distribution list is insufficient.
+    lsf['license_family'] = 'LSF'
+    assert [r['value'] for r in LicenseData(resolver).products(lsf)] == ['LSF']
     assert [r['value'] for r in model.products(inv['licenses'][1])] == ['Base SAS','SAS Metadata Server']
     assert SoftwareOrderData(resolver).resolve('software_order.expiration_date')['value']=='2026-12-14'
 
@@ -178,13 +181,14 @@ def test_shared_product_letters_retain_separate_family_sources_and_unique_cover(
 
     data(tmp_path)
     (tmp_path/'LSF94_example.txt').write_text(SID.replace("EXPIRE='14DEC2026'", "EXPIRE='01JAN2000'"))
-    bundle = analyze_sources(tmp_path, client='Example Customer', environment='TEST')
+    bundle = analyze_sources(tmp_path, client='Example Customer', environment='TEST', source_bindings={'SAS94_test.txt':'node-a'})
     resolver = Resolver(bundle, {})
     model = LicenseData(resolver)
-    assert {is_lsf_sid(g) for g in model.report_groups} == {True, False}
-    assert len(model.report_groups) == 2
+    assert {is_lsf_sid(g) for g in model.groups} == {True, False}
+    assert len(model.groups) == 2 and len(model.report_groups) == 1
     names = ['Base SAS', 'SAS Metadata Server']
-    for group in model.report_groups:
+    from app.platforms.sas94.commercial_licences import combine_sites
+    for group in combine_sites(model, [dict(g, _fields={}) for g in model.groups]):
         filename = 'LSF94_example.txt' if is_lsf_sid(group) else 'SAS94_test.txt'
         source = next(s for s in bundle['sources'] if s['path'].endswith(filename))
         products = model.products(group)

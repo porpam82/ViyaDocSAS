@@ -197,12 +197,17 @@ def _matrix(catalog, coverage):
     return rows
 
 
-def _manifest(output):
+def _manifest(output, *, validated_document=None):
     records = []
     for item in sorted(Path(output).rglob('*')):
         if item.is_file():
             records.append({'path': item.relative_to(output).as_posix(), 'bytes': item.stat().st_size,
                             'sha256': _file_sha256(item)})
+    if validated_document is not None:
+        from ...documents.integrity import DocxIntegrityError
+        name, digest = validated_document
+        if not any(row['path'] == name and row['sha256'] == digest for row in records):
+            raise DocxIntegrityError([{'code': 'DOCX_CHANGED_DURING_VALIDATION'}])
     _json(Path(output) / 'manifest.json', {'schema': 'sas94-delivery-v1', 'files': records,
                                         'created_at': datetime.now(timezone.utc).isoformat()})
     records.append({'path': 'manifest.json', 'sha256': _file_sha256(Path(output) / 'manifest.json')})
@@ -413,7 +418,8 @@ def publish(bundle, output, *, generate=True, answers=None, template=None, websi
         'Repeated server/license blocks follow the observed topology. This can change the number of tables and pages compared with the reference example.\n\n'
         'Validation_Report.json describes performed checks and limits. A local parser or rendering test is not execution on a SAS server. '
         'Review pagination in Microsoft Word before final acceptance. Existing deliveries are never overwritten.\n', encoding='utf-8')
-    _manifest(output)
+    _manifest(output, validated_document=(document_path.name, rendered['validation']['document_validation']['document_sha256'])
+              if generate else None)
     return {'output': str(output.resolve()), 'sources': len(sources),
             'input_sources': sum(s.get('parser') != 'operator_context' for s in sources), 'facts': len(facts),
             'template_fields': len(catalog), 'pending_instances': len(gaps),

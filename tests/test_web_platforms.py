@@ -99,6 +99,19 @@ def test_replacement_of_invalid_main_source_preserves_original_bytes(isolated_da
         assert client.get(f'/installations/{ident}/reports/1').status_code==200
 
 
+def assert_validated_sas94_download(response, provenance, version):
+    from app.documents.integrity import validate_docx_integrity
+    assert response.status_code == 200 and '.docx' in response.headers['content-disposition']
+    digest = hashlib.sha256(response.content).hexdigest()
+    validation = provenance['validation']
+    assert validation['document_validation']['download_allowed']
+    assert validation['page_fields']['cached_page_numbers_verified']
+    assert provenance['confidentiality']['passed']
+    assert digest == validation['document_sha256'] == validation['document_validation']['document_sha256']
+    assert digest == version['manifest']['document_integrity']['document_sha256']
+    assert validate_docx_integrity(response.content, require_core_timestamps=True)['passed']
+
+
 @pytest.mark.parametrize('topology,count',[('single',1),('multi-tier',3),('grid',5)])
 def test_sas94_topologies_multi_collection_web_edit_word_history_without_excel(isolated_data,tmp_path,topology,count):
     # Each Grid revision includes five chapters, Writer pagination and final
@@ -120,6 +133,7 @@ def test_sas94_topologies_multi_collection_web_edit_word_history_without_excel(i
         assert first.status_code==200 and first.content.startswith(b'PK')
         provenance=client.get(f'/installations/{ident}/versions/1/provenance').json()
         assert provenance['validation']['machine_identity']['delivery_ready']
+        assert_validated_sas94_download(first, provenance, version)
         assert provenance['validation']['architecture']['host_count']==count
         fields,records=fields_and_records(job)
         key=next(f.key for f in fields if f.key=='document.author')
@@ -143,7 +157,10 @@ def test_sas94_topologies_multi_collection_web_edit_word_history_without_excel(i
                 'host_count':count,'sha256':hashlib.sha256(final).hexdigest(),
                 'validation':evidence['validation'],'confidentiality':evidence['confidentiality']},indent=2))
         from lxml import etree
-        with ZipFile(BytesIO(client.get(f'/installations/{ident}/reports/2').content)) as archive:
+        second = client.get(f'/installations/{ident}/reports/2')
+        provenance = client.get(f'/installations/{ident}/versions/2/provenance').json()
+        assert_validated_sas94_download(second, provenance, db.get(ident)['versions'][0])
+        with ZipFile(BytesIO(second.content)) as archive:
             assert 'Synthetic web answer' in ''.join(etree.fromstring(archive.read('word/document.xml')).itertext())
         assert client.get(f'/installations/{ident}/reports/1').content==first.content
         assert client.get(f'/installations/{ident}/complement.xlsx').status_code==404

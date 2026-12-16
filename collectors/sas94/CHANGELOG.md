@@ -1,4 +1,15 @@
-# CHANGELOG — SAS94 Collector v5.2.64
+# CHANGELOG — SAS94 Collector v5.2.65
+
+## v5.2.65 — Protected commercial sources and account discovery
+
+- Resolve literal current Grid, Process Manager, installer and service user
+  candidates through bounded numeric identity and membership probes.
+- Retain commercial SID letter lines across spacing and CRLF variations.
+  Exclude activation payloads and keep technical dates outside the letter.
+- Preserve independent commercial XML and HTML, including HTML-only locations.
+- Protect installation keys across wrapped table cells and record omitted sources.
+- Preserve restricted local licence evidence from the configured Grid path.
+- Keep report decisions on the server and retain the existing command.
 
 ## v5.2.64 — Current configuration and commercial sources
 

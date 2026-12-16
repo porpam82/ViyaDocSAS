@@ -26,7 +26,14 @@ def test_shell_deployment_and_sid_names_feed_cover_without_python(tmp_path, opti
     assert fact['method'] == 'manual' and fact['evidence_class'] == 'manual_user'
     assert fact['source']['path'] == 'operator_prompt'
     assert fact['source']['locator'] == 'deployment_type; scope=complete_environment'
-    cover = CoverData(Resolver(bundle, {}))
+    # An offline media capture proves contents only. Corroborate the site
+    # with a separately verified installation before checking the cover.
+    from app.platforms.sas94.evidence import consolidate
+    from tests.test_sas94_general_summary import sample
+    assert not CoverData(Resolver(bundle, {})).products[0]['value']
+    machine = sample(order='EXAMPLE')
+    machine['client'] = bundle['client']
+    cover = CoverData(Resolver(consolidate([bundle, machine]), {}))
     assert cover.resolve('deployment.topology', 11)['value'] == expected
     assert [r['value'] for r in cover.products] == ['Base SAS', 'SAS Example Solution']
     assert all(r['evidence_classes'] == ['supplied_license'] for r in cover.products)

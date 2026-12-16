@@ -19,7 +19,7 @@ SYSTEM_FILE_MODES = frozenset({'os', 'cpu', 'memory', 'interfaces', 'manufacture
 SYSTEM_PARSER_MODES = frozenset({'os', 'cpu', 'memory', 'interfaces', 'scalar', 'lscpu', 'df',
                                'ip', 'processes', 'passwd', 'group', 'account_groups', 'service',
                                'depot', 'depot_human', 'lsid', 'bhosts', 'bqueues', 'pm_version', 'pm_status'})
-PARSER_MODES = CONFIG_PARSER_MODES | {'command:stdout', 'sas:runtime', 'sas:metadata'} | {
+PARSER_MODES = CONFIG_PARSER_MODES | {'command:stdout', 'sas:runtime', 'sas:metadata', 'lsf_license'} | {
     'system:' + mode for mode in SYSTEM_FILE_MODES}
 MAX_OUTPUT_BYTES = 16 * 1024 * 1024
 PARSER_TIMEOUT = 30

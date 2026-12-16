@@ -118,4 +118,5 @@ def test_full_generation_and_targeted_revision_share_diagram(tmp_path, construct
     assert result['architecture_mapping']['hosts'][0]['hostname']['value']=='node-a.example.org'
     with ZipFile(full) as a,ZipFile(target) as b:
         assert a.read('word/media/architecture-panel-1.png')==b.read('word/media/architecture-panel-1.png')
-        assert a.read('word/media/architecture-panel-2.png')==b.read('word/media/architecture-panel-2.png')
+        for archive in (a, b):
+            assert [name for name in archive.namelist() if '/architecture-panel-' in name] == ['word/media/architecture-panel-1.png']

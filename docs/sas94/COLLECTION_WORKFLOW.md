@@ -12,6 +12,16 @@ Os estados de observação são `confirmed`, `inferred`, `not_found`, `not_appli
 
 Os argumentos explícitos de cliente/ambiente têm uma fonte `operator_context`, separada dos ficheiros. Em CSVs SAS, `recorded_at` preserva a hora declarada pela consulta e `collected_at` a hora de recolha/empacotamento, quando conhecida. Não se inventa timezone nem se usa a data do ficheiro como data da instalação.
 
+## Fontes comerciais
+
+Tratar os quatro ficheiros comerciais autorizados de forma independente.
+Conservar a estrutura e a proveniência do SOI após a proteção das chaves.
+Confirmar os hashes do original e do conteúdo sanitizado, a entrada no
+manifesto e os campos no servidor. Uma falha de interpretação não elimina a
+fonte. Na validação isolada, importar apenas os ficheiros comerciais
+verificados. Excluir o sistema de ensaio e as respetivas medições.
+Consultar [Software Order](SOFTWARE_ORDER.md) e [arquitetura](PAGE_10.md).
+
 ## Recolher em Linux
 
 Ver [guia do coletor](../../collectors/sas94/README.md). `collect_sas94.sh` usa POSIX Shell, AWK e utilitários Linux disponíveis, sem Python nem dependências da aplicação no servidor. Copiar o pacote completo para o servidor e executar apenas:

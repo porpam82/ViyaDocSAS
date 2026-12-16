@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from copy import deepcopy
 from functools import lru_cache
 import hashlib
+from io import BytesIO
 from pathlib import Path, PurePosixPath
 import posixpath
 import re
@@ -122,7 +123,7 @@ def _location_valid(family, text):
 
 
 def validate_cover_products(document_root, source_bundle, *, raise_on_error=True):
-    """Check the actual cover against the complete supplied-licence inventory.
+    """Check the actual cover against the applicable environment inventory.
 
     This deliberately derives the expected names from source rows, independently
     of CoverData, page mappings and emitted field provenance. A renderer cannot
@@ -138,10 +139,6 @@ def validate_cover_products(document_root, source_bundle, *, raise_on_error=True
     supplied = False
     unresolved = False
     for row in supplied_products(Resolver(source_bundle or {}, {})):
-        # Older normalized licence rows can predate evidence_class. An explicit
-        # registry/session/manual class never establishes a supplied SID name.
-        if row.get('evidence_class') not in (None, '', 'supplied_license'):
-            continue
         supplied = True
         name = ' '.join(row['name'].split()) if isinstance(row.get('name'), str) else ''
         if row.get('status', 'confirmed') not in ACCEPTED or not name:
@@ -149,6 +146,8 @@ def validate_cover_products(document_root, source_bundle, *, raise_on_error=True
             continue
         expected.setdefault(name.casefold(), name)
 
+    if not supplied and (source_bundle or {}).get('inventories', {}).get('licensed_products'):
+        supplied = unresolved = True
     findings = []
     actual = []
     if supplied:
@@ -211,8 +210,9 @@ def validate_document(document, *, fields=None, expected_hosts=None, identity=No
     digest = None
     parts, roots = {}, {}
     try:
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        with ZipFile(path) as archive:
+        raw = path.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        with ZipFile(BytesIO(raw)) as archive:
             names = archive.namelist()
             if len(names) != len(set(names)):
                 finding('DOCX_DUPLICATE_PART')
@@ -306,7 +306,7 @@ def validate_document(document, *, fields=None, expected_hosts=None, identity=No
 
 def _check_package(parts, roots, finding):
     from ...documents.integrity import validate_docx_integrity
-    for item in validate_docx_integrity(parts, raise_on_error=False)['findings']:
+    for item in validate_docx_integrity(parts, raise_on_error=False, require_core_timestamps=True)['findings']:
         finding(item['code'])
     for name, root in roots.items():
         if name.endswith('.rels'):

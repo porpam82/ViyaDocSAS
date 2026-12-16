@@ -9,7 +9,7 @@
     "Technical Support Site Number is the SID site identifier. When more than one site exists, the table lists attributed sites; primary-site designation still needs confirmation.",
     "Different licences from the same environment retain their order/site contexts and all sources. Contradictory values within one licence context require review.",
     "Planned configuration is excluded. In particular, SiteID=00 is not a commercial Site Number.",
-    "Order XML time, depot creation time, SID birthday and filesystem timestamps are not treated as the commercial Order Date.",
+    "Except for the approved matching order.xml root time fallback, depot creation time, SID birthday and filesystem timestamps are not treated as the commercial Order Date.",
     "Operating Systems describes the ordered/licensed platform, not the measured Linux distribution.",
     "By report-owner instruction, the customer representative slot reuses the customer name entered in the collector; this does not identify an individual contact.",
     "Software Depot Size reports occupied space. Provisional manual answers require review.",
@@ -26,8 +26,8 @@
     {
       "field": "software_order.order_date",
       "element": "Order Date",
-      "rule": "Explicit commercial order date only. No inference from media generation time, SID birthday or installation timestamps.",
-      "collection": "Matching order_ext.xml order_date or labelled order summary HTML. Matching Order Summary mail and attributed answers are optional.",
+      "rule": "Use the explicit commercial date first. Otherwise use the validated YYYYMMDD prefix of the matching order.xml root time, displayed as DD/MM/YYYY.",
+      "collection": "Matching order XML order_date, labelled HTML or approved order.xml time fallback. Matching Order Summary mail and attributed answers are optional.",
       "missing_action": "Check the matching commercial order date or obtain an attributed answer."
     },
     {
@@ -40,14 +40,14 @@
     {
       "field": "software_order.installation_key",
       "element": "SAS Installation Key",
-      "rule": "On explicit report-owner request, render the Installation Key from the matching parsed order e-mail after verifying its original hash, order and technical site. Ordinary evidence exports do not include the value.",
-      "collection": "Report workstation: software-order --installation-key-from-order-email PATH reads the selected label directly into the document. The source path, hash and body-line locator are retained in the mapping.",
-      "missing_action": "Withheld by default. No collection required."
+      "rule": "Only the designated private Word cell can contain the verified key. Match the customer, environment, installed order and original and screened SOI digests. Preserve the explicit targeted e-mail option.",
+      "collection": "Separate private original and case binding. Never supply the key as an answer or include it in evidence exports.",
+      "missing_action": "Withhold outside authorised private generation. Use a yellow gap for a missing private value."
     },
     {
       "field": "software_order.expiration_date",
       "element": "Software Expiration Date",
-      "rule": "SID EXPIRE value, rendered in ISO date format. Preserve licence/site context; conflicting renewals need selection.",
+      "rule": "Matching order email or SOI expiration, then matching site evidence or SID EXPIRE, in ISO date format. Preserve licence/site context; conflicting renewals need selection.",
       "collection": "Selected SID EXPIRE statement or permitted SETINIT summary from an authorized SAS batch session.",
       "missing_action": "Supply the applicable SID or permitted licence summary; verify which renewal is in scope if dates differ."
     },
@@ -61,8 +61,8 @@
     {
       "field": "software_order.site_name",
       "element": "Site Name",
-      "rule": "SID SITEINFO NAME; an exactly matching order description corroborates it. Do not replace with the cover client label.",
-      "collection": "Selected SID SITEINFO NAME and order.xml /order/description/@v.",
+      "rule": "Commercial site names from independently corroborated environment licences.",
+      "collection": "Use site identity from the applicable commercial or runtime group. Keep the installation order description separate.",
       "missing_action": "Supply the SID or an attributed order-site name for each applicable order."
     },
     {
@@ -75,14 +75,14 @@
     {
       "field": "software_order.technical_support_sites[].display",
       "element": "Technical Support Site Number (primary)",
-      "rule": "SID SITE, corroborated by order.xml /order/sids/sid/@setnumid when equal. A sole supplied site is listed without asserting support entitlement.",
-      "collection": "All tiers: selected SID SITE and order.xml sid setnumid; consolidate with order/site attribution.",
-      "missing_action": "Supply the relevant SID; for multiple sites, confirm which one is the primary support site."
+      "rule": "Technical site numbers of applicable environment licences only. Keep site attribution without asserting contractual rights.",
+      "collection": "Use host and site associations from the same environment groups as section 3.3.1.",
+      "missing_action": "Review unresolved site associations against the available installation and licence records."
     },
     {
       "field": "software_order.operating_systems",
       "element": "Operating Systems",
-      "rule": "Exact SID OSNAME platform label. Do not substitute the installed Linux distribution or infer a release.",
+      "rule": "Licensed platforms of applicable environment groups only. Keep the installation order separate.",
       "collection": "Read selected SID SITEINFO OSNAME or permitted SETINIT platform labels.",
       "missing_action": "Supply the SID platform or the operating systems explicitly listed in the order e-mail."
     },

@@ -16,6 +16,20 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
+def paginated_cases(output, bundle, manifest):
+    """Include the saved report after both Writer measurements and a separate review."""
+    from app.platforms.sas94.report import generate_report
+    from app.platforms.sas94.word_review import review
+    final = output / 'sas94-paginated.docx'
+    reviewed = output / 'sas94-reviewed.docx'
+    result = generate_report(bundle, final, identity_manifest=manifest, identity_environment='TEST',
+                             require_pagination=True)
+    if not result['validation']['page_fields']['cached_page_numbers_verified']:
+        raise RuntimeError('SAS 9.4 pagination was not verified')
+    review(final, reviewed)
+    return final, reviewed
+
+
 def generate_cases(output):
     from app.platforms.sas94.report import generate_report
     from app.platforms.viya4.collector import extract
@@ -30,6 +44,8 @@ def generate_cases(output):
             path = output / f'sas94-hosts-{count}-run-{iteration}.docx'
             generate_report(bundle, path, identity_manifest=manifest, identity_environment='TEST')
             documents.append(path)
+        if count == 1:
+            documents.extend(paginated_cases(output, bundle, manifest))
     for size in (0, 150):
         entries = [(str(index), f'Synthetic component {index:03d} — A&B',
                     '/synthetic/SASHome/' + 'long-segment/' * 15 + f'component-{index:03d}')

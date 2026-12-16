@@ -65,7 +65,7 @@ def order(model, host, rows):
         for name in names:
             matched = targets(name)
             level = row['script'].get('configuration_level')
-            if level and dependency.get('mapping_basis') == 'sas94_documented_dependencies':
+            if level and dependency.get('mapping_basis') in {'sas94_documented_dependencies', 'startup_prerequisites'}:
                 matched = [j for j in matched if rows[j]['script'].get('configuration_level') == level]
             if not matched:
                 model.issues.append({'section': 'services', 'host': host, 'kind': 'unlisted_prerequisite',

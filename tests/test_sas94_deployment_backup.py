@@ -215,6 +215,58 @@ def test_chapter_ten_displays_the_configured_local_vault_for_each_host():
     nodes, mapping = render('backup', RemainingData(Resolver(bundle,{})))
     table = next(node for node in nodes if node.tag.endswith('}tbl'))
     text = ''.join(table.itertext())
-    assert 'Local Vault Location (configured) — node-a/local/a' in text
-    assert 'Local Vault Location (configured) — node-b/local/b' in text
+    assert 'Local Vault Location (configured) — To be confirmed/local/a' in text
+    assert 'Local Vault Location (configured) — To be confirmed/local/b' in text
     assert not any(c['existence_verified'] for c in mapping['cells'] if c.get('vault_type')=='local')
+
+
+def test_identical_local_vaults_require_complete_coverage_and_retain_each_source():
+    from app.platforms.sas94.remaining_sections import render
+    names = ['node-a','node-b','node-c']
+    configs = [(host,'/'+host+'/Backup/BackupServer.ini','backupserver.vault.dir=/local/vault\n') for host in names]
+    def fragment(configurations):
+        bundle = local_bundle(*configurations)
+        bundle['hosts'] = [{'hostname':host,'fqdn':host+'.example.test'} for host in names]
+        for host in names:
+            bundle['facts'].append(dict(key='system.fqdn',value=host+'.example.test',scope={'host':host},
+                evidence_class='live_system',status='confirmed',source={'path':host+'/hostname'}))
+        nodes,mapping=render('backup',RemainingData(Resolver(bundle,{})))
+        return ''.join(''.join(n.itertext()) for n in nodes), [c for c in mapping['cells'] if c.get('vault_type')=='local']
+    text, (record,) = fragment(configs)
+    assert text.count('Local Vault Location') == 1
+    assert text.count('/local/vault') == 2  # one table cell and the corresponding narrative
+    assert not record['existence_verified'] and 'host' not in record
+    assert {r['host'] for r in record['local_configurations']} == set(names)
+    assert len(record['sources']) == len(record['fact_ids']) == 3
+    for partial in (configs[:2],configs[:2]+[('node-c',configs[2][1],'backupserver.vault.dir=/different\n')]):
+        text, records = fragment(partial)
+        assert len(records) == text.count('Local Vault Location') == len(partial)
+        assert all(' — '+host+'.example.test' in text for host,_,_ in partial)
+
+
+def test_vault_narrative_tracks_each_configuration_and_preserves_generic_guidance():
+    from app.documents.text_ranges import text_of
+    from app.platforms.sas94.remaining_sections import render
+    configurations = [
+        ('node-a', '/opt/custom/Lev7/Backup/BackupServer.ini', 'backupserver.vault.dir=/data/archive-a\n'),
+        ('node-a', '/other/config/Lev3/Backup/BackupServer.ini', 'backupserver.vault.dir=/other/config/Lev3/Backup/Vault\n')]
+    for configs in (configurations[:1], configurations, [], [configurations[0],
+                    ('node-a', configurations[0][1], 'backupserver.vault.dir=/conflict\n')]):
+        bundle = local_bundle(*configs)
+        nodes, mapping = render('backup', RemainingData(Resolver(bundle, {})))
+        entry = mapping['vault_narrative']
+        p = nodes[entry['paragraph_index']]
+        start, end = entry['rendered_character_ranges'][0]
+        text = text_of(p)
+        assert text[start:end] == entry['rendered']
+        assert 'SAS-configuration-directory/Lev1/' not in text
+        assert 'SAS-configuration-directory/Levn' in ''.join(text_of(n) for n in nodes)
+        if not configs or configs[-1][2].endswith('/conflict\n'):
+            assert entry['value'] is None and 'To be confirmed' in text
+            assert p.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)
+        else:
+            assert entry['sources'] and all(s['sha256'] and s['source_id'] for s in entry['sources'])
+            assert '/data/archive-a' in text and not p.xpath('.//w:highlight', namespaces=NS)
+            if len(configs) == 2:
+                assert '/opt/custom/Lev7: /data/archive-a' in text
+                assert '/other/config/Lev3: /other/config/Lev3/Backup/Vault' in text

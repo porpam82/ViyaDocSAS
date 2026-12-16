@@ -1,4 +1,4 @@
-# Matriz de perguntas — SAS94 Collector v5.2.64
+# Matriz de perguntas — SAS94 Collector v5.2.65
 
 Ordem comum: identificação automática do servidor → tiers → ambiente → identificação
 do relatório, se aplicável → diretoria de resultados → SASHome/SASConfig → executável

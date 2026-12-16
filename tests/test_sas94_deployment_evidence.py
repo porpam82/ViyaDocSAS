@@ -50,14 +50,14 @@ def test_installed_order_filters_supplied_groups_and_cover_but_preserves_runtime
     resolver = Resolver(bundle, {})
     model = LicenseData(resolver)
     assert len(model.groups) == 3
-    assert [g['order_number'] for g in model.report_groups] == [None, 'TEST01']
+    assert [g['order_number'] for g in model.report_groups] == ['TEST01']
     assert [p['name'] for p in supplied_products(resolver)] == ['Base SAS', 'SAS Metadata Server']
     order = SoftwareOrderData(resolver)
     assert order.resolve('software_order.order_number')['value'] == 'TEST01'
     assert order.resolve('software_order.order_date')['value'] == '2026-10-07'
     assert order.resolve('software_order.technical_support_sites[].display')['value'] == '12345678'
     assert order.resolve('software_order.installation_key')['status'] == 'withheld'
-    assert model.internal_reference(model.report_groups[1])['value'] == 'SAS 9.4 TS1M9, Rev. 940_26w38'
+    assert model.internal_reference(model.report_groups[0])['value'] == 'SAS 9.4 TS1M9, Rev. 940_26w38'
     inventory['licenses'].remove(sid)
     assert SoftwareOrderData(resolver).resolve('software_order.order_number')['value'] == 'TEST01'
     assert not supplied_products(resolver)
@@ -115,7 +115,10 @@ def test_installation_selection_keeps_origin_and_does_not_replace_local_failure(
     assert values['sid_file']['value'].startswith('/sas/second/')
     nodes = render_host(model, 'second', etree.Element('heading'))
     assert values['plan_file']['value'] == '/sas/first/plan.xml'
-    assert 'Deployment Plan: /sas/first/plan.xml' == next(text_of(n) for n,i,_ in nodes if i == 186)
+    assert '/sas/first/plan.xml' == next(text_of(n) for n,i,_ in nodes if i == 186)
+    assert values["media_location"]["value"] in next(text_of(n) for n,i,_ in nodes if i == 183)
+    assert [text_of(n) for n,i,_ in nodes if i == 187] == [values['sid_file']['value']]
+    assert all('Applied SID' not in text_of(n) and 'Supplied SID' not in text_of(n) for n,_,_ in nodes)
 
 
 def test_foundation_file_must_be_original_and_host_bound():

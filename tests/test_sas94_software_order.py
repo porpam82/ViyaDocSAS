@@ -35,7 +35,8 @@ def bundle(tmp_path):
     tmp_path.mkdir(exist_ok=True)
     (tmp_path / 'order.xml').write_text(ORDER)
     (tmp_path / 'SAS94_example.txt').write_text(SID)
-    return analyze_sources(tmp_path, client='Example Customer', environment='TEST')
+    return analyze_sources(tmp_path, client='Example Customer', environment='TEST',
+                           source_bindings={'SAS94_example.txt':'node-a'})
 
 
 def record(data, suffix):
@@ -57,7 +58,7 @@ def test_five_fields_resolved_with_exact_sid_and_order_locators(tmp_path):
     assert 'MUST_NOT_LEAVE_SOURCE' not in json.dumps(data) + json.dumps(mapping)
     assert record(data, 'order_date')['value'] is None  # neither order time nor SID birthday
     assert record(data, 'site_number')['value'] is None  # SID SITE is the technical site
-    assert record(data, 'operating_systems')['value'] == 'LIN X64'
+    assert record(data, 'operating_systems')['value'] == 'Linux for x64'
 
 
 def test_manual_commercial_answers_attributed_but_installation_key_never_used(tmp_path):
@@ -118,13 +119,13 @@ def test_revision_preserves_every_byte_outside_table_and_original_geometry(tmp_p
         assert before[hi:] == after[new_hi:]
         table = _order_table(etree.fromstring(after))
         original = _order_table(etree.fromstring(t.read('word/document.xml')))
-        prepare_order_table(original, omit_size=True)
+        prepare_order_table(original)
         # The approved repeating header is the sole addition to template geometry.
         etree.SubElement(original.find('w:tr/w:trPr', NS), '{'+NS['w']+'}tblHeader')
         assert 'Por confirmar' not in text_of(table)
         assert 'Withheld — confidential' in text_of(table)
-        assert text_of(table).count('To be confirmed') == 2
-        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 2
+        assert text_of(table).count('To be confirmed') == 3
+        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 3
         for tag in ('tblPr', 'tblGrid', 'trPr', 'tcPr', 'pPr'):
             canonical = lambda x: etree.tostring(x, method='c14n', exclusive=True)
             assert [canonical(e) for e in table.findall('.//w:' + tag, NS)] == [
@@ -137,11 +138,11 @@ def test_full_generation_uses_the_reviewed_page_rules_and_yellow_gaps(tmp_path):
     data = bundle(tmp_path / 'inputs')
     result = generate_report(data, tmp_path / 'full.docx')
     fields = [f for f in result['coverage']['fields'] if f['field'].startswith('software_order.')]
-    assert len(fields) == len(catalog()['fields']) - 3 == 9
-    assert sum(f['rendered'] == 'To be confirmed' for f in fields) == 2
+    assert len(fields) == len(catalog()['fields']) - 2 == 10
+    assert sum(f['rendered'] == 'To be confirmed' for f in fields) == 3
     with ZipFile(tmp_path / 'full.docx') as z:
         table = _order_table(etree.fromstring(z.read('word/document.xml')))
-        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 2
+        assert len(table.xpath('.//w:highlight[@w:val="yellow"]', namespaces=NS)) == 3
 
 
 def test_customer_slot_uses_operator_customer_not_licence_site(tmp_path):
@@ -349,3 +350,24 @@ def test_order_description_in_t05_uses_only_matched_installed_orders():
     desc = next(f for f in data['facts'] if f['key'] == 'order.description.v')
     data['facts'].append(dict(deepcopy(desc), value='Conflicting description'))
     assert Resolver(data, {}).resolve(key, {})['status'] == 'conflict'
+
+
+def test_site_lines_keep_order_site_and_platform_without_repeating_identifiers(tmp_path):
+    data = bundle(tmp_path)
+    row = data['inventories']['licenses'][0]
+    extra = dict(deepcopy(row), site_name='Second', site_number='55555', platform='Windows', expiry_date='2028-03-01')
+    data['inventories']['licenses'] += [extra, deepcopy(row)]
+    sites = 'technical_support_sites[].display'
+    assert record(data, sites)['value'] == '12345678\n55555'
+    assert record(data, 'expiration_date')['value'] == '12345678: 2027-01-01\n55555: 2028-03-01'
+    assert record(data, 'site_name')['value'] == '12345678: Example Site\n55555: Second'
+    platforms = record(data, 'operating_systems')
+    assert platforms['value'] == '12345678: Linux for x64\n55555: Windows'
+    assert len(platforms['sources']) == 2 and len(platforms['license_records']) == 2
+    alternate = dict(deepcopy(extra), order_number='SECOND')
+    alternate['source']['source_id'] = 'another-tier'
+    origin = next(s for s in data['sources'] if s['path']==alternate['source']['path'])
+    data['sources'].append(dict(origin, id='another-tier', host_binding={'host':'node-b','status':'confirmed'}))
+    data['inventories']['licenses'].append(alternate)
+    assert record(data, sites)['value'] == 'TEST01: 12345678\nTEST01: 55555\nSECOND: 55555'
+    assert 'SECOND / 55555: Windows' in record(data, 'operating_systems')['value']

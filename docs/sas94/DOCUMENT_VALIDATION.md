@@ -12,9 +12,11 @@ settings ordering, content types and relationships before atomic publication.
 Web jobs retain a typed `document_integrity` failure and safe diagnostics;
 regeneration failure preserves previous versions. Recovery revalidates the exact
 package even when its manifest hashes match. Downloads check the published size,
-SHA-256 and structure and refuse altered or truncated files. Native Microsoft
-Word acceptance remains a separate release requirement; these checks do not
-claim to have opened the file in Word.
+SHA-256 and structure and refuse altered or truncated files. Require canonical
+UTC seconds for both final core timestamps after pagination and review.
+Serve the checked snapshot. Preserve the generator digest through the CLI
+manifest and web publication. The owner confirmed native V10 opening
+separately. Automated checks cannot establish desktop acceptance.
 
 ## Publication result
 
@@ -117,18 +119,17 @@ values, styles, geometry or technical text. This previously depended on the
 separate Word review utility. Source-format comparison still occurs before this
 structural ordering, and immutable template resources remain byte checked.
 
-The complete cover catalogue reuses the controlled product-paragraph formatting
-and automatically continues onto additional pages. Thirteen original product
-paragraphs are template prototypes, not a product limit. Synthetic DOCX tests
-cover lists below, at and above that boundary, large catalogues and repeated
-targeted cover expansion/shrinkage while preserving the report body.
+The complete cover catalogue reuses the controlled product paragraphs with
+adaptive one-page spacing. The shared generation path checks the first table
+starts on page two. Keep all product names.
 
-Word page fields are retained, marked dirty and configured for automatic update
-on opening. Cached page numbers are explicitly **not** certified by the gate.
-Actual pagination depends on the renderer and installed fonts. A separate PDF
-export can validate layout without modifying the generated master DOCX; no
-LibreOffice or Microsoft Word runtime is required merely to generate the DOCX.
-This is not a claim of Microsoft Word desktop testing.
+The SAS 9.4 generator retains editable fields and clears dirty flags with
+automatic updates off. toc.measure_generated_pages checks the unchanged
+source hash, records bookmark pages, updates caches and totals, then checks
+another read-only measurement. Renderer and font differences can change the
+page count. The private key path uses measure-only mode without PDF or field
+presentation export. Check the exact native prompt and when it appears before
+changing opening behaviour. Schema and Writer checks cannot certify Word.
 
 The gate does not OCR pictures, establish live service health, prove that all
 deployment servers were collected, or transform a draft specification into an

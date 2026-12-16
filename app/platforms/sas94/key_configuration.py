@@ -608,7 +608,7 @@ def revise_configuration(bundle, base_docx, output_docx):
     if expected != actual:
         raise ValueError('Content outside Key Configuration Files changed.')
     parts['word/document.xml']=final; output.parent.mkdir(parents=True,exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     return {'document':str(output.resolve()),'page_mapping':model.mapping(),
             'validation':{'status':'passed','replaced_body_ranges':[[a,b] for a,b,_ in patches],

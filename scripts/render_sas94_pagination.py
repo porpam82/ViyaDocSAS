@@ -41,6 +41,8 @@ def main():
     parser.add_argument('docx', type=Path)
     parser.add_argument('pdf', type=Path)
     parser.add_argument('report', type=Path)
+    parser.add_argument('--measure-only', action='store_true',
+                        help='Measure a private document without exporting PDF or field presentations.')
     args = parser.parse_args()
     source = args.docx.resolve(strict=True)
     target = args.pdf.resolve()
@@ -53,6 +55,8 @@ def main():
     document = desktop = process = None
     result = {'source': str(source), 'source_sha256': before,
               'policy': 'PDF export only; no DOCX save, index refresh, macro or external-link update.'}
+    if args.measure_only:
+        result['policy'] = 'Private bookmark measurement only. No PDF, field export or updates.'
     with tempfile.TemporaryDirectory(prefix='sas94-pagination-') as directory:
         temp = Path(directory)
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reservation:
@@ -89,32 +93,39 @@ def main():
                 cursor = document.getCurrentController().getViewCursor()
                 cursor.jumpToLastPage()
                 result['pages'] = cursor.getPage()
+                # The first body table follows the explicit cover page break.
+                tables = document.getTextTables()
+                if tables.getCount():
+                    first = tables.getByIndex(0)
+                    cursor.gotoRange(first.getCellByName(first.getCellNames()[0]).getStart(), False)
+                    result['first_table_page'] = cursor.getPage()
                 bookmarks = document.getBookmarks()
                 pages = {}
                 for name in bookmarks.getElementNames():
                     cursor.gotoRange(bookmarks.getByName(name).getAnchor().getStart(), False)
                     pages[name] = cursor.getPage()
                 result['bookmark_pages'] = pages
-                textfields = document.getTextFields().createEnumeration()
-                presentation = []
-                while textfields.hasMoreElements():
-                    field = textfields.nextElement()
-                    item = {'services': list(field.getSupportedServiceNames())}
-                    info = field.getPropertySetInfo()
-                    for key in ['SourceName', 'CurrentPresentation', 'ReferenceFieldPart', 'ReferenceFieldSource']:
-                        if info.hasPropertyByName(key):
-                            value = field.getPropertyValue(key)
-                            if isinstance(value, (str, int, bool, float)):
-                                item[key] = value
-                    presentation.append(item)
-                result['field_presentations'] = presentation
-                document.storeToURL(target.as_uri(), (
-                    prop('FilterName', 'writer_pdf_Export'), prop('Overwrite', False),
-                    prop('FilterData', (prop('ExportBookmarks', True),)),
-                ))
+                if not args.measure_only:
+                    textfields = document.getTextFields().createEnumeration()
+                    presentation = []
+                    while textfields.hasMoreElements():
+                        field = textfields.nextElement()
+                        item = {'services': list(field.getSupportedServiceNames())}
+                        info = field.getPropertySetInfo()
+                        for key in ['SourceName', 'CurrentPresentation', 'ReferenceFieldPart', 'ReferenceFieldSource']:
+                            if info.hasPropertyByName(key):
+                                value = field.getPropertyValue(key)
+                                if isinstance(value, (str, int, bool, float)):
+                                    item[key] = value
+                        presentation.append(item)
+                    result['field_presentations'] = presentation
+                    document.storeToURL(target.as_uri(), (
+                        prop('FilterName', 'writer_pdf_Export'), prop('Overwrite', False),
+                        prop('FilterData', (prop('ExportBookmarks', True),)),
+                    ))
                 assert sha(source) == before, 'Source Word was modified during preview.'
                 result['source_unchanged'] = True
-                result['pdf_sha256'] = sha(target)
+                result['pdf_sha256'] = None if args.measure_only else sha(target)
                 result['status'] = 'passed'
             finally:
                 if document is not None:

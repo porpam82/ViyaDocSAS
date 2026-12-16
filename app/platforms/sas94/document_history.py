@@ -254,7 +254,7 @@ def revise_document_history(bundle, base_docx, output_docx, *, manual_answers=No
     etree.fromstring(xml)
     parts['word/document.xml'] = xml
     output.parent.mkdir(parents=True, exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     return {'document': str(output.resolve()), 'page_mapping': mapping, 'validation': {
         'status': 'passed', 'changed_tables': ['T02', 'T03', 'T04'],

@@ -1,4 +1,4 @@
-"""Complete supplied-licence cover catalogues with unlimited page continuation."""
+"""Complete supplied-licence cover catalogues with adaptive one-page presentation."""
 from copy import deepcopy
 from zipfile import ZipFile
 
@@ -50,6 +50,10 @@ def test_every_supplied_name_reaches_actual_cover_and_licence_section(tmp_path, 
             if index >= count:
                 assert paragraph.find('w:pPr/w:spacing',NS).get('{'+NS['w']+'}line') == '1'
                 continue
+            prototype = deepcopy(prototype)
+            if count > 33:
+                for size in prototype.xpath('.//w:sz | .//w:szCs', namespaces=NS):
+                    size.set('{'+NS['w']+'}val', '18')
             for property_name in ('pPr', 'r/rPr'):
                 assert etree.tostring(paragraph.find('w:' + property_name.replace('/', '/w:'), NS), method='c14n', exclusive=True) == \
                        etree.tostring(prototype.find('w:' + property_name.replace('/', '/w:'), NS), method='c14n', exclusive=True)
@@ -83,7 +87,10 @@ def test_supplied_catalogue_overrides_legacy_explicit_and_manual_subsets(tmp_pat
 def test_cover_deduplicates_spelling_variants_but_retains_every_licence_source(tmp_path):
     bundle, _ = model(tmp_path / 'inputs', ['First Product', 'Second Product'])
     licence(tmp_path / 'inputs' / 'second-license.txt', ['first   product', 'Third Product'])
-    bundle = analyze_sources(tmp_path / 'inputs', client='Synthetic customer', environment='TEST')
+    second = tmp_path / 'inputs' / 'second-license.txt'
+    second.write_text(second.read_text().replace('12345678', '87654321'))
+    bundle = analyze_sources(tmp_path / 'inputs', client='Synthetic customer', environment='TEST',
+                             source_bindings={'licence.txt':'example-host', 'second-license.txt':'example-host'})
     output = tmp_path / 'deduplicated.docx'
     result = generate_report(bundle, output)
     records = next(field['records'] for field in result['page_mapping']['fields'] if field['field'] == 'cover.products[].name')

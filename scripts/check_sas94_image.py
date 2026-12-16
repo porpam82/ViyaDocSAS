@@ -26,7 +26,7 @@ def verify(ident):
         folder = Path(tmp)
         doc = folder/'download.docx'
         doc.write_bytes(sys.stdin.buffer.read())
-        validate_docx_integrity(doc)
+        validate_docx_integrity(doc, require_core_timestamps=True)
         report = next((Path('/data')/ident/'reports').glob('*/report.docx'))
         assert doc.read_bytes() == report.read_bytes()
         manifest = json.loads(next((Path('/data')/ident/'input/branding').glob('*/manifest.json')).read_text())

@@ -403,35 +403,92 @@ class DistributionData:
                 'source_catalog':self.r.bundle.get('sources',[])}
 
 
+def licence_paths(model, host, values):
+    """Only explicit machine selections, corroborated local copies and configured LSF."""
+    from .capture_scope import same_capture
+    from .key_configuration import absolute
+    from .environment_licences import verified
+    from .licensing import LicenseData, is_lsf_sid, platform_key
+    licences = LicenseData(model.r)
+    sid = values['sid_file']
+    groups = licences.host_groups.get(host, [])
+    def applicable_resource(row):
+        return verified(licences, row) and any(
+            row['site_number'] == g['site_number']
+            and platform_key(row.get('platform')) == platform_key(g.get('platform'))
+            for g in groups)
+
+    candidates = []
+    for path in (sid.get('value') or '').splitlines():
+        if not absolute(path):
+            continue
+        matches = [r for r in model.r.rows('licenses') if (r.get('source') or {}).get('path') == path]
+        if matches and not any(applicable_resource(r) for r in matches):
+            continue
+        if sid.get('resource_basis') not in {'supplied_entitlements', 'shared_entitlements'}:
+            candidates.append(('sid_file', dict(sid, value=path)))
+    # A local installation copy can belong to a renewal order. Require the
+    # installation site and the same machine, home and capture. No applied claim.
+    site = licences.host_sites.get(host) or missing('No local site association.')
+    from .general_summary import SummaryData
+    installation = SummaryData(model.r).installation_site(host)
+    for row in model.r.rows('licenses'):
+        ref = row.get('source') or {}
+        path = ref.get('path')
+        src = licences.catalog.get(ref.get('source_id'), {})
+        if (row.get('evidence_class') == 'supplied_license' and not is_lsf_sid(row)
+                and applicable_resource(row)
+                and site.get('value') and absolute(path) and ref.get('hash_basis') == 'source_content'
+                and src.get('path') == path and src.get('sha256') == ref.get('sha256') and ref.get('sha256')
+                and model.r.same_host(src.get('collection_host'), host)
+                and any(s.get('path', '').endswith('/install.properties')
+                        and Path(path).parent == Path(s['path']).parent / 'licenses'
+                        and same_capture(row, {'source': s}, licences.catalog) for s in installation['sources'])):
+            candidates.append(('sid_file', model.record(path, [row, site])))
+    location = licences.lsf_location(host)
+    if location.get('value'):
+        candidates.append(('lsf_license_file', location))
+    emitted = {values[key].get('value') for key in ('plan_file', 'media_location')}
+    for key, record in candidates:
+        if record['value'] not in emitted:
+            emitted.add(record['value'])
+            yield key, record
+
+
 def render_host(model,host,heading):
     """Return original paragraph prototypes filled with this host's records."""
     from .report import NS
     from ...documents.text_ranges import shift_bound_ranges
     data=model.host(host);result=[]
+    paths = list(licence_paths(model, host, data['values']))
+    resources = paths
     for spec in catalog()['paragraphs']:
         index=spec['original_body_index']
-        for product in data['products'] if index==190 else [None]:
-            node=etree.fromstring(spec['paragraph_xml'].encode());records=dict(data['values'],product=product)
+        items = [(None, None)]
+        if index == 187:
+            items = resources
+        elif index == 190:
+            items = [('product', p) for p in data['products']]
+        for field, item in items:
+            node=etree.fromstring(spec['paragraph_xml'].encode());records=dict(data['values'])
+            if field:
+                records[field] = item
+            if index==180 and not any(k == 'sid_file' for k, _ in paths):
+                removed=', SAS Installation Data (SID) file'
+                start=text_of(node).index(removed)
+                replace_range(node,start,start+len(removed),'')
             entries=[]
             for m in reversed(list(re.finditer(r'\{\{([^{}]+)\}\}',text_of(node)))):
-                rec=records[m[1]];value=str(rec.get('value') or MISSING).replace('{{','{ {').replace('}}','} }')
-                basis=rec.get('resource_basis')
-                if m[1]=='media_location' and basis in {'historical_media','recorded_installer_location'}:
-                    value='Installation Depot: '+value
-                if m[1]=='sid_file':
-                    if basis in {'shared_entitlements','supplied_entitlements'}:
-                        label='Shared supplied SID files' if basis=='shared_entitlements' else 'Supplied SID files'
-                        value=label+':\n'+value+'\nApplied SID: '+MISSING
-                    else:
-                        value='Installation SID: '+value
-                if m[1]=='plan_file':
-                    value='Deployment Plan: '+value
-                    if basis in {'historical_plan','matched_plan'}:
-                        value+=' ('+MISSING+')'
+                key=field if m[1]=='sid_file' else m[1]
+                rec=records[key]
+                value=str(rec.get('value') or MISSING).replace('{{','{ {').replace('}}','} }')
                 shift_bound_ranges([record for _, _, record in entries],m.start(),m.end(),value)
                 replace_range(node,m.start(),m.end(),value)
-                entries.append((m[1],value,dict(rec,rendered_character_ranges=[[m.start(),m.start()+len(value.replace('\n',''))]])))
+                entries.append((key,value,dict(rec,rendered_character_ranges=[[m.start(),m.start()+len(value.replace('\n',''))]])))
             highlight_phrases(node,MISSING)
+            if index == 186 and entries[0][2].get('resource_basis') in {'historical_plan','matched_plan'}:
+                entries[0][2]['highlight'] = True
+                highlight_phrases(node,entries[0][1])
             if index in {182,185}:
                 from .report import keep_heading
                 keep_heading(node)
@@ -486,7 +543,7 @@ def revise_distribution(bundle,base_docx,output_docx,*,manual_answers=None):
     serialized=etree.tostring(tree,encoding='UTF-8');new=body_child_spans(serialized)
     parts['word/document.xml']=before[:lo]+serialized[new[start][0]:new[start+len(replacements)-1][1]]+before[hi:]
     etree.fromstring(parts['word/document.xml']);output.parent.mkdir(parents=True,exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     return {'document':str(output.resolve()),'page_mapping':model.mapping(),'validation':{
         'status':'passed','outside_installation_blocks_xml_byte_identical':True,'other_zip_members_byte_identical':True,

@@ -24,7 +24,8 @@ def licence(path, names):
 def model(tmp_path, names=('Base SAS', 'SAS Visual Analytics (on SAS 9.x)'), environment='PROD'):
     response(tmp_path)
     licence(tmp_path / 'licence.txt', names)
-    b = analyze_sources(tmp_path, client='Actual Project Client', environment=environment)
+    b = analyze_sources(tmp_path, client='Actual Project Client', environment=environment,
+                        source_bindings={'licence.txt': 'example-host'})
     resolver = Resolver(b, {})
     resolver.now = '2026-11-05T12:00:00+00:00'
     return b, CoverData(resolver)
@@ -72,6 +73,9 @@ def test_cover_unions_three_tier_licenses_and_preserves_all_duplicate_sources(tm
                                   'line': 40 + i, 'field_lines': {'name': 40 + i}}
                                  for i, name in enumerate(names)]},
                 'status': 'confirmed', 'source': source, 'host': tier}]}
+        observation['facts'].append(dict(key='sas.sid_file', value=source['file'], host=tier,
+                                         evidence_class='recorded_configuration', status='confirmed',
+                                         source=dict(file='/response', line=1, sha256='d'*64)))
         packages.append(_adapt_collection(observation, {'path': tier + '.tar',
             'sha256': hashlib.sha256((tier + '-package').encode()).hexdigest()}))
     bundle = consolidate(packages)
@@ -148,7 +152,7 @@ def test_registry_fallback_and_missing_detail_are_explicit(tmp_path):
     assert 'registry' in cover.product_basis
     (tmp_path / 'registry.xml').unlink()
     licence(tmp_path / 'licence.txt', ())
-    cover = CoverData(Resolver(analyze_sources(tmp_path, client='Example'), {}))
+    cover = CoverData(Resolver(analyze_sources(tmp_path, client='Example', environment='TEST', source_bindings={'licence.txt':'example-host'}), {}))
     assert [r['value'] for r in cover.products] == ['SAS 9.4']
     assert cover.product_basis == 'product details missing'
     assert 'PROC PRODUCT_STATUS' in cover.diagnostics()['notes'][-1]

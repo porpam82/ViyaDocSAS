@@ -129,7 +129,7 @@ def revise_installation_introductions(bundle,base_docx,output_docx,*,manual_answ
         a,b=old_spans[index];c,d=new_spans[index];changed=changed[:a]+serialized[c:d]+changed[b:]
     etree.fromstring(changed);parts['word/document.xml']=changed
     output.parent.mkdir(parents=True,exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     return {'document':str(output.resolve()),'page_mapping':model.mapping(), 'validation':{
         'status':'passed','changed_body_indices':list(positions),'only_two_introduction_paragraphs_changed':True,

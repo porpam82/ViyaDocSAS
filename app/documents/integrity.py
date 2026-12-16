@@ -8,6 +8,7 @@ neither .NET nor an Office application is required by the product runtime.
 from collections import Counter
 from contextlib import contextmanager
 import hashlib
+from io import BytesIO
 import os
 from pathlib import Path, PurePosixPath
 import posixpath
@@ -118,7 +119,7 @@ def _xml(data):
     return etree.fromstring(data, etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True))
 
 
-def validate_docx_integrity(source, *, raise_on_error=True):
+def validate_docx_integrity(source, *, raise_on_error=True, require_core_timestamps=False):
     """Inspect the exact bytes or a construction part map; emit safe rule codes."""
     findings, parts, roots, digest = [], {}, {}, None
     def finding(code, **location):
@@ -129,9 +130,9 @@ def validate_docx_integrity(source, *, raise_on_error=True):
         if isinstance(source, dict):
             parts = source
         else:
-            path = Path(source)
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            with ZipFile(path) as archive:
+            raw = source if isinstance(source, bytes) else Path(source).read_bytes()
+            digest = hashlib.sha256(raw).hexdigest()
+            with ZipFile(BytesIO(raw)) as archive:
                 names = archive.namelist()
                 if len(names) != len(set(names)):
                     finding('DOCX_DUPLICATE_PART')
@@ -149,6 +150,12 @@ def validate_docx_integrity(source, *, raise_on_error=True):
                 roots[name] = _xml(data)
     except (OSError, ValueError, BadZipFile, etree.XMLSyntaxError, KeyError):
         finding('DOCX_INVALID_PACKAGE')
+
+    if require_core_timestamps:
+        from ..platforms.sas94.word_integrity import valid_core_timestamps
+        core = roots.get('docProps/core.xml')
+        if core is None or not valid_core_timestamps(core):
+            finding('DOCX_CORE_TIMESTAMP_INVALID', part='docProps/core.xml')
 
     types = roots.get('[Content_Types].xml')
     if types is not None:
@@ -246,7 +253,7 @@ def validate_docx_integrity(source, *, raise_on_error=True):
 
 
 @contextmanager
-def staged_docx(parts, target, *, overwrite=False):
+def staged_docx(parts, target, *, overwrite=False, require_core_timestamps=False):
     """Publish a complete validated file only after all caller checks succeed.
 
     Exclusive hard-link publication prevents concurrent jobs from replacing a
@@ -270,7 +277,8 @@ def staged_docx(parts, target, *, overwrite=False):
         digest = validate_docx_integrity(staged)['document_sha256']
         yield staged
         # Detect accidental mutations performed by a caller's final validation.
-        if validate_docx_integrity(staged)['document_sha256'] != digest:
+        final = validate_docx_integrity(staged, require_core_timestamps=require_core_timestamps)
+        if final['document_sha256'] != digest:
             raise DocxIntegrityError([{'code': 'DOCX_CHANGED_DURING_VALIDATION'}])
         if overwrite:
             os.replace(staged, target)

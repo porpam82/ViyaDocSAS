@@ -232,10 +232,10 @@ def test_specialized_installation_fields_bind_hostname_occurrence_separately_fro
     assert record['rendered_character_ranges'] == [[start, start+len('node-a.example.org')]]
 
 
-def test_numeric_manual_support_site_remains_supported_with_exact_binding(tmp_path):
-    from tests.test_sas94_installation_distribution import sample
-    result = generate_report(sample(), tmp_path / 'numeric-site.docx',
+def test_numeric_environment_support_site_has_exact_binding(tmp_path):
+    from tests.test_sas94_environment_licences import installation
+    result = generate_report(installation(site='12345678'), tmp_path / 'numeric-site.docx',
         manual_answers={'support.sites[].number': {'value': 12345}})
     record, = [record for record in result['coverage']['fields'] if record['field'] == 'support.sites[].number']
-    assert record['value'] == 12345 and record['rendered'] == '12345'
+    assert record['value'] == '12345678' and record['rendered'] == '12345678'
     assert len(record['rendered_character_ranges']) == 1

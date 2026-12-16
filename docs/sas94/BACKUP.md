@@ -116,10 +116,14 @@ Source hashes, exact properties and registry values are recorded in the delivery
 
 The introductory/list paragraphs and statements beginning “By default” remain
 the original standard guidance. They do not verify the client's active schedule,
-completed backups or restore success. The illustrative
-SAS-configuration-directory/Lev1/Backup/Vault belongs to that standard guidance;
-the client-specific shared vault is the explicitly sourced table value above.
-No new environment assertion or extra paragraph is added to the document.
+completed backups or restore success. The 16 December 2026 V7 decision makes
+the concrete local vault path in the existing sentence dynamic. The server
+reuses the table's verified backupserver.vault.dir records from BackupServer.ini.
+A shared local path needs complete host coverage. Distinct paths retain their
+machine identities and, when needed, configuration directories. Missing or
+conflicting coverage leaves a yellow gap. Never use a Common Vault, the
+Metadata backup, a global level substitution or an assumed suffix. Preserve
+the generic Levn reference and the original paragraph formatting.
 
 The shared Deployment Backup vault is distinct from the Metadata Server's own
 backup directory previously mapped in section 4.1.5. Do not interchange them.

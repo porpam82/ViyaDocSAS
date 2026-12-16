@@ -1,12 +1,23 @@
-# SAS 9.4 Collector — v5.2.64
+# SAS 9.4 Collector — v5.2.65
 
-Copie `SAS94_Collector_v5.2.64.tar.gz` para o servidor SAS. Na pasta do arquivo:
+Copie `SAS94_Collector_v5.2.65.tar.gz` para o servidor SAS. Na pasta do arquivo:
 
 ```sh
-tar -xzf SAS94_Collector_v5.2.64.tar.gz &&
-cd SAS94_Collector_v5.2.64 &&
+tar -xzf SAS94_Collector_v5.2.65.tar.gz &&
+cd SAS94_Collector_v5.2.65 &&
 sh collect_sas94.sh
 ```
+
+A recolha normal mantém as fontes autorizadas e protege os dados de
+ativação. A aplicação interpreta os produtos e datas de tletter.txt
+separadamente da autorização técnica e da validade operacional.
+
+Na execução local, referências explícitas de utilizadores nos ficheiros
+atuais de LSF, Process Manager, instalação e serviços complementam a seleção
+existente. O Collector consulta id -u, -g e -G e resolve os GID numéricos
+com getent group. Limites totais de 32 utilizadores, 256 grupos e 60 segundos.
+Não enumera contas nem usa seletores de filas ou grupos como utilizadores.
+Uma referência de aplicação não comprova uma conta do sistema operativo.
 
 Responda às perguntas. Enter em `Iniciar a recolha? [S/n]:` inicia; `n` cancela.
 Os resultados ficam, por omissão, em `SAS94-RESULTADOS_<tiers>` dentro da pasta do
@@ -151,6 +162,18 @@ um limite atingido continua a ser explicitamente assinalado.
 
 ## Grid, LSF e Process Manager
 
+Na execução normal, a configuração atual indica o ficheiro local de licença
+por `LSF_LICENSE_FILE` em `lsf.conf`. A referência `JS_LICENSE_FILE` em
+`js.conf` pode corroborar o caminho. A recolha admite um caminho absoluto
+literal fora da árvore de instalação. Não pesquisa outras pastas, não segue
+links nem avalia variáveis. A falha de uma consulta opcional não impede a
+leitura. Um caminho ausente, ambíguo ou proibido fica registado.
+A cópia restrita conserva declarações técnicas identificáveis e a posição
+das linhas. Omite chaves, assinaturas e material de ativação. O servidor
+verifica a origem, o produto e a validade. Listas de produtos fornecidas
+não demonstram a licença efetiva. Uma referência isolada de Process Manager
+não confirma a licença de LSF.
+
 A descoberta dá prioridade aos processos SAS, LSF e `jfd`, mesmo quando aparecem
 após os primeiros 512 processos do sistema. As consultas `systemctl` excluem
 modelos sem instância (`@.service`) e isolam falhas de unidades individuais.
@@ -233,7 +256,7 @@ Na aplicação, a interpretação dos originais requer POSIX sh e AWK. A imagem 
 inclui o AWK e os parsers confiáveis de ficheiros, sistema e resultados SAS. O parser tem limites de tempo e saída;
 nenhum script proveniente do pacote é executado.
 
-## Fluxo e estados da v5.2.64
+## Fluxo e estados da v5.2.65
 
 O servidor é identificado antes dos menus de tiers e ambiente. A seleção de
 Metadata (isolada ou combinada) e Single Machine ativa uma única identificação
@@ -244,9 +267,21 @@ ou instalação indicada pelas variáveis/caminhos/comandos disponíveis.
 A instalação e a configuração identificam as encomendas através de
 `deploymntreg/registry.xml` e `ConfigData/status.xml`. Procuram-se primeiro
 os dados comerciais locais de SASDeploymentManager. O Depot é complementar.
-A recolha preserva as fontes XML e HTML autorizadas das encomendas aplicáveis.
-Protege chaves de instalação e omite conteúdo sensível ambíguo. A data de
-criação do suporte não comprova a data da encomenda. O e-mail é opcional.
+A recolha trata separadamente `soi.html` e `ordersummary.html` em
+`install_doc/<encomenda>/` e `order.xml` e `order_ext.xml` em
+`order_data/<encomenda>/`, incluindo a cópia local de SASDeploymentManager.
+Uma falha de reconhecimento não elimina fontes autorizadas.
+No SOI, uma referência introdutória à chave pode preceder a linha com
+o valor. A proteção exige limites inequívocos e a remoção independente
+da linha sensível. Conserva os restantes campos e números de linha,
+regista os hashes do original e da cópia sanitizada e bloqueia casos
+ambíguos. Verificar os quatro ficheiros no manifesto, arquivo e importação
+com a execução normal de `sh collect_sas94.sh`.
+A interpretação dos campos fica no servidor. Protege chaves
+de instalação e regista omissões. O servidor identifica encomendas instaladas
+e usa a data comercial explícita. Na sua ausência aceita apenas os oito
+algarismos iniciais válidos de `order/@time` do order.xml correspondente
+(AAAAMMDD), apresentados como DD/MM/AAAA. O e-mail é opcional.
 O tamanho ocupado só é medido para um Depot identificado e acessível.
 
 A localização histórica vem de `sas.startup.location` em `install.properties`.

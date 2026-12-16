@@ -1,6 +1,19 @@
+## Current release acceptance · 16 December 2026
+
+The owner approved V10 with the Installation Key withheld. Preserve the
+original order description and measured media usage. Derive technical sites,
+site names and platforms from confirmed environment groups only.
+Synthetic tests reject duplicate rows, altered sources, mismatched identities,
+unrelated orders and repeats outside the value cell. Do not supply private
+bindings through the normal application, CLI or upload workflow.
+
 > Scope correction: this work addressed Software Order Information (original template page 7), not Document History (original template page 6). Previous delivery names reflect the generated PDF pagination and are retained as historical records.
 
 # Software Order validation — original template page 7
+
+Historical checks only. Current REPORT_RULES and SOFTWARE_ORDER govern key
+confidentiality, measured Depot occupancy and the approved matching order.xml
+calendar fallback. Earlier delivery decisions cannot override those rules.
 
 ## Requested key inclusion — 2026-11-06 (v14)
 

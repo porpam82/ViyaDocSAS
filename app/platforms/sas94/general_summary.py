@@ -29,7 +29,7 @@ GUIDANCE={
  'disk_storage':'Display all filesystem rows: device, mount, size, used, available and usage percentage. Preserve supplied df -h precision; never filter to SAS mounts.',
  'ip_addresses':'Run ip -o address show; preserve supplied addresses without inventing interfaces/prefixes.',
  'network_domain':'DNS suffix of the observed FQDN; this does not establish Active Directory/domain membership.',
- 'technical_support_site_numbers':'Match registry order numbers to order.xml SID setnumid or the same order in the supplied SID.',
+ 'technical_support_site_numbers':'Prefer sid.site.num from the local SASHome/install.properties. Installation site alone does not establish a runtime licence.',
  'sas_operating_system':'SAS platform from the matching order/SID, distinct from the observed Linux distribution.',
  'sas_order_numbers':'Order numbers recorded by the host-bound installation registry.',
  'sas_order_description':'order.xml description.v from the same source that identifies this host\'s installed order.',
@@ -100,21 +100,44 @@ class SummaryData:
             return record
         return self.combine(result,', ')
 
-    def licence_field(self,column,host):
-        from .licensing import LicenseData, deployment_orders
-        base=deployment_orders(self.r,host)
-        orders=sorted({f['value'] for f in base if f['status'] in self.accepted})
-        if not orders or any(f['status']=='conflict' for f in base):return missing('No unambiguous host-bound licence order.')
-        order_record=self.record(', '.join(orders),base)
-        model=LicenseData(self.r);records=[]
-        for order in orders:
-            groups=[g for g in model.groups if g.get('order_number')==order]
-            if not groups:return missing('No supplied SID matches installed order '+order)
-            for group in groups:
-                r=model.resolve('operating_system',group) if column=='platform' else model.value(group,column)
-                records.append(r)
-        result=self.combine(records,', ')
-        return self.record(result['value'],[*records,order_record],derivation='Supplied SID groups matched by installed registry order; not proof of active licensing.') if result.get('value') else result
+    def installation_site(self, host):
+        from .capture_scope import same_capture
+        from .key_configuration import absolute
+        home = self.pick({'sas.home', 'sas.paths.home'}, host, CONFIG | {'installation_registry'})
+        if not absolute(home.get('value')):
+            return missing('No unique local SASHome.')
+        path = str(Path(home['value']) / 'install.properties')
+        catalog = {s['id']: s for s in self.r.bundle.get('sources', [])}
+        sites = []
+        for fact in self.r.facts_by_key({'configuration.sid.site.num'}):
+            ref = fact.get('source') or {}
+            source = catalog.get(ref.get('source_id'), {})
+            if (fact.get('evidence_class') != 'file_configuration'
+                    or not self.r.same_host(fact.get('scope', {}).get('host'), host)
+                    or not self.r.same_host(source.get('collection_host'), host)
+                    or ref.get('hash_basis') != 'source_content'
+                    or ref.get('path') != path or source.get('path') != path
+                    or not re.fullmatch('[a-f0-9]{64}', ref.get('sha256') or '')
+                    or ref['sha256'] != source.get('sha256') or not ref.get('line')
+                    or not any(same_capture(fact, {'source': s}, catalog) for s in home['sources'])):
+                continue
+            if fact.get('status') == 'conflict':
+                return missing('Conflicting installation site numbers.', 'conflict')
+            if fact.get('status') == 'confirmed' and re.fullmatch('[0-9]+', str(fact.get('value'))):
+                sites.append(fact)
+        if not sites:
+            return missing('No verified installation site.')
+        if len({s['value'] for s in sites}) != 1:
+            return missing('Conflicting installation site numbers.', 'conflict')
+        return self.record(str(sites[0]['value']), [*sites, home], derivation=GUIDANCE['technical_support_site_numbers'])
+
+    def licence_field(self, column, host):
+        from .licensing import LicenseData
+        model = LicenseData(self.r)
+        if column == 'site_number':
+            return model.host_sites.get(host) or missing('No verified host licence site.')
+        return self.combine([model.resolve('operating_system', group)
+                             for group in model.host_groups.get(host, [])], ', ')
 
     def machine(self,host):
         # Report identity uses the evidenced machine FQDN consistently. The
@@ -132,7 +155,7 @@ class SummaryData:
 
     def resolve(self,name,host):
         key=f'servers[{host}].summary.{name}'
-        if key in self.r.manual or self.r.facts_by_key({key}):
+        if name not in {'technical_support_site_numbers', 'sas_operating_system'} and (key in self.r.manual or self.r.facts_by_key({key})):
             from .document_history import explicit_record
             explicit=explicit_record(self.r,key)
             if explicit['status']!='not_found':return explicit
@@ -150,18 +173,7 @@ class SummaryData:
                     'related_observations':[f for f in self.r.facts if f.get('key')=='configuration.webappsrv.authentication.type'
                                             and self.r.same_host(f.get('scope',{}).get('host'),host)]}
         if name=='machine_name':return self.machine(host)
-        if name in {'technical_support_site_numbers','sas_operating_system'}:
-            from .licensing import LicenseData
-            model = LicenseData(self.r)
-            runtime = [g for g in model.groups if g.get('evidence_class')=='sas_session'
-                       and self.r.same_host(g.get('scope',{}).get('host'),host)]
-            if runtime:
-                column = 'site_number' if name=='technical_support_site_numbers' else 'platform'
-                return self.combine([model.value(g,column) for g in runtime], ', ',
-                                    'Host-specific PROC SETINIT.')
-        if name=='technical_support_site_numbers':
-            r=self.order_field('order.sid.setnumid',host)
-            return self.licence_field('site_number',host) if r['status']=='not_found' else r
+        if name=='technical_support_site_numbers':return self.licence_field('site_number',host)
         if name=='sas_order_numbers':return self.orders(host)[1]
         if name=='sas_order_description':return self.order_field('order.description.v',host)
         if name=='sas_operating_system':return self.licence_field('platform',host)
@@ -176,14 +188,9 @@ class SummaryData:
                 return dict(release,value=release['value']+' Rev. '+MISSING,status='partial',reason=revision.get('reason'))
             return self.record(release['value']+' Rev. '+revision['value'],[release,revision],derivation=GUIDANCE[name])
         if name in {'sas_root_directory','sas_configuration_file','sas_executable'}:
-            products = [p for p in self.r.rows('products',host)
-                        if p.get('status') in self.accepted and p.get('evidence_class')=='installation_registry']
-            if (products and all(p.get('derivation')=='current_registry_input_join_v1' for p in products)
-                    and not any(p.get('product_id')=='base' or p.get('name')=='Base SAS' for p in products)
-                    and not any(self.pick(keys,host)['status']!='not_found' for keys in (
-                        {'sas.root','sas.root_directory','configuration.SASROOT'},
-                        {'sas.executable','sas.paths.executable','sas.config_file','sas.paths.batch_config',
-                         'sas.paths.foundation_config','sas.paths.foundation_nls_config'}))):
+            from .licensing import without_foundation
+            products = without_foundation(self.r, host)
+            if products:
                 return dict(self.record('Not applicable',products,derivation='Current registry has no Base SAS and no local Foundation path was supplied.'),
                             status='not_applicable',highlight=False)
         if name=='sas_root_directory':
@@ -235,7 +242,7 @@ class SummaryData:
                     from .licensing import LicenseData
                     import shlex
                     launchers=[]
-                    for session in LicenseData(self.r).groups:
+                    for session in LicenseData(self.r).runtime:
                         if (session.get('evidence_class')!='sas_session' or session.get('status')!='confirmed'
                                 or session.get('scope',{}).get('host')!=session.get('reported_session_host')
                                 or not self.r.same_host(session.get('reported_session_host'),host)):
@@ -415,7 +422,7 @@ def revise_summary(bundle,base_docx,output_docx,*,manual_answers=None):
     if len(oldspans)!=len(finalspans) or any(before[a:b]!=final[c:d] for i,((a,b),(c,d)) in enumerate(zip(oldspans,finalspans)) if i not in changes):
         raise ValueError('XML outside General Summary changed.')
     parts['word/document.xml']=final;output.parent.mkdir(parents=True,exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     return {'document':str(output.resolve()),'page_mapping':model.mapping(),'validation':{'status':'passed','changed_body_indices':changes,
             'other_body_xml_byte_identical':True,'other_zip_members_byte_identical':True,'formatting':audit,

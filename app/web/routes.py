@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+from urllib.parse import quote
 from fastapi import APIRouter, Request, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, FileResponse, Response, JSONResponse
 from fastapi.templating import Jinja2Templates
@@ -546,19 +547,30 @@ def download_report(request: Request, ident: str, version: int):
     from ..documents.integrity import DocxIntegrityError, validate_docx_integrity
     manifest = found.get('manifest') or {}
     try:
-        integrity = validate_docx_integrity(path)
+        # Serve the validated SAS 9.4 snapshot, without reopening its path.
+        sas94 = job['platform'] == 'sas94'
+        snapshot = path.read_bytes() if sas94 else None
+        integrity = (validate_docx_integrity(snapshot, require_core_timestamps=True)
+                     if sas94 else validate_docx_integrity(path))
+        if sas94 and manifest['document_integrity']['document_sha256'] != integrity['document_sha256']:
+            raise ValueError('Publication integrity mismatch')
         if manifest:
             expected = [item for item in manifest.get('files', []) if item.get('path') == 'report.docx']
             if (manifest.get('installation_id') != ident or manifest.get('number') != version
-                    or len(expected) != 1 or expected[0].get('size') != path.stat().st_size
+                    or len(expected) != 1 or expected[0].get('size') != (len(snapshot) if sas94 else path.stat().st_size)
                     or expected[0].get('sha256') != integrity['document_sha256']):
                 raise ValueError('Publication manifest mismatch')
     except (DocxIntegrityError, OSError, ValueError, KeyError, TypeError):
         raise HTTPException(409, 'A integridade desta versão não pôde ser confirmada. Gere uma nova versão.') from None
     safe_name = ''.join(c if c.isalnum() or c in '-_ ' else '-' for c in job['name'])[:100]
-    return FileResponse(path, filename=f'{safe_name}-v{version}.docx',
-        media_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        headers={'X-Artifact-Policy': found.get('confidentiality_policy') or 'legacy-unverified'})
+    filename = f'{safe_name}-v{version}.docx'
+    media_type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    headers = {'X-Artifact-Policy': found.get('confidentiality_policy') or 'legacy-unverified'}
+    if sas94:
+        headers['Content-Disposition'] = (f"attachment; filename*=utf-8''{quote(filename)}"
+                                          if quote(filename) != filename else f'attachment; filename="{filename}"')
+        return Response(snapshot, media_type=media_type, headers=headers)
+    return FileResponse(path, filename=filename, media_type=media_type, headers=headers)
 
 
 @router.get('/installations/{ident}/versions/{version}/provenance')

@@ -431,6 +431,7 @@ def review(source, output, *, reuse_lasr_host=False, library_review=False, archi
     metadata_changes=[]
     if 'docProps/core.xml' in parts:
         from datetime import datetime,timezone
+        from .word_integrity import DCTERMS, core_timestamp
         core=etree.fromstring(parts['docProps/core.xml'])
         details={}
         for table in root.findall('.//w:tbl',NS):
@@ -444,9 +445,13 @@ def review(source, output, *, reuse_lasr_host=False, library_review=False, archi
             # package deliberately clears its hidden creator property; a layout
             # review must not restore it from the visible table.
             value=details.get('Document Name:') if name=='title' else None
-            if name=='modified':value=datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            if node.tag == DCTERMS + 'created' and node.text:
+                value = core_timestamp(node.text)
+            if node.tag == DCTERMS + 'modified':
+                value = core_timestamp(datetime.now(timezone.utc).isoformat())
             if value and node.text!=value:
-                metadata_changes.append({'field':name,'before':node.text,'after':value,'source':'Document Details / current edit time'})
+                source_label = 'Original creation time' if name == 'created' else 'Document Details / current edit time'
+                metadata_changes.append({'field':name,'before':node.text,'after':value,'source':source_label})
                 node.text=value
         parts['docProps/core.xml']=xml(core)
     for name in list(parts):
@@ -479,7 +484,7 @@ def review(source, output, *, reuse_lasr_host=False, library_review=False, archi
     from ...documents.confidentiality import validate_docx_confidentiality
     confidentiality = validate_docx_confidentiality(parts)
     output.parent.mkdir(parents=True,exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     return {'source':str(source),'source_sha256':hashlib.sha256(source.read_bytes()).hexdigest(),
         'output':str(output),'output_sha256':hashlib.sha256(output.read_bytes()).hexdigest(),
@@ -537,7 +542,7 @@ def paginate(source, output, pagination):
     assert update is None or update.get(W+'val') in {'false','0','off'}
     from ...documents.confidentiality import validate_docx_confidentiality
     confidentiality = validate_docx_confidentiality(parts)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     return {'toc':changes,'pages':pagination['pages'],'source_sha256':pagination['source_sha256'],
             'output_sha256':hashlib.sha256(output.read_bytes()).hexdigest(),'open_time_update':False,

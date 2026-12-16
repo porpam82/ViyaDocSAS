@@ -95,6 +95,30 @@ def test_changed_architecture_structure_keeps_every_page_boundary(defect):
     assert etree.tostring(root)==before
 
 
+def test_review_preserves_legacy_creation_instant_and_writes_utc_seconds(tmp_path):
+    from zipfile import ZipFile
+    from app.platforms.sas94.report import generate_report
+    from app.platforms.sas94.word_review import review
+    from tests.test_sas94_report_component_scope import bundle
+    original, legacy, result = [tmp_path / name for name in ('original.docx', 'legacy.docx', 'review.docx')]
+    generate_report(bundle(), original)
+    created = '{http://purl.org/dc/terms/}created'
+    with ZipFile(original) as src, ZipFile(legacy, 'x') as out:
+        for name in src.namelist():
+            data = src.read(name)
+            if name == 'docProps/core.xml':
+                core = etree.fromstring(data)
+                core.find(created).text = '2024-01-01T00:01:02.345678+01:00'
+                data = etree.tostring(core)
+            out.writestr(name, data)
+    review(legacy, result)
+    with ZipFile(result) as archive:
+        core = etree.fromstring(archive.read('docProps/core.xml'))
+    assert core.findtext(created) == '2023-12-31T23:01:02Z'
+    modified = core.findtext('{http://purl.org/dc/terms/}modified')
+    assert len(modified) == 20 and modified.endswith('Z')
+
+
 def test_complete_review_does_not_reintroduce_hidden_creator_metadata(tmp_path):
     from zipfile import ZipFile
     from app.documents.confidentiality import validate_docx_confidentiality
@@ -278,3 +302,27 @@ def test_toc_closing_field_does_not_require_an_extra_empty_page():
     assert not audit['errors']
     assert Counter(f['instruction'].split()[0] for f in audit['fields'])=={'PAGEREF':1,'TOC':1}
     assert not root.findall('w:body/w:p',NS)[1].findall('.//w:fldChar',NS)
+
+
+def test_review_rejects_timestamp_corruption_during_final_zip_write(tmp_path, monkeypatch):
+    from zipfile import ZipFile
+    from app.documents.integrity import DocxIntegrityError
+    from app.platforms.sas94.report import generate_report
+    from app.platforms.sas94.word_review import review
+    from tests.test_sas94_report_component_scope import bundle
+    source, target = tmp_path / 'original.docx', tmp_path / 'reviewed.docx'
+    generate_report(bundle(), source)
+    original = source.read_bytes()
+    write = ZipFile.writestr
+
+    def corrupt(archive, name, data, *args, **kwargs):
+        if name == 'docProps/core.xml':
+            root = etree.fromstring(data)
+            root.find('{http://purl.org/dc/terms/}modified').text = '2030-01-02T03:04:05.123Z'
+            data = etree.tostring(root)
+        return write(archive, name, data, *args, **kwargs)
+
+    monkeypatch.setattr(ZipFile, 'writestr', corrupt)
+    with pytest.raises(DocxIntegrityError, match='DOCX_CORE_TIMESTAMP_INVALID'):
+        review(source, target)
+    assert source.read_bytes() == original and not target.exists()

@@ -117,9 +117,9 @@ ProxyPass /Frontend balancer://app/Frontend'''}
     port = dict(key='configuration.iomsrv.webinfdsvrc.port',value=9356,status='confirmed',
                 evidence_class='file_configuration',scope={'host':'node-a'})
     data.r.facts.append(port)
-    assert len(list(configured_targets(data,instance,'node-a')))==2
+    assert not list(configured_targets(data,instance,'node-a'))
     port['value']=9357
-    assert len(list(configured_targets(data,instance,'node-a')))==1
+    assert not list(configured_targets(data,instance,'node-a'))
 
 
 def test_keep_only_linked_heading_and_occupied_label():
@@ -185,3 +185,144 @@ def test_instance_prerequisite_requires_exact_owner_path_and_configured_port():
     assert not list(configured_targets(data,{'script':{'value':'/other/bin/tcruntime-ctl.sh'}},'node-a'))
     port['value']=60
     assert not list(configured_targets(data,instance,'node-a'))
+
+
+@pytest.mark.parametrize('port', [3608, 17781])
+def test_each_instance_needs_its_own_prerequisite_even_with_an_installed_database(port):
+    from app.platforms.sas94.service_dependencies import apply_documented_dependencies, configured_targets
+    from tests.test_sas94_service_order import row
+    from hashlib import sha256
+    data = model([])
+    database = 'SAS Decision Manager Common Data Server'
+    base = '/sample/Lev8/Web/WebAppServer/'
+    def member(label, script):
+        record = row(label)
+        ref = {'source':{'path':script,'line':1,'sha256':'b'*64,'source_id':script}}
+        record.update(type=rec(label, ref), script=rec(script, ref), depends_on=rec(None, ref),
+                      operands=rec('start, stop', ref), run_as=rec('operator', ref))
+        return record
+    def fact(key,value,path,digest):
+        return dict(key=key,value=value,status='confirmed',scope={'host':'node-a'},
+                    evidence_class='file_configuration',source=dict(source_id=path,path=path,sha256=digest,line=1))
+    blue, green = instances = [member('SAS Web Application Server: '+label,base+label+'/bin/tcruntime-ctl.sh')
+                               for label in ('Blue','Green')]
+    data._service_members = {'node-a':[*instances,member(database,'/sample/Lev8/Data/dcmcomdsvrc.sh'),
+                                       member('SAS Cache Locator','/sample/Lev8/cache.sh')]}
+    path = base+'Green/conf/startup.prerequisites'
+    raw = f'node-a {port} 30 The database server for Sample\n'.encode()
+    (endpoint, _), = configured_routes(path,raw)
+    source = fact('inventory.web_routes',endpoint,path,sha256(raw).hexdigest())
+    host = fact('configuration.dcmcomdsvrc.host','node-a','/sample/configuration.properties','d'*64)
+    data.r.facts.extend([source, host, dict(host,key='configuration.dcmcomdsvrc.port',value=port)])
+    data.r.facts.append(fact('inventory.web_routes',dict(kind='resource',name='DecisionManagerDS',
+        host='node-a',port=str(port)),base+'Blue/conf/server.xml','e'*64))
+    apply_documented_dependencies(data,'node-a',instances)
+    assert not blue['depends_on']['value']
+    assert green['depends_on']['value']==database
+    assert source['source'] in green['depends_on']['sources']
+    data.services=lambda owner:instances
+    nodes,_=render('services',data,'node-a')
+    table=next(n for n in nodes if n.tag.endswith('}tbl'))
+    rows=[r.findall('w:tc',NS) for r in table.findall('w:tr',NS)[1:]]
+    assert len(rows)==2 and all(len(r)==5 for r in rows)
+    assert [text_of(r[4]) for r in rows]==['',database]
+    assert all([text_of(r[2]),text_of(r[3])]==['start, stop','operator'] for r in rows)
+    host['value']='foreign'
+    assert not list(configured_targets(data,green,'node-a'))
+    host['value']='node-a'
+    data.r.facts.append(dict(source,source=dict(source['source'],sha256='c'*64)))
+    del data._web_routes
+    assert not list(configured_targets(data,green,'node-a'))
+
+
+@pytest.mark.parametrize('level,instance,owner,port,prefix', [
+    ('/deploy/Lev5','Quartz','app-x.lab',13721,''),
+    ('/srv/config/Lev3','Azure','worker-z',23590,'webinfdsvrc.db')])
+def test_remote_data_server_and_two_locator_owners(level,instance,owner,port,prefix):
+    from hashlib import sha256
+    from app.platforms.sas94.service_dependencies import apply_documented_dependencies, configured_targets
+    from app.platforms.sas94.shell_collection import _installation_settings
+    from tests.test_sas94_startup_declarations import model as capture
+    path = level+'/Utilities/alphac.configuration.properties'
+    raw = (f'alphac.short.name=ExampleStore\nalphac.configobj.name=Alpha Data Server\n'
+           f'alphac.{prefix}host=node-a\nalphac.{prefix}port={port}\n'
+           'alphac.password=ignored\nother.port=3456\n').encode()
+    facts = [dict(key=key,value=value,host='node-a',status='confirmed',evidence_class='file_configuration',
+                  source=dict(file=path,sha256=sha256(raw).hexdigest(),line=line,locator=locator))
+             for key,value,line,locator in _installation_settings(path,raw)]
+    assert len(facts)==4
+    config = level+'/ExampleStore/data/postgresql.conf'
+    data = capture({}, {config:'e'*64},extra_facts=facts)
+    root = level+'/Web/WebAppServer/'+instance
+    file = root+'/conf/startup.prerequisites'
+    raw = (f'node-a {port} 60 The database server for SampleDS\n'
+           f'node-a {port+1} 60 SAS Cache Locator\n{owner} {port+2} 60 SAS Cache Locator\n').encode()
+    for value, ref in configured_routes(file,raw):
+        data.r.facts.append(dict(key='inventory.web_routes',value=value,status='confirmed',
+            evidence_class='file_configuration',scope={'host':owner},
+            source=dict(source_id=file,path=file,sha256=sha256(raw).hexdigest(),**ref)))
+    def member(label,script):
+        ref = {'source':{'path':script,'source_id':script,'sha256':'f'*64}}
+        return dict(type=rec(label,ref),script=rec(script,ref),depends_on=rec(None,ref))
+    server = member('SAS Web Application Server: '+instance,root+'/bin/tcruntime-ctl.sh')
+    data._service_members = {}
+    for host,n in [('node-a',port+1),(owner,port+2)]:
+        script = f'{level}/Web/geode/instances/ins_{n}/geode-locator.sh'
+        data._service_members[host] = [member(f'SAS Cache Locator: ins_{n}',script)]
+        raw = f'LOCATOR_PORT={n}'.encode()
+        (key,value,line,_), = _installation_settings(script,raw)
+        data.r.facts.append(dict(key=key,value=value,status='confirmed',evidence_class='file_configuration',
+            scope={'host':host},source=dict(source_id=host,path=script,sha256=sha256(raw).hexdigest(),line=line)))
+    apply_documented_dependencies(data,owner,[server])
+    target=server['depends_on']
+    assert target['value']=='Alpha Data Server\nSAS Cache Locator'
+    assert target['remote_prerequisites']==['Alpha Data Server','SAS Cache Locator']
+    assert {s['line'] for s in target['sources'] if s['path']==file}=={1,2,3}
+    assert any(s['path']==path and s['line']==4 for s in target['sources'])
+    next(f for f in data.r.facts if f['key']=='inventory.collection_files')['value']['path']='/another'+config
+    del data._data_servers
+    assert [name for name,_ in configured_targets(data,server,owner)]==['SAS Cache Locator']*2
+
+
+def test_identical_archive_repeats_technical_content_and_provenance(tmp_path):
+    from app.platform_service import extract_installation, digest
+    from app.platforms.sas94.remaining_data import RemainingData
+    from tests.test_sas94_shell_package import archive, payloads, observation
+    host = 'other.example'
+    source = '/level/Backup/BackupServer.ini'
+    vault = observation('sas.deployment_backup',dict(record_type='local_configuration',
+        property='backupserver.vault.dir',value='/opt/verified/local'),host=host,source=source,
+        evidence_class='file_configuration')
+    raw = b'backupserver.vault.dir=/opt/verified/local\n'
+    from hashlib import sha256
+    file_hash = sha256(raw).hexdigest()
+    data = payloads(host=host,facts=[vault],inventory=[dict(path=source,bytes=len(raw),sha256=file_hash,
+        role='metadata',rule='deployment_backup',status='completed',reason=None)])
+    folder = tmp_path/'input'
+    folder.mkdir()
+    path = archive(folder/'repeat.tar.gz',data,compressed=True)
+    job = dict(platform='sas94',collections=[dict(stored=path.name,sha256=digest(path))])
+    def replay():
+        bundle = extract_installation(job,tmp_path)
+        nodes,mapping=render('backup',RemainingData(Resolver(bundle,{})))
+        local, = [c for c in mapping['cells'] if c.get('vault_type')=='local']
+        ref, = local['sources']
+        assert ref['source_id'] and (ref['path'],ref['sha256'],ref['line'])==(source,file_hash,1)
+        assert any('/opt/verified/local' in text_of(n) for n in nodes)
+        return [etree.tostring(n) for n in nodes],ref['source_id'],local['fact_ids']
+    assert replay()==replay()
+
+
+def test_report_rules_have_no_literal_instance_site_or_customer_endpoint():
+    import ast
+    import re
+    from pathlib import Path
+    from app.platforms.sas94 import service_dependencies
+    root = Path(service_dependencies.__file__).parent
+    forbidden = re.compile(r'\bSASServer\d+_\d+\b|\b\d{8}\b|https?://[\w.-]+:\d+|/[^/\s]+/Lev\d+/')
+    for module in ('service_dependencies', 'licensing', 'general_summary', 'log_locations',
+                   'deployment_backup', 'installation_distribution', 'web_routes'):
+        tree = ast.parse((root/(module+'.py')).read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                assert not forbidden.search(node.value), (module, node.lineno)

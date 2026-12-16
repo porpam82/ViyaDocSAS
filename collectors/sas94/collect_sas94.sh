@@ -8,7 +8,7 @@ ulimit -c 0 2>/dev/null || :
 unset S94_PASSWORD S94_SECRET_FILE S94_CERT_REFERENCES S94_COMPONENT_OBSERVATIONS S94_SOURCE S94_SOURCE_SHA S94_SOURCE_KIND S94_HOST S94_COLLECTED_AT S94_PROCESS_LINKS S94_LINKS_FILE S94_CERT_INDEX S94_DISCOVERY_OUTCOMES S94_LOCAL_HOST S94_LOCAL_FQDN S94_CAPTURE_CWD S94_CAPTURE_PROBE S94_CAPTURE_STATUS S94_CAPTURE_EXIT_CODE S94_CAPTURE_OUTPUT_FILE ENV BASH_ENV CDPATH
 LC_ALL=C
 export LC_ALL
-VERSION=5.2.64
+VERSION=5.2.65
 SAS_HOME_HINT=${SAS_HOME:-}
 SCRIPT_DIR=$(CDPATH= cd -P "$(dirname "$0")" 2>/dev/null && pwd -P) || exit 2
 JSON_AWK=$SCRIPT_DIR/sas94_json.awk
@@ -890,7 +890,7 @@ export_original_file() {
   elif ! clean_text "$eo_source"; then
     event original_content partial invalid_original_source "$eo_source"; return 1
   fi
-  case $eo_parser in commercial|order_summary|cfg|properties|response|xml|registry_text|registry_history|registry_xml_history|sid|sas|pam|grid|httpd|postgresql|pg_hba|pg_ident|limits|nsswitch|shell_env|startup|service_control|java_wrapper|none|command:stdout|system:os|system:cpu|system:memory|system:interfaces|system:manufacturer|system:model|sas:runtime|sas:metadata) ;;
+  case $eo_parser in commercial|order_summary|cfg|properties|response|xml|registry_text|registry_history|registry_xml_history|sid|lsf_license|sas|pam|grid|httpd|postgresql|pg_hba|pg_ident|limits|nsswitch|shell_env|startup|service_control|java_wrapper|none|command:stdout|system:os|system:cpu|system:memory|system:interfaces|system:manufacturer|system:model|sas:runtime|sas:metadata) ;;
     *) event original_content partial unsupported_original_parser "$eo_source"; return 1;;
   esac
   case $eo_kind in
@@ -1293,6 +1293,7 @@ collect_linux() {
   if [ "$addr_state" = completed ]; then system_parse ip network "$S94_PRIVATE/ip-addresses" 'ip -o address show; ip -o link show for MAC/state'; else system_file interfaces network /proc/net/dev; fi
   unset S94_LINKS_FILE
   run_bounded processes "$COMMAND_TIMEOUT" ps -eo pid=,ppid=,user=,comm=
+  : > "$S94_PRIVATE/configured-accounts"
   printf '%s\n' "$OS_ACCOUNTS" | tr ',' '\n' > "$S94_PRIVATE/accounts"
   if [ "$CMD_STATE" = completed ]; then
     cp "$CMD_OUT" "$S94_PRIVATE/process-list"
@@ -1314,7 +1315,76 @@ collect_linux() {
     unset S94_PROCESS_LINKS
     awk 'tolower($4)~/(sas|java|httpd|postgres|lim$|res$|mbatchd|mbschd|sbatchd|jfd)/ && $3~/^[A-Za-z_][A-Za-z0-9_.@-]*[$]?$/ {a[$3]=1} END {n=0; for(u in a) if(n++<32) print u}' "$S94_PRIVATE/process-list" >> "$S94_PRIVATE/accounts"
   fi
-  awk '!seen[$0]++ && n++<32' "$S94_PRIVATE/accounts" > "$S94_PRIVATE/accounts.unique"
+  : > "$S94_PRIVATE/services"
+  run_bounded service_units "$COMMAND_TIMEOUT" systemctl list-unit-files --type=service --no-pager --no-legend
+  if [ "$CMD_STATE" = completed ]; then awk '$1~/^[A-Za-z0-9_.@:-]+[.]service$/ && tolower($1)~/(sas|lsf|(^|[-_.])(lim|res|mbatchd|sbatchd)([-_.]|$))/ {if(n++<64) print $1}' "$CMD_OUT" >> "$S94_PRIVATE/services"; fi
+  run_bounded loaded_service_units "$COMMAND_TIMEOUT" systemctl list-units --all --type=service --no-pager --no-legend --plain
+  if [ "$CMD_STATE" = completed ]; then awk '$1~/^[A-Za-z0-9_.@:-]+[.]service$/ && tolower($1)~/(sas|lsf|(^|[-_.])(lim|res|mbatchd|sbatchd)([-_.]|$))/ {if(n++<64) print $1}' "$CMD_OUT" >> "$S94_PRIVATE/services"; fi
+  sort -u "$S94_PRIVATE/services" | sed -n '1,64p' > "$S94_PRIVATE/service-selection"
+  while IFS= read -r cs; do
+    run_bounded service "$COMMAND_TIMEOUT" systemctl show "$cs" --no-pager --property=Id,ActiveState,SubState,UnitFileState,User,Group,FragmentPath,Requires,Wants,After,ExecStart
+    [ "$CMD_STATE" != completed ] || account_candidates unit "$CMD_OUT" unit
+    [ "$CMD_STATE" != completed ] || system_parse service services "$CMD_OUT" "systemctl show $cs selected_properties"
+  done < "$S94_PRIVATE/service-selection"
+}
+
+# Candidate selection only. Read literal fields from authorised snapshots.
+# Group selectors, directory paths and command expressions are never logins.
+account_candidates() {
+  [ "$OFFLINE" = no ] || return 0
+  case $1 in
+    */lsf.cluster.*) ac_kind=cluster;;
+    */js.conf) ac_kind=manager;;
+    */lsf.conf) ac_kind=lsf;;
+    */Utilities/grdcsasgsub.configuration.properties) ac_kind=grid;;
+    */Utilities/citationweb.configuration.properties) ac_kind=web;;
+    unit) ac_kind=unit;;
+    */*.sh) case $3 in service_control|startup|shell_env) ac_kind=script;; *) return;; esac;;
+    *) return;;
+  esac
+  awk -v kind="$ac_kind" -f "$JSON_AWK" -f - "$2" >> "$S94_PRIVATE/configured-accounts" <<'AWK'
+{
+  sub(/[ \t]*#.*/, ""); sub(/^[ \t]+/, ""); sub(/[ \t\r]+$/, "")
+  if (kind=="cluster" && tolower($0) ~ /^(begin|end)[ \t]+clusteradmins$/) {admins=tolower($1)=="begin"; next}
+  if (!index($0,"=")) next
+  key=substr($0,1,index($0,"=")-1); sub(/[ \t]+$/, "", key)
+  if (kind=="script") sub(/^export[ \t]+/,"",key)
+  if (!((kind=="manager" && key=="JS_ADMINS") ||
+        (kind=="cluster" && admins && tolower(key)=="administrators") ||
+        (kind=="lsf" && key=="LSF_ADMIN") ||
+        (kind=="unit" && key=="User") ||
+        (kind=="grid" && key=="client.grdcsasgsub.metadata.user") ||
+        (kind=="web" && key=="wrs.lsf.login.userid") ||
+        (kind=="script" && key~/^(RUN_AS|RUN_AS_USER|SAS_USER|SAS_RUN_AS_USER|SAS_INSTALL_USER)$/))) next
+  sub(/^[^=]*=[ \t]*/, "")
+  if (/^"[^"]+"$/ || /^\047[^\047]+\047$/) $0=substr($0,2,length($0)-2)
+  if (length($0)>2048 || !safe($0)) next
+  n=split($0,users,/[, \t]+/)
+  if (n>1 && kind!="cluster" && kind!="manager") next
+  for(i=1;i<=n && i<=32;i++) {
+    user=users[i]
+    if (length(user)<=64 && user~/^[A-Za-z_][A-Za-z0-9_.-]*[$]?$/ &&
+        tolower(user)!~/^(default|all|none|null|redacted|withheld|undefined)$/ && !seen[user]++ && count++<32) print user
+  }
+}
+AWK
+}
+
+collect_accounts() {
+  [ "$OFFLINE" = no ] || return 0
+  if [ -f "$S94_PRIVATE/resources/hints" ]; then
+    resource_unique installer "$S94_PRIVATE/resources/hints" | awk '/^[A-Za-z_][A-Za-z0-9_.-]*$/ && length<=64' >> "$S94_PRIVATE/configured-accounts"
+  fi
+  printf '%s\n' "$OS_ACCOUNTS" | tr ',' '\n' > "$S94_PRIVATE/selected-accounts"
+  awk 'NF && !seen[$0]++ && n++<32' "$S94_PRIVATE/selected-accounts" "$S94_PRIVATE/configured-accounts" "$S94_PRIVATE/accounts" > "$S94_PRIVATE/accounts.unique"
+  if awk 'NF && !seen[$0]++ && ++n>32 {exit 1}' "$S94_PRIVATE/accounts" "$S94_PRIVATE/configured-accounts"; then :
+  else event os_accounts partial account_limit_reached; fi
+  os_candidates=$(awk 'FILENAME==ARGV[1] {candidate[$0]=1;next} $0 in candidate {printf "%s%s",sep,$0;sep=","}' \
+    "$S94_PRIVATE/configured-accounts" "$S94_PRIVATE/accounts.unique")
+  if [ -n "$os_candidates" ]; then
+    scalar_fact services collection.os_identity_candidates "$os_candidates" 'selected configuration and service user references' \
+      'Candidate names only. Require independent local id observations.' confirmed collection_execution
+  fi
   scalar_fact services report.os_accounts "$OS_ACCOUNTS" operator_prompt 'OS account selection for report section 6.2; defaults are query targets, not account-existence claims' confirmed manual_user
   : > "$S94_PRIVATE/passwd.selected"
   : > "$S94_PRIVATE/group-ids"
@@ -1322,8 +1392,11 @@ collect_linux() {
   while IFS= read -r ca; do
     os_now=$(date +%s)
     if [ "$((os_now-os_started))" -ge 60 ]; then event os_accounts partial time_budget_reached; break; fi
-    run_bounded os_account "$COMMAND_TIMEOUT" getent passwd "$ca"
-    [ "$CMD_STATE" != completed ] || cat "$CMD_OUT" >> "$S94_PRIVATE/passwd.selected"
+    # Additional candidates need only numeric identity and membership queries.
+    if grep -F -x "$ca" "$S94_PRIVATE/accounts" >/dev/null 2>&1; then
+      run_bounded os_account "$COMMAND_TIMEOUT" getent passwd "$ca"
+      [ "$CMD_STATE" != completed ] || cat "$CMD_OUT" >> "$S94_PRIVATE/passwd.selected"
+    fi
     printf 'account\t%s\n' "$ca" > "$S94_PRIVATE/account-groups"
     os_complete=yes
     run_bounded os_account_uid "$COMMAND_TIMEOUT" id -u "$ca"
@@ -1353,16 +1426,6 @@ collect_linux() {
     [ "$CMD_STATE" != completed ] || cat "$CMD_OUT" >> "$S94_PRIVATE/group.selected"
   done < "$S94_PRIVATE/groups"
   system_parse group services "$S94_PRIVATE/group.selected" 'getent group selected_numeric_gids'
-  : > "$S94_PRIVATE/services"
-  run_bounded service_units "$COMMAND_TIMEOUT" systemctl list-unit-files --type=service --no-pager --no-legend
-  if [ "$CMD_STATE" = completed ]; then awk '$1~/^[A-Za-z0-9_.@:-]+[.]service$/ && tolower($1)~/(sas|lsf|(^|[-_.])(lim|res|mbatchd|sbatchd)([-_.]|$))/ {if(n++<64) print $1}' "$CMD_OUT" >> "$S94_PRIVATE/services"; fi
-  run_bounded loaded_service_units "$COMMAND_TIMEOUT" systemctl list-units --all --type=service --no-pager --no-legend --plain
-  if [ "$CMD_STATE" = completed ]; then awk '$1~/^[A-Za-z0-9_.@:-]+[.]service$/ && tolower($1)~/(sas|lsf|(^|[-_.])(lim|res|mbatchd|sbatchd)([-_.]|$))/ {if(n++<64) print $1}' "$CMD_OUT" >> "$S94_PRIVATE/services"; fi
-  sort -u "$S94_PRIVATE/services" | sed -n '1,64p' > "$S94_PRIVATE/service-selection"
-  while IFS= read -r cs; do
-    run_bounded service "$COMMAND_TIMEOUT" systemctl show "$cs" --no-pager --property=Id,ActiveState,SubState,UnitFileState,User,Group,FragmentPath,Requires,Wants,After,ExecStart
-    [ "$CMD_STATE" != completed ] || system_parse service services "$CMD_OUT" "systemctl show $cs selected_properties"
-  done < "$S94_PRIVATE/service-selection"
 }
 
 file_size() {
@@ -1844,15 +1907,32 @@ AWK
     fi
     pf_parser=$pf_mode
     if export_original_file "$S94_PRIVATE/input" "ficheiros$pf_path" "$pf_parser" "$pf_path" file; then
+      account_candidates "$pf_path" "$OUT/ficheiros$pf_path" "$pf_parser"
       pf_copy_reason=original_copy_complete_parse_in_application
       [ "$EXPORTED_KIND" = original ] || pf_copy_reason=sanitized_copy_parse_in_application
       inventory "$pf_path" "$FSIZE" "$pf_hash" "$pf_rule" "$pf_roles" completed "$pf_copy_reason" "$EXPORTED_ORIGINAL" "$EXPORTED_KIND" "$pf_parser"
+      case $pf_parser:$pf_path in
+        grid:*/lsf.conf|grid:*/js.conf)
+          : > "$S94_PRIVATE/grid-configuration"
+          gl_key=LSF_LICENSE_FILE
+          [ "${pf_path##*/}" != js.conf ] || gl_key=JS_LICENSE_FILE
+          awk -v key="$gl_key" -f "$JSON_AWK" -f - "$OUT/ficheiros$pf_path" >> "$S94_PRIVATE/$gl_key" <<'AWK'
+$0 ~ ("^[ \t]*" key "[ \t]*=") {
+  sub(/^[^=]*=[ \t]*/,""); sub(/[ \t]+#.*/,""); sub(/[ \t\r]+$/,"")
+  if (/^"[^"]+"$/ || /^\047[^\047]+\047$/) $0=substr($0,2,length($0)-2)
+  if (/^\/[A-Za-z0-9_+.\/ -]+$/ && !/\/\// && safe($0)) print
+  else print ""
+}
+AWK
+          ;;
+      esac
     else
       inventory "$pf_path" "$FSIZE" "$pf_hash" "$pf_rule" "$pf_roles" partial original_copy_unavailable
     fi
     collect_service_delegate_sources "$pf_path" "$pf_hash" "$pf_read" "$pf_delegate_probe"
     return
   fi
+  if [ "$FILE_CONTENT" != original ]; then account_candidates "$pf_path" "$S94_PRIVATE/input" "$pf_mode"; fi
   case $pf_mode in sid|registry_text|registry_history|registry_xml_history) pf_domain=sas_installation;; grid) pf_domain=grid;; startup|service_control) pf_domain=services;; *) pf_domain=sas_configuration;; esac
   if (ulimit -f 16384 2>/dev/null || :; S94_EXPECTED_ORDER=${5:-} S94_SOURCE=$pf_path S94_SOURCE_SHA=$pf_hash S94_SOURCE_BYTES=$pf_read S94_HOST=$FACT_HOST S94_COLLECTED_AT=$STARTED \
     S94_LIBRARY_CONTEXT_LEVEL_PRESENT=$pf_context_level_present S94_LIBRARY_HADOOP_PRESENT=$pf_level_hadoop_present \
@@ -2378,6 +2458,7 @@ say 'A gerar o Deployment Registry...'
 collect_registry
 say 'A inventariar configurações e logs...'
 collect_files
+collect_accounts
 say 'A executar as consultas SAS disponíveis...'
 collect_sas
 collect_grid

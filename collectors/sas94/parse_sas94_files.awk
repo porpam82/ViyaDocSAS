@@ -2417,12 +2417,18 @@ function f_sid_store(k,v,line) {
     f_sid_values[k] = v; f_sid_lines[k] = line
 }
 
-function f_sid(    n,i,s,k,v,p,statement,begin,stream,body,fields,obj,lines,sep,products,productsep,count,expiry,name,datepos,siteblock,start) {
+function f_sid(    n,i,s,k,v,p,statement,begin,stream,body,fields,obj,lines,sep,products,productsep,count,expiry,name,datepos,siteblock,start,header) {
     # NAME is scoped to a SITEINFO statement. Other selected assignments are
     # matched as whole identifiers; CPU/MODEL/authorization statements are absent.
     n = split(f_text, f_lines, "\n")
+    header = f_text
     for (i = 1; i <= n; i++) {
         s = f_lines[i]
+        if (tolower(s) ~ /^[ \t]*\$_filename[ \t]*=[ \t]*tletter[.]txt[ \t\r]*$/) {
+            header = ""
+            for (p = 1; p < i; p++) header = header f_lines[p] "\n"
+            break
+        }
         if (toupper(s) ~ /(^|[^A-Z0-9_])SITEINFO[[:space:]]/) {
             statement = s; start = i
             while (index(statement, ";") == 0 && i < n && length(statement) < 8192) statement = statement "\n" f_lines[++i]
@@ -2433,25 +2439,30 @@ function f_sid(    n,i,s,k,v,p,statement,begin,stream,body,fields,obj,lines,sep,
             f_sid_assignment(siteblock, "SITE", "site_number", 0, 0)
             f_sid_base_line = 1
         }
-        if (s ~ /^(Order|Release)[[:space:]]*=/) {
+        if (tolower(s) ~ /^[[:space:]]*license_prod[[:space:]]*=[[:space:]]*(sas|lsf)[[:space:]]*$/)
+            f_sid_store("license_family",toupper(f_trim(substr(s,index(s,"=")+1))),i)
+        if (tolower(s) ~ /^[[:space:]]*(order|release)[[:space:]]*=/) {
             p = index(s, "="); k = f_trim(substr(s, 1, p - 1)); v = f_trim(substr(s, p + 1))
-            if (v ~ /^[A-Za-z0-9_.-]+$/ && safe(v)) f_sid_store(k == "Order" ? "order_number" : "sas_version", v, i)
+            if (v ~ /^[A-Za-z0-9_.-]+$/ && safe(v)) f_sid_store(tolower(k) == "order" ? "order_number" : "sas_version", v, i)
         }
     }
-    f_sid_assignment(f_text, "OSNAME", "platform", 1, 0)
-    f_sid_assignment(f_text, "BIRTHDAY", "birthday", 1, 1)
-    f_sid_assignment(f_text, "EXPIRE", "expiry_date", 1, 1)
+    f_sid_assignment(header, "OSNAME", "platform", 1, 0)
+    f_sid_assignment(header, "BIRTHDAY", "birthday", 1, 1)
+    f_sid_assignment(header, "EXPIRE", "expiry_date", 1, 1)
     if (!("site_number" in f_sid_values)) { f_error = "no_supported_unambiguous_SID_site_identity"; return }
     products = ""; productsep = ""
     for (i = 1; i <= n; i++) {
         s = f_lines[i]
-        if (s ~ /^\$_Filename=/) { stream = tolower(f_trim(substr(s, index(s, "=") + 1))) == "tletter.txt"; body = 0; continue }
-        if (stream && s ~ /^\$_Stream=/) { body = toupper(s) ~ /BEGIN/; continue }
-        if (!body || !index(s, "\t")) continue
+        if (tolower(s) ~ /^[ \t]*\$_filename[ \t]*=/) { stream = tolower(f_trim(substr(s, index(s, "=") + 1))) == "tletter.txt"; body = 0; continue }
+        if (stream && tolower(s) ~ /^[ \t]*\$_stream[ \t]*=/) { body = toupper(s) ~ /=[- \t]*BEGIN[- \t\r]*$/; continue }
+        if (!body) continue
         datepos = match(s, /[0-9][0-9]?[A-Za-z][A-Za-z][A-Za-z][0-9][0-9][0-9][0-9][[:space:]]*$/)
-        if (!datepos) continue
+        if (datepos < 2 || substr(s,datepos-1,1) !~ /[ \t]/) continue
         expiry = f_date(f_trim(substr(s, datepos))); name = f_trim(substr(s, 1, datepos - 1))
-        if (expiry == "" || !safe(name) || length(name) > 512 || toupper(name) ~ /^(CPU|MODEL|SERIAL|PASSWORD|SETINIT|AUTHORIZATION)([[:space:]]|$)/) continue
+        gsub(/[ \t]+/, " ", name)
+        if (expiry == "" || name == "" || !safe(name) || length(name) > 512 ||
+            toupper(name) ~ /^(UNUSED OLAP SLOT|AVAILABLE FOR CONDITIONAL SETINIT)$/ ||
+            toupper(name) ~ /^(CPU|MODEL|SERIAL|PASSWORD|SETINIT|AUTHORIZATION|FEATURE|INCREMENT|ACTIVATION|INSTALLATION KEY)([[:space:]=:]|$)/) continue
         if (++count > 5000) { f_partial = 1; break }
         products = products productsep "{" f_pair("name", name) "," f_pair("expiry_date", expiry) "," f_pair("site_number", f_sid_values["site_number"]) "," f_pair("platform", f_sid_values["platform"]) ",\"line\":" i ",\"field_lines\":{\"name\":" i ",\"expiry_date\":" i "}}"; productsep = ","
     }
@@ -3092,7 +3103,7 @@ function f_xml_open(    d,n,k,v,path,obj,fields,i,a,field,sep,key,component,valu
         }
         if(f_wrong_order) return
         # An explicit allowlist prevents a depot order from exporting keys or
-        # arbitrary installation data. The media timestamp is NOT Order Date.
+        # arbitrary installation data. Order Date precedence belongs to the backend.
         fields = ""
         if (d == 1) fields = "number maint_level time mediatype ship_event depot_version"
         else if (d == 2 && n == "description") fields = "v"

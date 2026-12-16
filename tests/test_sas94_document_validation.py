@@ -158,6 +158,72 @@ def test_remaining_table_contracts_are_checked_in_actual_docx(generated, tmp_pat
     rejected(mutate(tmp_path, document, alter), rendered, code)
 
 
+def test_generation_truncates_microseconds_only_in_word_properties(tmp_path, monkeypatch):
+    from datetime import datetime
+    from app.platforms.sas94 import report
+    from tests.test_sas94_report_component_scope import bundle
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz):
+            return cls(2030, 1, 2, 3, 4, 5, 987654, tzinfo=tz)
+
+    monkeypatch.setattr(report, 'datetime', Clock)
+    target = tmp_path / 'clock.docx'
+    rendered = generate_report(bundle(), target)
+    assert rendered['provenance']['created_at'] == '2030-01-02T03:04:05.987654+00:00'
+    with ZipFile(target) as archive:
+        core = etree.fromstring(archive.read('docProps/core.xml'))
+    for field in ('created', 'modified'):
+        assert core.findtext('{http://purl.org/dc/terms/}' + field) == '2030-01-02T03:04:05Z'
+
+
+def test_final_core_times_match_generation_clock(generated):
+    from datetime import datetime, timezone
+    document, rendered, _ = generated
+    instant = datetime.fromisoformat(rendered['provenance']['created_at'])
+    expected = instant.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    with ZipFile(document) as archive:
+        core = etree.fromstring(archive.read('docProps/core.xml'))
+    for field in ('created', 'modified'):
+        node, = core.findall('{http://purl.org/dc/terms/}' + field)
+        assert node.text == expected
+        assert node.get('{http://www.w3.org/2001/XMLSchema-instance}type') == 'dcterms:W3CDTF'
+
+
+@pytest.mark.parametrize('field,value', [
+    ('created', '2030-01-02T03:04:05.123456+00:00'),
+    ('modified', '2030-01-02T03:04:05+00:00'),
+    ('created', '2030-01-02T03:04:05-05:00'),
+    ('modified', '2030-01-02T03:04:05'),
+    ('created', '2030-01-02T03:04:05.001Z'),
+    ('modified', '2030-02-30T03:04:05Z'),
+])
+def test_invalid_core_time_rejected_in_actual_package(generated, tmp_path, field, value):
+    source, rendered, _ = generated
+    def change(tree, parts):
+        core = etree.fromstring(parts['docProps/core.xml'])
+        core.find('{http://purl.org/dc/terms/}' + field).text = value
+        parts['docProps/core.xml'] = etree.tostring(core)
+    target = mutate(tmp_path, source, change)
+    rejected(target, rendered, 'DOCX_CORE_TIMESTAMP_INVALID')
+
+
+def test_timestamp_regression_during_pagination_blocks_publication(generated, tmp_path, monkeypatch):
+    from app.platforms.sas94 import toc
+    def corrupt(parts, **kwargs):
+        core = etree.fromstring(parts['docProps/core.xml'])
+        core.find('{http://purl.org/dc/terms/}modified').text = '2030-01-02T03:04:05.123456+00:00'
+        parts['docProps/core.xml'] = etree.tostring(core)
+        return {}
+    monkeypatch.setattr(toc, 'measure_generated_pages', corrupt)
+    target = tmp_path / 'blocked.docx'
+    with pytest.raises(DocumentValidationError) as error:
+        generate_report(generated[2], target)
+    assert 'DOCX_CORE_TIMESTAMP_INVALID' in error.value.codes
+    assert not target.exists()
+
+
 def test_normal_generation_contains_no_postprocessing_dependency_for_property_order_or_page_refresh(generated):
     document, rendered, _ = generated
     assert rendered['validation']['property_order_repairs']['word/document.xml'] > 0
@@ -180,6 +246,20 @@ def test_normal_generation_contains_no_postprocessing_dependency_for_property_or
     assert not field_audit['errors']
     assert {row['instruction'].split()[0] for row in field_audit['fields']} == {'PAGE', 'NUMPAGES', 'PAGEREF', 'TOC'}
     assert all(row['type'] == 'hyperlink' for row in field_audit['external_relationships'])
+    for name, data in parts.items():
+        if name.startswith('word/') and name.endswith('.xml'):
+            assert not etree.fromstring(data).xpath(
+                '//*[@w:dirty="1" or @w:dirty="on" or @w:dirty="true" or '
+                '@w:fldLock="1" or @w:fldLock="on" or @w:fldLock="true"]', namespaces=NS)
+    starts = body.findall('.//w:bookmarkStart', NS)
+    ids = [node.get('{'+W+'}id') for node in starts]
+    assert len(set(ids)) == len(ids)
+    assert sorted(ids) == sorted(node.get('{'+W+'}id') for node in body.findall('.//w:bookmarkEnd', NS))
+    targets = {node.get('{'+W+'}name') for node in starts}
+    instructions = [row['instruction'].split() for row in field_audit['fields']]
+    assert sum(tokens[0] == 'TOC' for tokens in instructions) == 1
+    refs = [tokens[1].strip('"') for tokens in instructions if tokens[0] == 'PAGEREF']
+    assert refs == [anchor for _, _, anchor in entries(body)] and set(refs) <= targets
     assert all(value.text not in {'?'} for _, link, _ in entries(body) for value in link.iter('{'+W+'}t'))
     cache = [label_cache(link)[1] for _, link, _ in entries(body)]
     assert 'SAS Solution Configuration Information' not in cache
@@ -303,6 +383,24 @@ def test_unapproved_embedded_artifact_is_blocked(tmp_path, generated):
     rejected(target, rendered, 'CONFIDENTIALITY_POLICY_FAILED')
 
 
+def test_unpaired_order_description_text_id_blocks_publication(tmp_path, generated):
+    from app.platforms.sas94.software_order import _order_table
+    from app.platforms.sas94.word_integrity import PARA_ID, TEXT_ID
+
+    source, rendered, _ = generated
+
+    def change(tree, parts):
+        row, = [r for r in _order_table(tree).findall('w:tr', NS)
+                if text_of(r).startswith('Order Description:')]
+        paragraphs = row.findall('w:tc/w:p', NS)
+        assert len(paragraphs) == 2
+        for paragraph in paragraphs:
+            assert PARA_ID not in paragraph.attrib and TEXT_ID not in paragraph.attrib
+            paragraph.set(TEXT_ID, '77777777')
+
+    rejected(mutate(tmp_path, source, change), rendered, 'DOCX_PARAGRAPH_IDENTIFIERS_INVALID')
+
+
 def test_broken_relationship_is_rejected(tmp_path, generated):
     source, rendered, _ = generated
     def change(tree, parts):
@@ -385,12 +483,17 @@ def test_generation_itself_blocks_a_corrupt_rendered_table(tmp_path, generated, 
     assert 'TECHNICAL_LOCATION_INVALID' in error.value.codes
 
 
-def test_support_field_binding_uses_template_marker_not_coincidental_text(tmp_path, generated):
+def test_support_field_binding_uses_template_marker_not_coincidental_text(tmp_path, generated, monkeypatch):
     _, _, bundle = generated
     # A displayed answer may also occur in unrelated static support prose.
     # Its final provenance must still identify the actual substituted field.
-    report = generate_report(bundle, tmp_path / 'support.docx',
-        manual_answers={'support.sites[].number': {'value': 'SAS', 'note': 'Synthetic explicit response'}})
+    # Isolate field placement from the applicability rule. Free-text manual
+    # overrides cannot supply a support site in an environment report.
+    from app.platforms.sas94.remaining_data import RemainingData
+    from app.platforms.sas94.report import Resolver
+    marker = Resolver(bundle, {'test.marker': 'SAS'}).manual_record('test.marker', {})
+    monkeypatch.setattr(RemainingData, 'support_sites', lambda self: marker)
+    report = generate_report(bundle, tmp_path / 'support.docx')
     row = next(row for row in report['coverage']['fields'] if row['field'] == 'support.sites[].number')
     assert row['rendered'] == 'SAS' and row['paragraph_xpath']
     assert report['validation']['document_validation']['download_allowed']

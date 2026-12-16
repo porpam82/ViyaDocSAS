@@ -180,7 +180,7 @@ class ArchitectureData:
                     primary.setdefault((row['name'],row.get('version'),row['installation_path']), []).append(row)
             products = [dict(self.record(f'{n} {v or ""}'.strip(), rows,
                                         derivation='Named primary component in host-bound installation registry; not proof of a running service.'),
-                             installation_path=path)
+                             installation_path=path, diagram_name=n)
                         for (n,v,path),rows in primary.items()]
             # Prefer the reviewed host identity resolver, never the longest alias.
             from .installation_distribution import DistributionData
@@ -202,13 +202,25 @@ class ArchitectureData:
                             if supplied_roles:
                                 rec['resolution'] = {'type':'explicit_manual_roles','previous':deepcopy(role_rows)}
                             roles.append(rec)
-            from .component_scope import component_reference, identified_component
+            from .component_scope import component_reference, identified_component, retained_configuration
             components = []
             for row in r.inventory.get('discovered_components', []):
                 state = identified_component(row, self.accepted)
                 if (not state or not belongs(row) or row.get('type') not in COMPONENT_ROLES
                         or (row.get('host') and not r.same_host(row['host'], row.get('scope', {}).get('host')))):
                     continue
+                if COMPONENT_ROLES[row['type']] == 'Database' and state != 'observed':
+                    # Require server-side evidence, not client or JDBC settings.
+                    if not any(PurePosixPath(f.get('path', '')).name in {
+                            'postgresql.conf', 'postgresql.auto.conf', 'pg_hba.conf', 'PG_VERSION'}
+                            and f.get('lifecycle') == 'runtime' and f.get('kind') == 'file'
+                            and f.get('status') in (None, 'completed')
+                            and re.fullmatch(r'[0-9a-f]{64}', f.get('sha256') or '')
+                            and not retained_configuration(f['path'])
+                            and '..' not in PurePosixPath(f['path']).parts
+                            and f['path'].startswith(row['paths']['root'].rstrip('/') + '/')
+                            for f in row.get('files', [])):
+                        continue
                 components.append((row, state))
             grouped = {}
             for row, state in components:
@@ -391,7 +403,7 @@ def architecture_bounds(tree):
 
 
 def apply_architecture(parts, tree, mapping):
-    """Reuse controlled picture styling; paginate source-backed panels inline."""
+    """Reuse controlled picture styling; insert one consolidated inline diagram."""
     from .report import NS
     from .physical_diagram import render_pages
     start, end = architecture_bounds(tree)
@@ -545,7 +557,7 @@ def revise_architecture(bundle,base_docx,output_docx):
     confidentiality = sanitize_docx(parts, source_records=bundle.get('sources', []))
     architecture_check = validate_architecture(parts, mapping)
     output.parent.mkdir(parents=True,exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     confidentiality['validation'] = validate_docx_confidentiality(output)
     artifacts = write_diagram_artifacts(mapping, output)

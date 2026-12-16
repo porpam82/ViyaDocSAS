@@ -13,8 +13,9 @@ def test_installed_locale_sid_is_collected_without_additional_root(tmp_path):
     names = ['Base SAS', 'SAS Synthetic Licensed Product']
     licence(sid, names)
     before = sid.read_bytes()
+    (home / 'install.properties').write_text('sid.site.num=12345678\n')
     tools = tools_path(tmp_path, optional=('sha256sum', 'gzip'))
-    result, output = run(tmp_path, '--sas-home', home, '--skip-sas', tools=tools)
+    result, output = run(tmp_path, '--sas-home', home, '--skip-sas', '--file-content', 'original', tools=tools)
     assert result.returncode == 0, result.stderr
     _, _, bundle = package(output)
     cover = CoverData(Resolver(bundle, {}))

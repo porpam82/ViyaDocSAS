@@ -139,6 +139,17 @@ def _publish(ident, token, directory, manifest, *, provenance=None):
         from .json_storage import read_json_artifact, encode_database_json
         if provenance is None:
             provenance = read_json_artifact(directory / 'provenance.json')
+        if row['platform'] == 'sas94':
+            # Bind normal and crash-recovered publication to the exact package
+            # that passed the generator's semantic and confidentiality checks.
+            from .documents.integrity import DocxIntegrityError
+            checked = provenance['validation'].get('document_validation', {})
+            actual = digest(directory / 'report.docx')
+            entries = [item for item in manifest['files'] if item['path'] == 'report.docx']
+            if (checked.get('download_allowed') is not True or checked.get('document_sha256') != actual
+                    or manifest['document_integrity']['document_sha256'] != actual
+                    or len(entries) != 1 or entries[0]['sha256'] != actual):
+                raise DocxIntegrityError([{'code': 'DOCX_CHANGED_DURING_VALIDATION'}])
         conn.execute('INSERT INTO versions (installation_id,number,created_at,filename,unresolved,answers,manifest,confidentiality_policy,source_revision) VALUES (?,?,?,?,?,?,?,?,?)',
             (ident, manifest['number'], timestamp, directory.name + '/report.docx', manifest['unresolved'],
              json.dumps(provenance['answers'], ensure_ascii=False), json.dumps(manifest, ensure_ascii=False),
@@ -194,7 +205,10 @@ def process(ident, token=None):
         from .documents.confidentiality import validate_docx_confidentiality, POLICY_VERSION
         confidentiality = validate_docx_confidentiality(staging / 'report.docx')
         from .documents.integrity import validate_docx_integrity
-        integrity = validate_docx_integrity(staging / 'report.docx')
+        if job['platform'] == 'sas94':
+            integrity = validate_docx_integrity(staging / 'report.docx', require_core_timestamps=True)
+        else:
+            integrity = validate_docx_integrity(staging / 'report.docx')
         if not _stage(ident, token, 'evidence'):
             return
         provenance = {'schema': 'viyadocsas-version-v1', 'platform': job['platform'],
@@ -250,7 +264,7 @@ def process(ident, token=None):
                     # queue from recording that publication was blocked.
                     pass
         with db.connect() as conn:
-            if final and (final / 'manifest.json').is_file():
+            if final and (final / 'manifest.json').is_file() and reason_code != 'document_integrity':
                 # Keep the fence until the parent/restart reconciles the fully
                 # written publication. Clearing it would orphan a valid report.
                 failed = conn.execute("UPDATE installations SET state='generating',stage='publication_recovery',error=?,heartbeat=? WHERE id=? AND job_token=? AND lifecycle='active'", (message, db.now(), ident, token))
@@ -275,7 +289,7 @@ def _exit_failure(conn, ident, token, stage, message, reason, code):
 def recover_publications():
     """Reconcile crash between directory rename and database publication."""
     with db.connect() as conn:
-        jobs = [dict(row) for row in conn.execute("SELECT id,job_token FROM installations WHERE state IN ('extracting','generating') AND lifecycle='active'")]
+        jobs = [dict(row) for row in conn.execute("SELECT id,job_token,platform FROM installations WHERE state IN ('extracting','generating') AND lifecycle='active'")]
     for job in jobs:
         if not job['job_token']:
             continue
@@ -293,7 +307,7 @@ def recover_publications():
                     continue
                 from .documents.confidentiality import validate_docx_confidentiality
                 from .documents.integrity import validate_docx_integrity
-                validate_docx_integrity(root / 'report.docx')
+                validate_docx_integrity(root / 'report.docx', require_core_timestamps=job['platform'] == 'sas94')
                 validate_docx_confidentiality(root / 'report.docx')
                 _publish(job['id'], job['job_token'], root, manifest)
             except (OSError, ValueError, KeyError, TypeError):

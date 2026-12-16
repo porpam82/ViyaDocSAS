@@ -57,8 +57,8 @@ def _date(value):
 
 def _summary(body):
     lines = body.splitlines()
-    starts = [i for i, line in enumerate(lines) if line.strip().casefold() == 'order summary']
-    if len(starts) != 1 or not re.search(r'(?i)SAS.*Software Order', body):
+    starts = [i for i, line in enumerate(lines) if line.strip().casefold() in {'order summary', 'renewal order summary'}]
+    if len(starts) != 1 or not re.search(r'(?i)SAS.*Software (?:Licen[cs]e Renewal )?Order', body):
         raise ValueError('Expected one SAS Software Order Summary')
     start = starts[0]
     # The summary ends at its next visual separator or the technical-site block.
@@ -125,8 +125,22 @@ def parse_order_email(raw, out, filename):
         out.fact('software_order.' + field, value, host=None, line=line,
                  locator=f'{location}/Order Summary/{label}; decoded-body-line:{line}',
                  evidence_class='software_order', order_context=context)
+    from .commercial_sites import site_fields
+    lines = body.splitlines()
     for line, site in sites:
+        pairs = [('Technical Support Site Number', site, line)]
+        for number in range(line, min(line + 128, len(lines))):
+            text = lines[number].strip()
+            if re.match(r'(?i)Information for Tech Support Site\b|^[_=-]{3,}$', text):
+                break
+            label, sep, value = text.partition(':')
+            if sep:
+                pairs.append((label, value.strip(), number + 1))
+        for field, number in site_fields(context['order_number'], site, pairs):
+            out.fact('inventory.order_site_field', field, host=None, line=number,
+                     locator=f"{location}/Tech Support Site {site}/{field['field']}",
+                     evidence_class='software_order', order_context=context)
         out.fact('software_order.technical_support_site', site, host=None, line=line,
                  locator=f'{location}/Information for Tech Support Site; decoded-body-line:{line}',
                  evidence_class='software_order', order_context=context)
-    out.event('order_email_scope', detail='Only selected order-summary labels are exported; mail Date headers, keys, links, contacts and attachments are excluded.')
+    out.event('order_email_scope', detail='Only selected order-summary and technical-site labels are exported; mail Date headers, keys, links, contacts and attachments are excluded.')

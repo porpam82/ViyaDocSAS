@@ -198,7 +198,7 @@ def revise_toc(source, output, pagination=None):
             assert etree.tostring(masked, method='c14n') == protected
     data = etree.tostring(root, xml_declaration=True, encoding='UTF-8', standalone=True)
     output.parent.mkdir(parents=True, exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx({info.filename: data if info.filename == 'word/document.xml' else content
                 for info, content in parts}, output)
     mapping.update(source_sha256=digest, document_sha256=hashlib.sha256(output.read_bytes()).hexdigest(),
@@ -341,13 +341,13 @@ def rebuild_generated_index(body, clones):
         body.insert(position + offset, row)
 
 
-def measure_generated_pages(parts, *, required=False):
+def measure_generated_pages(parts, *, required=False, private=False):
     """Use the existing optional UNO measurement tool before atomic publication."""
     import json
     import os
     import subprocess
     from tempfile import TemporaryDirectory
-    from app.documents.integrity import write_docx
+    from .word_integrity import write_docx
 
     python = os.environ.get('VIYADOCSAS_PAGINATION_PYTHON')
     if not python:
@@ -361,12 +361,16 @@ def measure_generated_pages(parts, *, required=False):
             source = stage / (name + '.docx')
             mapping = stage / (name + '.json')
             write_docx(parts, source)
-            subprocess.run([python, str(tool), str(source), str(stage / (name + '.pdf')), str(mapping)],
-                           check=True, timeout=180, stdout=subprocess.DEVNULL)
+            subprocess.run([python, str(tool), str(source), str(stage / (name + '.pdf')), str(mapping),
+                            *(['--measure-only'] if private else [])],
+                           check=True, timeout=180, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL if private else None)
             measurement = json.loads(mapping.read_text())
             if (measurement.get('source_sha256') != hashlib.sha256(source.read_bytes()).hexdigest()
                     or measurement.get('status') != 'passed' or not measurement.get('source_unchanged')):
                 raise ValueError('Pagination does not describe this generated source.')
+            if measurement.get('first_table_page') != 2:
+                raise ValueError('The complete cover must fit on one readable page. Layout review required.')
             return measurement
 
         measurement = measure('source')

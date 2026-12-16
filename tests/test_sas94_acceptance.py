@@ -196,19 +196,58 @@ def test_web_server_logs_keep_verified_parent():
     assert [row['path']['value'] for row in data.report_rows('node-a')]==[root+'/logs']
 
 
-def test_non_foundation_and_runtime_site_are_local():
+@pytest.mark.parametrize('role,foundation', [('middle-tier',False),('middle-tier',True),('metadata',True)])
+def test_non_foundation_and_runtime_site_are_local(role,foundation):
     from tests.test_sas94_general_summary import sample
     from app.platforms.sas94.registry_details import MARKER
+    from app.platforms.sas94.licensing import LicenseData
     b=sample()
+    b['facts'].append(dict(b['facts'][0],key='web.roles',value=[role],evidence_class='manual_user'))
     ref=b['facts'][0]['source']
     b['inventories'].update(products=[dict(derivation=MARKER,name='Web',product_id='web',
         source=ref,status='confirmed',scope={'host':'node-a'},evidence_class='installation_registry')],
         licenses=[dict(site_number='9001',source=ref,status='confirmed',scope={'host':'node-a'},evidence_class='sas_session')])
-    summary=SummaryData(Resolver(b,{}))
-    assert summary.resolve('technical_support_site_numbers','node-a')['value']=='9001'
+    if foundation:
+        b['inventories']['products'].append(dict(b['inventories']['products'][0],product_id='base',name='Base SAS'))
+    resolver=Resolver(b,{})
+    summary=SummaryData(resolver)
+    assert len(LicenseData(resolver).report_groups)==int(foundation)
+    assert summary.resolve('technical_support_site_numbers','node-a')['value']==('9001' if foundation else '12345678')
     for field in ('sas_root_directory','sas_configuration_file','sas_executable'):
-        assert summary.resolve(field,'node-a')['status']=='not_applicable'
+        assert (summary.resolve(field,'node-a')['status']=='not_applicable') is not foundation
         assert summary.resolve(field,'other')['status']!='not_applicable'
+
+
+def test_installation_site_is_bound_to_sashome_and_separate_from_runtime_and_lsf():
+    from app.platforms.sas94.shell_collection import _installation_settings
+    from app.platforms.sas94.licensing import LicenseData
+    from tests.test_sas94_service_configuration import model
+    home='/opt/alternate/runtime'
+    path='/mnt/entitlements/current.lic'
+    facts=[dict(key='sas.home',value=home,host='node-a',status='confirmed',
+                evidence_class='manual_user',source={'file':'input'})]
+    for file, text in [(home+'/install.properties','# install\nsid.site.num = 00713'),
+                       ('/other/install.properties','sid.site.num=8824'),
+                       ('/old/install.properties','sid.site.num=0813')]:
+        raw=text.encode()
+        for key,value,line,locator in _installation_settings(file,raw):
+            facts.append(dict(key=key,value=value,host='node-a',status='confirmed',
+                evidence_class='file_configuration',source=dict(file=file,sha256=sha256(raw).hexdigest(),
+                                                               line=line,locator=locator)))
+    assert len(facts)==3
+    for file,key in [('/schedule/conf/js.conf','JS_LICENSE_FILE'),('/grid/conf/lsf.conf','LSF_LICENSE_FILE')]:
+        facts.extend(parse(key+'='+path+'\n','grid',source=file,host='node-a')[0])
+        if key=='JS_LICENSE_FILE':
+            assert not LicenseData(model(facts).r).lsf_location('node-a')['value']
+    resolver=model(facts).r
+    licences=LicenseData(resolver)
+    location=licences.lsf_location('node-a')
+    assert location['value']==path and len(location['sources'])==2
+    assert not licences.runtime and not licences.lsf_location('other')['value']
+    site=SummaryData(resolver).resolve('technical_support_site_numbers','node-a')
+    assert site['value']=='00713' and site['sources'][0]['line']==2
+    assert site['sources'][0]['path']==home+'/install.properties'
+    assert not SummaryData(resolver).installation_site('other')['value']
 
 
 def test_shared_supplied_files_keep_origin():

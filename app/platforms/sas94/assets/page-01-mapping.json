@@ -45,7 +45,7 @@
       "element": "SAS products and solutions",
       "field": "cover.products[].name",
       "index": 13,
-      "rule": "Render every supplied licensed_products name; a manual/explicit subset cannot replace this source catalogue. Preserve first-occurrence order and deduplicate case/whitespace equivalents with all sources retained. Reuse the original product paragraph style and continue over as many pages as needed, without a product-count cap, summary or substitute reference. Only when supplied-licence product evidence is absent, use an attributed cover catalogue, then named registry products. Licensing is not installation/activation proof; SAS-session products remain separate. Never copy template products or treat planned products as installed.",
+      "rule": "Every distinct product in the environment commercial groups. Keep full names and provenance. Never add products solely from other sites on the same media.",
       "collector": "file_catalog.tsv: depot_sid, depot_sid_extension, depot_root_sid, additional_sid and additional_sid_extension. Parse SID tletter.txt product names and absolute lines; omit authorisation secrets. Also collect deploymntreg/registry.xml and DeploymentRegistry.txt; SAS batch PROC PRODUCT_STATUS provides session-visible corroboration. Keep these evidence classes separate."
     },
     {
@@ -79,8 +79,8 @@
       "element": "Page geometry and formatting",
       "field": "cover.layout",
       "static": true,
-      "value": "Original margins, dimensions, alignment, styles, colours and spacing; original product paragraphs repeat for the complete catalogue",
-      "rule": "Reuse the controlled template and product paragraph style, adding as many same-style product paragraphs and automatic continuation pages as the complete catalogue needs. No product-count cap, omitted names, summary substitution, new styles or boxes. Preserve logical body origins and the explicit page break after the cover content.",
+      "value": "Original margins, dimensions, alignment, styles and colours with adaptive cover spacing; original product paragraphs repeat for the complete catalogue",
+      "rule": "Reuse the controlled template and product paragraph style, repeat paragraphs for all products and adapt spacing, 9 to 11 pt text and proportional logo size for one page. Require layout review on overflow. No product-count cap, omitted names, summary substitution, new styles or boxes. Preserve logical body origins and the explicit page break after the cover content.",
       "collector": "No collection: validate OOXML properties and unchanged content beyond the cover; physical pagination is a separate render check."
     }
   ]

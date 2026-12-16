@@ -26,6 +26,11 @@ def fixture(tmp_path, anchor='current'):
     # A targeted Word revision now validates the complete OPC package. Keep the
     # same TOC/document case in a valid synthetic envelope with valid styles XML.
     parts = minimal_package()
+    parts['docProps/core.xml'] = b'''<cp:coreProperties
+        xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
+        xmlns:dcterms="http://purl.org/dc/terms/">
+        <dcterms:created>2030-01-02T03:04:05Z</dcterms:created>
+        <dcterms:modified>2030-01-02T03:04:05Z</dcterms:modified></cp:coreProperties>'''
     parts['word/document.xml'] = xml.encode()
     parts['word/styles.xml'] = f'<w:styles xmlns:w="{NS["w"]}"/>'.encode()
     with ZipFile(source, 'x') as z:
@@ -156,3 +161,105 @@ def test_spaced_manual_page_break_before_automatic_chapter_break():
     retained = [body[i] for i in (0, 1, 2, 6)]
     trim_chapter_spacing(body)
     assert list(body) == retained
+
+
+def test_cache_refresh_preserves_dynamic_fields_and_rejects_wrong_anchor(tmp_path):
+    from app.platforms.sas94.toc import refresh_pages
+    from app.platforms.sas94.report import _prepare_page_field_updates
+    source = fixture(tmp_path)
+    with ZipFile(source) as package:
+        parts = {k: package.read(k) for k in package.namelist()}
+    root = etree.fromstring(parts['word/document.xml'])
+    instructions = root.findall('.//w:instrText', NS)
+    field = root.find('.//w:fldChar', NS)
+    field.set(W+'dirty', 'true')
+    _prepare_page_field_updates(root, parts)
+    settings = etree.fromstring(parts['word/settings.xml'])
+    assert settings.find('w:updateFields', NS).get(W+'val') == 'false'
+    assert not root.xpath('//*[@w:dirty or @w:fldLock]', namespaces=NS)
+    measured = measure(source)
+    previous = [n.text for n in instructions]
+    assert refresh_pages(root, measured)[0]['page'] == measured['bookmark_pages']['current']
+    assert [n.text for n in root.findall('.//w:instrText', NS)] == previous
+    instructions[0].text = instructions[0].text.replace('current', 'other')
+    with pytest.raises(ValueError, match='disagree'):
+        refresh_pages(root, measured)
+
+
+def test_private_pagination_checks_both_measurements_without_pdf(tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+    from app.platforms.sas94.toc import measure_generated_pages
+    source = fixture(tmp_path)
+    with ZipFile(source) as package:
+        parts = {k: package.read(k) for k in package.namelist()}
+    calls = []
+
+    def measure_only(args, **opts):
+        assert args[-1] == '--measure-only' and opts['stderr'] == opts['stdout']
+        result = measure(Path(args[2]))
+        calls.append(Path(args[2]).name)
+        Path(args[4]).write_text(json.dumps(dict(result, first_table_page=2)))
+
+    monkeypatch.setattr('subprocess.run', measure_only)
+    result = measure_generated_pages(parts, required=True, private=True)
+    assert result['cached_page_numbers_verified'] and calls == ['source.docx', 'final.docx']
+    assert b'PAGEREF current' in parts['word/document.xml']
+
+
+@pytest.mark.parametrize('defect', ['missing_part', 'missing_time', 'duplicate', 'offset'])
+def test_toc_revision_rejects_invalid_inherited_core_times(tmp_path, defect):
+    from app.documents.integrity import DocxIntegrityError
+    with ZipFile(fixture(tmp_path)) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    core = etree.fromstring(parts.pop('docProps/core.xml'))
+    if defect == 'missing_time':
+        core.remove(core[0])
+    elif defect == 'duplicate':
+        core.append(etree.fromstring(etree.tostring(core[0])))
+    elif defect == 'offset':
+        core[0].text = '2030-01-02T03:04:05+00:00'
+    if defect != 'missing_part':
+        parts['docProps/core.xml'] = etree.tostring(core)
+    source, target = tmp_path / 'bad.docx', tmp_path / 'revised.docx'
+    with ZipFile(source, 'x') as archive:
+        for name, raw in parts.items():
+            archive.writestr(name, raw)
+    with pytest.raises(DocxIntegrityError, match='DOCX_CORE_TIMESTAMP_INVALID'):
+        revise_toc(source, target)
+    assert not target.exists()
+
+
+def test_review_pagination_rejects_late_timestamp_change(tmp_path, monkeypatch):
+    from app.documents.integrity import DocxIntegrityError
+    from app.platforms.sas94 import word_review
+    source = fixture(tmp_path)
+    with ZipFile(source) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    parts['word/settings.xml'] = parts['word/settings.xml'].replace(b'"true"', b'"false"')
+    reviewed = tmp_path / 'reviewed.docx'
+    with ZipFile(reviewed, 'x') as archive:
+        for name, raw in parts.items():
+            archive.writestr(name, raw)
+    refresh = word_review.refresh_page_totals
+
+    def corrupt(parts, pages):
+        refresh(parts, pages)
+        parts['docProps/core.xml'] = parts['docProps/core.xml'].replace(b'05Z', b'05.123Z')
+
+    monkeypatch.setattr(word_review, 'refresh_page_totals', corrupt)
+    target = tmp_path / 'paginated.docx'
+    with pytest.raises(DocxIntegrityError, match='DOCX_CORE_TIMESTAMP_INVALID'):
+        word_review.paginate(reviewed, target, measure(reviewed))
+    assert not target.exists()
+
+
+def test_pagination_refuses_noncanonical_input_before_measurement(tmp_path, monkeypatch):
+    from app.documents.integrity import DocxIntegrityError
+    from app.platforms.sas94.toc import measure_generated_pages
+    with ZipFile(fixture(tmp_path)) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    parts['docProps/core.xml'] = parts['docProps/core.xml'].replace(b'05Z', b'05+00:00')
+    monkeypatch.setattr('subprocess.run', lambda *args, **kwargs: pytest.fail('Invalid input reached Writer'))
+    with pytest.raises(DocxIntegrityError, match='DOCX_CORE_TIMESTAMP_INVALID'):
+        measure_generated_pages(parts, required=True)

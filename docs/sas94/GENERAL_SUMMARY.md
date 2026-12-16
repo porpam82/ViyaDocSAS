@@ -1,6 +1,11 @@
 # Configuration Details — General Summary
 
-Current correction (v27, 11 November 2026): the owner confirmed the three
+On 16 December 2026 the owner approved the provisional yellow SAS Authentication
+default in native Word. Improved detection remains deferred. Keep the complete
+processor model, including any clock explicitly present in that text. A virtual
+CPU MHz sample alone cannot establish nominal speed.
+
+Historical correction (v27, 11 November 2026). the owner confirmed the three
 previously yellow Lloyds paths. Their values are unchanged; the confirmation
 is persisted as host-specific operator evidence and removes their highlighting.
 This does not confirm conventional paths for other customers or assert a new
@@ -12,7 +17,7 @@ not an inference from `webappsrv.authentication.type`. That property's existing
 SAS BI Web Services observation remains in `related_observations` in the mapping.
 An explicitly confirmed provider can override the default in a future review.
 No additional collector question is necessary for this editorial default.
-The current two deliveries are `preproducao-v27-general-summary` and
+The two historical deliveries were `preproducao-v27-general-summary` and
 `producao-v27-general-summary`; 16 focused tests passed in 12.71 seconds.
 
 The page-by-page review now covers **4.1.1 General Summary**, including the

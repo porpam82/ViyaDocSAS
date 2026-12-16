@@ -10,7 +10,170 @@ fixtures, not a claim that every referenced suite ran. Checked means focused
 synthetic or private field checks. Visual means implemented with Word review
 pending. Retained means existing behaviour reused without fresh full validation.
 Open and gap identify outstanding work and missing evidence respectively.
-No row signifies final owner acceptance.
+Explicit native acceptance applies only to the scope recorded below.
+
+## Current native Word checkpoint · V10
+
+C04, C06 and C26–C29 retain the earlier Word checks. Controls A–D required
+recovery. E changed only the two core timestamps and produced a separate
+field-update dialog. Use the permanent [DOCX integrity rule](DOCX_INTEGRITY.md).
+The SAS 9.4 constructor and separate review path emit whole UTC seconds.
+Both final core properties must match `YYYY-MM-DDTHH:MM:SSZ`. The shared
+formatter replaces raw ISO output. P0 regressions enforce final ZIP checks
+after pagination and review, digest binding through publication, restart
+recovery and download, dynamic fields, bookmarks and confidentiality.
+Both SDK targets and read-only rendering passed for V10.
+
+**Owner acceptance passed.** The original V10 opened in native Microsoft
+Word without unreadable content, recovery, field confirmation, repair or
+resaving. This closes the V7/V8 opening defect. Neither SDK checks nor
+LibreOffice establish this result. V9 environment licensing remains approved.
+Publication is a separate decision.
+
+## Owner amendment after V8 · 16 December 2026
+
+This supersedes historical mixed-environment approvals and key inclusion.
+All other reviewed V8 presentation remains approved. No Collector change.
+
+| IDs | Implementation and evidence | Remaining gate |
+|---|---|---|
+| C05–C07 | environment_licences, licensing, commercial_licences, cover, software_order and document_validation separate original order from current commercial groups. Test environment_licences covers shared media, renewals, replacement sites, product precedence, unresolved evidence, multiple contexts and scoped Word output. V9 tables and cover checked against private evidence. | V9 scope accepted |
+| C09–C10, C24 | installation_distribution, general_summary, report and remaining_sections use host and environment associations. Source-backed site binding and rejected unrelated answers checked. All V8 resource paths retained. | Preserve source and identity gates |
+| C04, C06, C26–C29 | Retain settings and paragraph guards. V8 native opening failed. V9 and Control A passed both SDK targets. All V9 TOC labels and caches verified against the read-only preview. | Native recovery resolved in V10. Keep P0 checks. |
+
+## P0 Word recovery warning · 16 December 2026
+
+C04 and C06 reopened for file integrity only. The owner confirmed a native
+unreadable-content warning on opening V7. The T05 clone in
+`software_order.prepare_order_table` now discards both inherited paragraph
+attributes. See [DOCX integrity](DOCX_INTEGRITY.md). The word_integrity and
+document_validation tests cover the original template, row construction
+and rejection of a malformed generated package. V8 passed both SDK targets
+and read-only rendering with matching TOC caches. Installation Key
+sanitisation remains in force without a private binding. Native V8 opening failed. The V10 result above supersedes this historical hold.
+
+## Native V7 review and limited follow-up · 16 December 2026
+
+This review supersedes the earlier open V7 review notes. Final delivery and
+publication are separate. No approved section has been reopened for redesign.
+
+| IDs | Owner decision and implementation | Automated or private evidence | Remaining review |
+|---|---|---|---|
+| C04–C10, C14, C17–C19, C24 | Native approval covers cover pagination, products and logo placement, commercial and renewal presentation, architecture, resources, Grid spawner purpose, scheduling operands, WAS dependencies, identities, JVM marks and section 3.3 link | Existing V7 identity and SDK results retained. Verified V7 bytes, links, highlights and caches | Retain on next draft |
+| C01, C10, C24 reopened | deployment_backup and remaining_sections reuse the exact local vault records for the narrative | deployment_backup covers distinct levels, shared and conflicting values and missing evidence. Private fragment matches table hashes | Review new sentence in Word |
+| C03, C06, C24 reopened | software_order, private_order, report and processing keep order attribution and restrict the authorised value to the T05 cell | software_order and private_order cover duplicate sites, multiple orders, rejected cross-case joins, hashes, protected output and split XML. Genuine in-memory fragment passed | Check exact new private document and native appearance |
+| C04, C10, C19 | Model retained, provisional yellow authentication approved. No TOC, date or service policy change | general_summary, toc, original_import and V7 checks. No stale cache against the saved measurement | See P0 above. Three partial inventories and one unsupported Run As remain |
+| C26–C29 | Local changes only. Traceability updated | See HANDOVER for the focused run and private V8 | No full rerun or publication authorised |
+
+## Commercial and identity amendments · 16 December 2026
+
+These decisions supersede prior v6 investigation holds. Keep all other
+C01–C29 rules. See the later native V7 decisions above. Final publication remains open.
+
+| IDs | Permanent implementation | Targeted checks |
+|---|---|---|
+| C04–C05 | Retain the applicable commercial catalogue, one adaptive page and proportional logo or placeholder | functional_review, cover_catalogue, measured first table and visual review |
+| C06–C07 | Keep mandatory installation T05 independent of renewal orders. commercial_licences, licensing and order_email match site, platform, family, host, verified installation and session. Select optional mail, SOI, local then Depot letters, eligible SETINIT last | renewal_letters, commercial_sources, owner_sections, setinit_products. Test other orders, ambiguous renewals, dated punctuation, platform conflicts, real source hashes and Word cells |
+| C07, C24 | Preserve technical families and commercial dates separately. Group compatible SAS Grid and LSF only with matching commercial scope and complete inventory reconciliation. Never infer operational LSF validity | renewal_letters, commercial_sources, licensing and private SID and SOI reconciliation. Operational validity can remain unknown |
+| C08–C10 | One functional, version-free architecture. Media holds Depot, Resources holds plan and attributable licence paths | functional_review, owner_sections, physical_diagram and private host identity check |
+| C14, C17, C19 | Retain corroborated Object Spawner Grid purpose, five service columns, blank unsupported operands and LSF dependencies | functional_review and comparison with previous service tables. Startup coverage remains a separate warning |
+| C24, original 13 | Preserve configured usages. collect_sas94.sh discovers bounded current user candidates. os_groups requires independent host and capture observations | renewal_letters, os_groups and shell_entry. Test duplicate and failed lookups, restricted group records, supplementary GIDs, backup and queue exclusions. Legacy evidence stays unchanged |
+
+Focused v7 validation passed 184 checks. All three archived captures
+reimported successfully. Site fields, commercial product names, individual
+dates and source links matched the generated tables. Identity, confidentiality,
+format, TOC and both Open XML schema checks passed. The local Writer preview
+kept the cover on page one. Native cover pagination and presentation were subsequently approved. Technical LSF validity and service inventory completeness remain
+open independently of the commercial presentation.
+
+## Findings after native v6 review · 16 December 2026
+
+These corrections supersede earlier conflicting presentation notes. Reopened
+items await native Word verification of a future draft and owner acceptance.
+At this stage commercial grouping was still under review. See the later amendments above.
+
+| IDs | Permanent check and implementation | Local status |
+|---|---|---|
+| C04–C05 | cover, report, toc and Writer measure the one-page cover with every name and proportional logo. Block overflow | functional_review and private cover fragments including a previously failing intermediate count passed |
+| C08 | physical_diagram and architecture use functional roles without versions. Keep dedicated databases, combine same-level auxiliary services into the application tier | functional_review, owner_sections and private inline image, SVG and rendered page checked |
+| C09–C10 | installation_distribution prints the Depot only in Media, the Plan and machine-specific licence paths in Resources. Never assign by shared inventory | deployment_evidence, owner_sections and machine fragments passed |
+| C14, C17 | custom_configuration requires matching spawner settings and same-capture local Grid context for a resolved purpose | functional_review and private XML text and highlighting checked |
+| C19 | Preserve a blank when a launcher forwards arguments without documented verbs | service rows inspected, no confirmed parser defect |
+| C24, original 13 | shell_collection and identity_data retain confirmed Grid and scheduling administrator usages, os_groups requires OS membership | functional_review, os_groups and private 6.1–6.2 comparison passed. Unverified identities remain excluded |
+
+## v6 acceptance rules · 16 December 2026
+
+These requirements supersede earlier conflicting notes. Apply to every
+supported installation. Keep all other C01–C29 rules and template controls.
+
+| IDs | Permanent rule | Focused protection |
+|---|---|---|
+| C03, C05–C06, C24 | Select all four commercial sources independently. Preserve authorised structure when a prose key reference precedes the sensitive row. Withhold ambiguous input. Verify original and derivative SHA-256, manifest, archive, parser and final cell | protect_sas94_source, commercial_sources, automatic_resources. Private isolated normal invocation with genuine media verified |
+| C06 | Always render Software Order Information, including the ten approved T05 values. Missing evidence retains yellow gaps. Prefer explicit dates, then the matching calendar fallback. Keep measured occupancy separate from capacity | software_order, legacy_review, commercial_sources. Check absent, conflicting and mixed orders |
+| C06–C07 | Match each commercial site field and family before SID and eligible SETINIT fallback. Keep separate applied dates. Resolve introduction platforms from the same groups. Reject conflicting inventories. A shared site cannot transfer SAS products or dates to LSF | commercial_sites, licensing, order_email, owner_sections and setinit_products. Private block and source reconciliation |
+| C01, C04, C08 | One dynamic inline image with the heading. Follow [the private reference style](PAGE_10.md). Keep full machine identities, concise combined roles, pale tiers and blue blocks. Preserve aspect and readable type | physical_diagram, owner_sections, host_identity, embedded image hash and rendered review |
+| C09–C10, C24 | Preserve Media location and machine-attributed resources separately. Retain separate usage and ID assignments | Verify actual resource paragraphs and two-column table against prior reconciliation |
+
+Local v6 evidence includes 139 focused passes, the normal backend document,
+hash-checked source and identity links, read-only rendering, visual review
+and zero Open XML SDK errors for Office 2010 and Microsoft 365. The template
+format audit remains unchanged. Native Word review and owner approval remain
+open. Service coverage and unresolved evidence retain their draft warnings.
+
+## Native v5 review · reopened 16 December 2026
+
+These four decisions take precedence over earlier notes. Preserve all other
+C01–C29 rules. The owner reviewed v5 in Word. The original fragment checks below predate v6. Keep the affected criteria open for native Word review and sign-off.
+
+| IDs | Permanent correction and implementation | Targeted checks and open evidence |
+|---|---|---|
+| C06–C07 | licensing, commercial_sites, order_email, parsers and shell_collection resolve optional mail, matching commercial site fields and SID, then eligible SETINIT. Separate applied expiry, marker rows and LSF family | owner_sections, licensing, licence_registry_generation, setinit_products. Verified release, revision, dates, source coordinates, product cells and yellow unknown. Effective LSF expiry unavailable |
+| C01, C04, C08 | physical_diagram and architecture use one readable installation image with sourced identities and roles, no internal qualifiers or inferred edges | owner_sections and physical_diagram check varied counts, combined roles, wrapped identities, inline count, aspect and overflow. Actual image and hashes checked. Pagination open |
+| C09–C10 | installation_distribution and report keep the Depot in Media and applicable SID and licence paths alongside the Plan. Deduplicate per machine and retain ownership without an application claim | deployment_evidence, installation_distribution and owner_sections. Private resource paragraphs checked. Use the permanent environment scope above |
+| C03, C24, original 13 | shell_collection and identity_data reconcile verified Wizard properties with Metadata and installer records by usage and ID. Keep valid prior answers and sources | owner_sections and account_rules. Compared all private v5 pairs, source hashes and lines to the new two-column fragment. Unknown or blank login values remain excluded |
+
+## Permanent source rules · 15 December 2026
+
+These requirements supersede earlier conflicting implementation notes. Apply
+C01–C29 to every customer and supported installation. No case constants or
+exceptions. Use approved SAS conventions and discovered evidence. Keep normal
+invocation unchanged. Never condition authorised source capture on a report
+parser. Interpret archives on the server without AI. Preserve all validation
+gates and the approved template. Owner approval is required for amendments.
+
+| IDs | Permanent criterion | Evidence and limits |
+|---|---|---|
+| C03, C05–C06, C09, C24 | Independently preserve both current HTML and both XML files at approved Depot and local Deployment Manager locations. Keep original names, structure and attribution. Record sanitisation, restrictions, failures and omissions | discovery_sas94, protect_sas94_source, automatic_resources, original_export and commercial_sources. Split key and coexisting sources checked with fixtures. Genuine SOI later supplied for isolated validation |
+| C06.2 | Match installed orders first. Explicit commercial date, then validated compact calendar prefix of the matching order.xml root time. Retain fallback classification. Keep du -sh before numeric du -sk | software_order, order_email and commercial_sources. Existing original archives recovered the date in T05. Reject unrelated media, invalid dates and substitutions |
+| C07, C10, C24, C26–C29 | Bind local Foundation applicability and installation site independently. Screen the configured local Grid licence file without a filesystem search. Match source and capture before interpreting effective records. Preserve separate supplied families and protect activation data | licensing, shell_collection and commercial_sources. Synthetic paths, dates, distinct records, digest-linked copies and exclusions checked. Customer family confirmed, configured bytes and effective validity unavailable |
+| C13–C18 | Current approved sources only. Keep the existing server baseline comparison and deferred TODO | No new baseline references or history collection |
+
+## Permanent owner rules and reopened Word findings · 15 December 2026
+
+The original approved Word template and explicit owner amendments are authoritative.
+Preserve C01–C29. Never invent or add titles, subtitles, headings, labels, sections,
+chapters or other document content. Keep internal classifications and backend
+terminology out of the report. Preserve approved fonts, styles, formatting, table
+structures, layout and hierarchy. Every technical value and relationship needs
+sufficient evidence. Never hardcode customer values. Report any proposed new
+requirement or deviation and obtain explicit owner approval before implementation.
+
+These decisions take precedence over earlier replay observations and Word v3.
+All applicable topologies use the shared backend. Local automated checks cover
+controlled template fragments. Private 5.2.64 replay covers the affected sources and fragments. Native Word
+review and owner acceptance remain open independently.
+
+| IDs | Owner criterion and implementation | Focused evidence and open checks |
+|---|---|---|
+| C01–C05, C07 | cover, licensing and report retain template product lines, site heading and table labels, no classification headings. Preserve the approved contract-row omission | licence_registry_generation checks template digest, cover and site rows. service_presentation checks formatting mutations. Check actual customer layout and pagination |
+| C06–C07, C10 | licensing and general_summary separate runtime, installation, SAS and LSF. Narrow competing sites within a family/platform only on unanimous verified installation paths. Prefer the same-capture SASHome installation site. Determine Foundation applicability from current installation evidence independent of roles. Only the local LSF configuration establishes its licence path | acceptance, licensing, licence_registry_generation and setinit_products. Three host sites, two local runtime inventories and both supplied letter families checked. LSF configuration corroborated. Effective contents, expiry and ambiguous environment selections remain open |
+| C09 | installation_distribution shows Depot in Media and Plan and machine licence paths in Resources | deployment_evidence, installation_distribution, legacy_review. Current Plan and Depot fragments checked |
+| C13–C18 | Current settings remain host-specific. Approved baseline comparison remains unchanged | acceptance and word_v3 cover current home creation, defaults, purpose and JVM highlighting. Three current hosts checked. Baseline deferred |
+| C19.4 | service_dependencies and service_details require instance-local startup file and unique corroborated endpoint. Preserve service_order and five-column presentation. LSF stays blank | word_v3, documented_dependencies and service_order check changing ports, isolation, conflicting hashes, missing evidence and rendered cells. All six current instances checked against 33 prerequisite lines. Remote SDW service identity requires the matching component and local PostgreSQL configuration. Both locator owners cited under one displayed name |
+| C20–C21 | log_locations keeps unconfirmed inventory directories and archived configuration out of the report. Preserve active configured subdirectories and product mapping | observed_log_directories and log_destination_contract cover omission, grouping, console, Web Server and PostgreSQL |
+| C23 | web_routes requires exact context and corroborated external route per application | word_v3 verifies a routed context and a similar unmatched one. Current Flex lacks its own verified external route and retains its internal URL |
+| C08, C24, Backup | deployment_backup and remaining_sections collapse equal local paths only with complete evidence, retain each source, distinguish machine FQDNs and flag gaps | deployment_backup covers identical, partial and different paths. Current path collapsed with three references. Tool and retention checked. Final identity review open |
+| C03, C24, C26–C29 | Source IDs, hashes, deterministic technical content, no AI or customer constants | word_v3 repeats archive import and backup XML offline. 107 prior focused checks plus targeted site, licensing and dependency checks across varied roles, hosts and levels. Generation dates and fetched logo are separate inputs. No complete document generated |
 
 ## Restored selection and confidentiality rules · 15 December 2026
 
@@ -52,11 +215,11 @@ execution results, outstanding evidence and delivery limits.
 | C02 | Keep IDs, historical decisions and shared tests across architectures | Older presentation assertions conflicted with owner review | AGENTS.md, REPORT_RULES.md, this matrix | All | Review affected IDs on every change | Documented, private Closed reference unavailable locally |
 | C03 | Deterministic processing without AI or customer constants, preserve source identities | Existing evidence contract | evidence, report, shell_collection | All | A, architecture | Checked selected source references, full gate pending |
 | C04 | Natural flow, readable widths, repeat headers, allow long rows, preserve fonts, numbering, TOC and page fields | Fixed widths, pagination and keep rules | report formatting audit, remaining_sections, cover, physical_diagram | All | A, service_presentation, document_validation | Visual, check long paths, URLs, headings and blank pages across renderers |
-| C05 | All products before coherent Prepared for, name, optional logo, version and date block. Preserve proportions for wide, tall and square logos | Anchored artwork and reserved space | cover inline scaling and paragraph flow, original acquisition | All | cover, cover_catalogue, branding_deployment | Visual, check short and overflowing covers and absent logos |
-| C06 | Resolve installed order first, then matching number, date, description, revision or ship event and Internal Reference | Commercial file gap in older captures | Existing commercial and order_summary parser, shell_collection, order evidence | All | A commercial projections | Checked XML and HTML synthetically. Gap for absent commercial metadata. Never derive from timestamps or maintenance |
+| C05 | One page with all products, Prepared for, name, logo or placeholder, version and date. Preserve proportions for wide, tall and square logos | Anchored artwork and reserved space | cover inline scaling and paragraph flow, original acquisition | All | cover, cover_catalogue, branding_deployment | Visual, check short and overflowing covers and absent logos |
+| C06 | Resolve installed order first, then matching number, date, description, revision or ship event and Internal Reference | Commercial file gap in older captures | Existing commercial and order_summary parser, shell_collection, order evidence | All | A commercial projections | Checked XML and HTML synthetically. Gap for absent commercial metadata. Only the approved root time fallback may supply a missing date |
 | C07 | Distinguish installed order, active per-host SETINIT and supplied SID. Preserve distinct sites and products, never substitute unknown runtime products | Supplied inventory first and ambiguous summary | licensing report groups, general_summary, existing entitlement resolution | All | A, setinit_products, licensing | Checked site priority, missing runtime remains unproven |
 | C08 | Metadata, Compute or controller, additional nodes, Middle Tier, others. One chapter per machine. Show evidenced roles and distinguish configured from running | Web database implied Middle Tier, separate forced pages | architecture component roles and order, physical_diagram, report | All | A, architecture, physical_diagram | Checked roles, visual for sparse and large panels. No inferred connections |
-| C09 | Label historical Depot, Plan, supplied and applied SID separately. Show applicable shared paths with source ownership | Local-only SID display and unnamed gaps | installation_distribution, existing shared plan resolution | All | A, deployment_evidence | Checked three references. Gap for applied SID |
+| C09 | Show Depot in Media and Plan and applicable licence paths in Resources. Retain original source ownership | Unapproved SID labels and placeholders | installation_distribution | All | A, deployment_evidence | Template fragments checked. Customer review pending |
 | C10 | Distinguish SASHome and local Foundation root, executable, configuration. Yellow only for uncertain values and C18 | Inconsistent applicability and provider status | general_summary, existing registry and field status | All | A | Checked. Inferred executable, hotfix and provider still require evidence |
 | C11 | Bind installed bundle to unique local XML path, deduplicate and explain absent tables | Timestamp mismatch between current generation and capture | registry_details reuses verified receipt, product_folders, document_validation | All | A, product_folder_contract, product_folder_review | 444 current TXT associations verified against XML. See latest replay evidence for prior inventory discrepancy |
 | C12 | Show distinct relevant component names and actual local paths including custom files, exclude binaries | Inventory path not joined to custom selection | key_configuration uses same-host inventory and source_selection | All | A | Checked 58 confirmed, no missing projected custom path |
@@ -75,7 +238,7 @@ execution results, outstanding evidence and delivery limits.
 | C25 | Defer platform detection, cancellation, concurrency and performance | Separate platform work | REPORT_RULES future processing requirements | Both platforms | Future integration | Deferred, no runtime changes |
 | C26 | Use private read-only inputs, targeted tests and shared code | Cost and confidentiality controls | Local projections and synthetic fixtures | All | Handover run record | No complete private replay |
 | C27 | Validate focused behaviours without page-count assertions | Renderer differences | Tests listed per row | All | Handover run record | Partial, Word and final replay pending |
-| C28 | Maintain matrix and handover, separate evidence from approval | Historical decisions scattered | AGENTS.md, REPORT_RULES.md, HANDOVER.md | All | Documentation review | Updated, CI failure outstanding |
+| C28 | Maintain matrix and handover, separate evidence from approval | Historical decisions scattered | AGENTS.md, REPORT_RULES.md, HANDOVER.md | All | Documentation review | Updated, publication gates recorded separately in HANDOVER.md |
 | C29 | Report changes, reuse, gaps, test status and Git state | Delivery control | HANDOVER.md and final summary | All | Git checks | Local only |
 
 ## C20 correction after the accepted replay
@@ -207,6 +370,8 @@ correctness and integrity.
 
 ## Word v3 review
 
+Historical record. The 15 December template decisions supersede the C05, C07, C09 and C19.4 presentation and dependency conclusions below.
+
 **Open for owner review.** This section supersedes earlier completion labels
 for the IDs below. All rows apply to every supported SAS 9.4 topology when the
 component is present. Checks used the preserved local equivalent and isolated
@@ -217,13 +382,13 @@ V3 denotes test_sas94_word_v3.py. No customer paths or values belong here.
 | ID | Owner criterion and cause | Evidence and shared correction | Regression and rendered result | Open limitation |
 |---|---|---|---|---|
 | C06.1 | Installed number before commercial metadata | Registry COMMON last_order and ConfigData/status.xml, software_order.report_orders | acceptance and prior T05, number present | No application claim |
-| C06.2 | Explicit Order Date | LEX Order Summary Date, order_ext XML order_date or labelled HTML. Missing commercial input | acceptance commercial fixtures, prior T05 confirmation marker | v5.2.61 searches matching media if available |
-| C06.3 | Description bound to installed order | order.xml /order/description/@v or labelled HTML absent. general_summary.order_field | acceptance commercial fixtures, unresolved on all hosts | Template slot is General Summary |
+| C06.2 | Explicit Order Date before the approved order.xml fallback | Matching commercial labels, optional Order Summary or validated root time | commercial_sources and T05 fragment replay | Earlier archive withheld SOI. Supplied SOI verified in v6 |
+| C06.3 | Description bound to installed order | Matched order.xml /order/description/@v or labelled HTML via general_summary.order_field | T05 after Order Date and applicable General Summary | Unmatched orders cannot supply descriptions |
 | C06.4 | Withhold Installation Key | software_order policy, no diagnostic extraction | software_order synthetic generation, withheld | Intentional |
 | C06.5–8 | Expiration, site name, technical site and OS | Three matched supplied SID sources, EXPIRE and SITEINFO NAME, SITE, OSNAME via software_order | licensing, prior T05 contains all four | Supplied order context only |
 | C06.9 | Software Depot Size uses occupied space | software_order previously preferred commercial capacity. Select live du -sh then numeric fallback. Email optional | test_sas94_order_email, word_v3 and saved projection confirm label and usage | Omit unavailable measurement |
 | C06.10 | Preserve maintenance without guessing revision | engagement.media_revision requires /order/@ship_event with number and maint_level. No such input | acceptance commercial projection, maintenance retained, revision unresolved | v5.2.61 searches matching order_data, no guarantee |
-| C05, C07 | Label supplied catalogue and lead with actual runtime products | SETINIT punctuation rejected the whole section. raw_sas_results and licensing allow the exact product spelling. cover labels entitlement scope | V3, cover, licensing. Runtime sections contain 3 and 78 products, then three supplementary groups | Applied SID filename unknown |
+| C05, C07 | Historical rule superseded by the v5 commercial precedence and template heading decisions | SETINIT punctuation rejected the whole section. raw_sas_results and licensing allow the exact product spelling. cover labels entitlement scope | V3, cover, licensing. Runtime sections contain 3 and 78 products, then three supplementary groups | Applied SID filename unknown |
 | C09 | Concise installation paths and shared SID | installation_distribution previously substituted an owner reference. Same order and Depot retain original SID sources | acceptance shared ownership, installation_distribution, three supplied paths per machine and separate applied confirmation | No assertion of local copies |
 | C10 | Highlight only uncertainty | general_summary previously used home defaults despite matching wizard instructions and runtime launch commands | general_summary and fragments, three unmarked HotFix paths, two unmarked launchers, other launcher inapplicable | Component host authentication does not prove global provider. All three remain yellow |
 | C17–18 | Technical purposes and JVM highlight | Missing reason mapping. custom_configuration and remaining_sections after saved answers | V3 and fragments, 19 recognised purposes, one yellow fallback, six yellow heap pairs | CONNECT Spawner original absent, synthetic coverage only. No baseline promotion |
@@ -235,9 +400,9 @@ V3 denotes test_sas94_word_v3.py. No customer paths or values belong here.
 | C23 | External equivalent only | Metadata pair missing for these contexts. web_routes requires matching origin pair, exact ProxyPass, backend and connector | V3, acceptance. Theme Designer external. Flex retains internal route | No equivalent Flex proxy mapping established |
 
 All six instance paths follow `<level>/Web/WebAppServer/<instance>/conf/startup.prerequisites`.
-The original path inventory contains names only. No prerequisite bytes, parser
+The earlier path inventory contains names only. No prerequisite bytes, parser
 records or dependable file-specific v5.2.61 selector were found. The following
-are configured relationships, independent of reference ports and startup order.
+are historical resolver outputs. They must never be reused as dependency evidence.
 
 | Validation instances only | Rendered names in addition to SAS Cache Locator, SAS Web Server and SAS Web Infrastructure Platform Data Server |
 |---|---|

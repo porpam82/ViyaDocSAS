@@ -134,9 +134,9 @@ def test_legacy_and_automatic_shared_resources_and_size_visibility():
     assert model.path('sid_file','second')['value'].startswith('/sas/second/')
     with ZipFile(DEFAULT_TEMPLATE) as template:
         table=_order_table(etree.fromstring(template.read('word/document.xml')))
-    hide_site_rows(table,omit_size=True)
-    assert len(table.findall('w:tr',NS))==9
-    assert 'Space Required' not in ''.join(table.itertext())
+    hide_site_rows(table)
+    assert len(table.findall('w:tr',NS))==10
+    assert 'Software Depot Size:' in ''.join(table.itertext())
 
 
 @pytest.mark.parametrize('source', ['directory', 'depot'])

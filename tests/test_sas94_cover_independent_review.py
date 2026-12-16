@@ -88,8 +88,11 @@ def test_expansion_preserves_all_names_typography_and_unique_word_identifiers(ex
     assert [text_of(node) for node in products] == names
     prototypes = cover_nodes(original)
     for index, paragraph in enumerate(products):
-        prototype = prototypes[index] if index < len(prototypes) else prototypes[0]
-        assert etree.tostring(paragraph.find('w:pPr', NS)) == etree.tostring(prototype.find('w:pPr', NS))
+        prototype = deepcopy(prototypes[index] if index < len(prototypes) else prototypes[0])
+        for size in prototype.xpath('.//w:sz | .//w:szCs', namespaces=NS):
+            size.set(W + 'val', '18')
+        assert set(paragraph.xpath('.//w:sz/@w:val', namespaces=NS)) == {'18'}
+        assert etree.tostring(paragraph.find('w:pPr', NS), method='c14n', exclusive=True) == etree.tostring(prototype.find('w:pPr', NS), method='c14n', exclusive=True)
         assert not paragraph.xpath('./w:pPr/w:keepNext[not(@w:val="0" or @w:val="false")]', namespaces=NS)
         assert paragraph.xpath('.//w:rFonts/@w:ascii', namespaces=NS) == prototype.xpath('.//w:rFonts/@w:ascii', namespaces=NS)
     assert not paragraph_id_issues(parts)

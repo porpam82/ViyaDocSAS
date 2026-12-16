@@ -355,7 +355,7 @@ def revise_product_folders(bundle, base_docx, output_docx):
         if i not in changed and before[a:b] != final[c:d]:
             raise ValueError('Content outside Product Bundle folders changed.')
     parts['word/document.xml'] = final; output.parent.mkdir(parents=True, exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     return {'document': str(output.resolve()), 'page_mapping': mapping(resolver),
             'validation': {'status': 'passed', 'hosts': checks, 'changed_original_body_indices': changed,

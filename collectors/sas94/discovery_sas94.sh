@@ -1537,7 +1537,8 @@ resource_media_folders() {
     case $rm_id in [!A-Za-z0-9]*|*[!A-Za-z0-9_-]*) continue;; esac
     [ "${#rm_id}" -le 64 ] && readable_dir "$rm_dir" || continue
     for rm_name in "$2" "$3"; do
-      readable_file "$rm_dir/$rm_name" && report_file_allowed "$rm_dir/$rm_name" || continue
+      [ -e "$rm_dir/$rm_name" ] || [ -L "$rm_dir/$rm_name" ] || continue
+      report_file_allowed "$rm_dir/$rm_name" || continue
       printf '%s\n' "$rm_id" >> "$ri/folders"
       break
     done
@@ -1545,12 +1546,12 @@ resource_media_folders() {
 }
 
 resource_depot() {
-  readable_dir "$1/order_data" || return
+  readable_dir "$1/order_data" || { [ "$FILE_CONTENT" = original ] && readable_dir "$1/install_doc"; } || return
   while IFS= read -r rd_id; do
     for rd_xml in "$1/order_data/$rd_id/order.xml" "$1/order_data/$rd_id/order_ext.xml"; do
       resource_probe "$rd_xml" xml || continue
       if [ "$(resource_unique media "$ri/probe")" = "$rd_id" ]; then
-        printf '%s\n' "$1" >> "$ri/depots"
+        printf '%s\n' "$1" >> "$rd_target"
         return
       fi
     done
@@ -1558,10 +1559,14 @@ resource_depot() {
   # Without an XML match, restrict this child to the commercial files.
   # Do not enable SID, Plan or occupancy probes on a folder name alone.
   [ "$FILE_CONTENT" = original ] || return
+  if [ ! -s "$ri/media-orders" ]; then
+    printf '%s\n' "$1" >> "$ri/media-only"
+    return
+  fi
   while IFS= read -r rd_id; do
     for rd_file in "$1/order_data/$rd_id/order.xml" "$1/order_data/$rd_id/order_ext.xml" \
                    "$1/install_doc/$rd_id/soi.html" "$1/install_doc/$rd_id/ordersummary.html"; do
-      readable_file "$rd_file" && report_file_allowed "$rd_file" || continue
+      [ -e "$rd_file" ] || [ -L "$rd_file" ] || continue
       printf '%s\n' "$1" >> "$ri/media-only"
       return
     done
@@ -1570,20 +1575,23 @@ resource_depot() {
 
 resource_media_path() {
   rd_path=${1%/}
+  rd_target=$ri/${2:-depots}
   case "$OUTPUT_ROOT/" in "$rd_path/"*) rd_path=;; esac
   if [ -n "$rd_path" ] && [ "$rd_path" != / ] && readable_dir "$rd_path"; then
     if readable_dir "$rd_path/order_data"; then
-      printf '%s\n' "$rd_path" >> "$ri/depots"
+      printf '%s\n' "$rd_path" >> "$rd_target"
+    elif [ "$FILE_CONTENT" = original ] && readable_dir "$rd_path/install_doc"; then
+      printf '%s\n' "$rd_path" >> "$ri/media-only"
     else
-      rd_parent=no rd_count=0
-      for rd_child in "$rd_path"/*/order_data; do
+      rd_parent=no
+      for rd_child in "$rd_path"/*/order_data "$rd_path"/*/install_doc; do
         readable_dir "$rd_child" || continue
-        rd_parent=yes rd_count=$((rd_count+1)) rd_only=${rd_child%/order_data}
-        resource_depot "$rd_only"
+        case $rd_child in */install_doc)
+          [ "$FILE_CONTENT" = original ] && ! readable_dir "${rd_child%/*}/order_data" || continue;;
+        esac
+        rd_parent=yes
+        resource_depot "${rd_child%/*}"
       done
-      if [ "$FILE_CONTENT" = original ] && [ ! -s "$ri/media-orders" ] && [ "$rd_count" = 1 ]; then
-        printf '%s\n' "$rd_only" >> "$ri/media-only"
-      fi
       if [ "$rd_parent" = no ] && [ -n "$DEPOT" ]; then MEASURE_DEPOT=$DEPOT; fi
     fi
   fi
@@ -1658,19 +1666,31 @@ discover_installation_resources() {
   if [ -n "$DEPOT" ]; then
     resource_media_path "$DEPOT"
   elif [ "$OFFLINE" = no ]; then
+    : > "$ri/checked-media"
     for rk in sas.startup.location lastssddir startuplocation; do
-      resource_media_path "$(resource_unique "$rk" "$ri/hints")"
+      rd_hint=$(resource_unique "$rk" "$ri/hints")
+      printf '%s\n' "$rd_hint" >> "$ri/checked-media"
+      resource_media_path "$rd_hint"
       [ ! -s "$ri/depots" ] || break
     done
+    # Other distinct installation hints can supply commercial files only.
+    # Keep the existing priority and ambiguity rules for SID, Plan and du.
+    if [ "$FILE_CONTENT" = original ]; then
+      awk -F '\t' 'NR==FNR {seen[$0]=1; next}
+        $1 ~ /^(sas[.]startup[.]location|lastssddir|startuplocation)$/ && !seen[$2]++ {print $2}' \
+        "$ri/checked-media" "$ri/hints" > "$ri/other-media"
+      while IFS= read -r rd_hint; do
+        resource_media_path "$rd_hint" media-only
+      done < "$ri/other-media"
+    fi
   fi
   sort -u "$ri/depots" "$ri/media-only" > "$ri/media-depots"
-  if [ "$FILE_CONTENT" = original ] && [ ! -s "$ri/media-orders" ]; then
-    rd_single=$(awk 'END{if(NR==1) print}' "$ri/media-depots")
-    if [ -n "$rd_single" ]; then
-      resource_media_folders "$rd_single/order_data" order.xml order_ext.xml
-      resource_media_folders "$rd_single/install_doc" soi.html ordersummary.html
-      sort -u "$ri/folders" > "$ri/media-orders"
-    fi
+  if [ "$FILE_CONTENT" = original ] && [ ! -s "$ri/orders" ]; then
+    while IFS= read -r rd_media; do
+      resource_media_folders "$rd_media/order_data" order.xml order_ext.xml
+      resource_media_folders "$rd_media/install_doc" soi.html ordersummary.html
+    done < "$ri/media-depots"
+    sort -u "$ri/folders" > "$ri/media-orders"
   fi
   if [ -s "$ri/depots" ]; then
     MEASURE_DEPOT=$(awk 'NR==1{v=$0} END{if(NR==1) print v}' "$ri/depots")
@@ -1692,6 +1712,20 @@ discover_installation_resources() {
   AUTO_PLAN=$(awk -F '\t' '!rank || $1<rank {rank=$1; p=$2; conflict=0} $1==rank && p!=$2 {conflict=1} END{if(!conflict) print p}' "$ri/plans")
 }
 
+commercial_source() {
+  if ! report_file_allowed "$1" "$2"; then
+    event installation_resources not_applicable commercial_source_excluded "$1"
+  elif readable_file "$1"; then
+    process_file "$1" "$2" "$3" all "$4"
+  elif ! absolute_safe "$1"; then
+    event installation_resources not_available commercial_source_unsafe_or_link "$1"
+  elif [ -e "$1" ]; then
+    event installation_resources not_available commercial_source_unreadable_or_not_regular "$1"
+  elif [ "$FILE_CONTENT" = original ]; then
+    event installation_resources not_available "not_found_within_selected_roots_and_bounds;optional" "$1"
+  fi
+}
+
 collect_installation_resources() {
   [ -d "$ri" ] || return
   if [ -n "$MEASURE_DEPOT" ] && [ "$OFFLINE" = no ]; then
@@ -1709,18 +1743,22 @@ collect_installation_resources() {
       readable_file "$rf" && process_file "$rf" xml registry_xml all
     done
     while IFS= read -r ro; do
-      for rf in "$rh"/SASDeploymentManager/*/order_data/"$ro"/order.xml "$rh"/SASDeploymentManager/*/order_data/"$ro"/order_ext.xml; do
-        readable_file "$rf" && process_file "$rf" commercial local_order all "$ro"
+      for rd_local in "$rh"/SASDeploymentManager/*/order_data; do
+        readable_dir "$rd_local" || continue
+        for rf in "$rd_local/$ro/order.xml" "$rd_local/$ro/order_ext.xml"; do
+          commercial_source "$rf" commercial local_order "$ro"
+        done
       done
     done < "$ri/media-orders"
   done < "$ri/homes"
   while IFS= read -r rd; do
     while IFS= read -r ro; do
+      if [ ! -s "$ri/orders" ] && [ ! -d "$rd/order_data/$ro" ] && [ ! -d "$rd/install_doc/$ro" ]; then continue; fi
       for rf in "$rd/order_data/$ro/order.xml" "$rd/order_data/$ro/order_ext.xml"; do
-        readable_file "$rf" && process_file "$rf" commercial depot_order all "$ro"
+        commercial_source "$rf" commercial depot_order "$ro"
       done
       for rf in "$rd/install_doc/$ro/soi.html" "$rd/install_doc/$ro/ordersummary.html"; do
-        readable_file "$rf" && process_file "$rf" order_summary depot_summary all "$ro"
+        commercial_source "$rf" order_summary depot_summary "$ro"
       done
     done < "$ri/media-orders"
   done < "$ri/media-depots"
@@ -1861,6 +1899,34 @@ confirm_discovered_components() {
   fi
 }
 
+collect_grid_licence() {
+  # Only literal settings in already selected, bounded Grid snapshots. Do
+  # not follow paths in offline input or execute a command to resolve them.
+  [ "$FILE_CONTENT" = original ] && [ "$OFFLINE" = no ] || return 0
+  for gl_key in LSF_LICENSE_FILE JS_LICENSE_FILE; do
+    gl_paths=$S94_PRIVATE/$gl_key
+    [ -s "$gl_paths" ] || continue
+    gl_path=$(sort -u "$gl_paths" | awk 'NR==1{p=$0} END{if(NR==1)print p}')
+    if [ -z "$gl_path" ]; then
+      event grid_licence partial conflicting_or_unsupported_configured_paths "$gl_key"
+      return
+    fi
+    case $gl_path in
+      /proc/*|/sys/*|/dev/*|/run/*|*/.ssh/*|*/.gnupg/*|"$OUTPUT_ROOT"/*|"$S94_PRIVATE"/*)
+        event grid_licence not_applicable restricted_configured_source "$gl_key"; return;;
+    esac
+    if ! absolute_safe "$gl_path" || ! report_file_allowed "$gl_path" lsf_license; then
+      event grid_licence not_applicable unsafe_or_excluded_configured_source "$gl_key"
+    else
+      process_file "$gl_path" lsf_license configured_grid_licence grid
+    fi
+    return
+  done
+  if [ -f "$S94_PRIVATE/grid-configuration" ]; then
+    event grid_licence not_available no_local_configured_licence_path
+  fi
+}
+
 collect_discovered_files() {
   # Read startup controllers and service controls before general configuration consumes
   # the byte budget. Discovery limits and the same symlink/permission policy apply.
@@ -1871,6 +1937,15 @@ collect_discovered_files() {
       process_file "$cf_path" "$cf_parser" "$cf_rule" "$cf_roles"
     fi
   done < "$S94_PRIVATE/startup-plan"
+  if [ "$FILE_CONTENT" = original ] && [ "$OFFLINE" = no ]; then
+    while IFS="$TAB" read -r cf_path cf_parser cf_rule cf_roles cf_id cf_type cf_root; do
+      case $cf_parser:$cf_path in grid:*/lsf.conf|grid:*/js.conf) ;; *) continue;; esac
+      if [ "$INCLUDE_ADDITIONAL" = yes ] || selected_role_applies "$cf_roles"; then
+        process_file "$cf_path" "$cf_parser" "$cf_rule" "$cf_roles"
+      fi
+    done < "$S94_PRIVATE/discovery-plan"
+    collect_grid_licence
+  fi
   while IFS="$TAB" read -r cf_path cf_parser cf_rule cf_roles cf_id cf_type cf_root; do
     [ -n "$cf_path" ] || continue
     if [ "$INCLUDE_ADDITIONAL" = yes ] || selected_role_applies "$cf_roles"; then

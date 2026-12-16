@@ -1,4 +1,4 @@
-"""Original template page 9: supplied licences, grouped by order/site/platform."""
+"""Original template page 9, order sites with attributed field-level fallbacks."""
 from collections import Counter
 from copy import deepcopy
 from datetime import date
@@ -17,17 +17,24 @@ from .template import DEFAULT_TEMPLATE, load_contract, normalize_field
 
 MISSING = 'To be confirmed'
 FIELDS = {
-    'site_name': 'SID SITEINFO NAME; retain the licensed site name, not the customer/project label.',
-    'technical_support_site_number': 'SID SITEINFO SITE; never substitute a contract-site identifier.',
+    'site_name': 'One identified order site. Prefer its optional mail and commercial name before the SID or verified session.',
+    'technical_support_site_number': 'Technical support identifier only, scoped to this site and order.',
     'contracts_site_number': 'Explicit contract-site identifier from an attributed order/site answer or matching commercial evidence; never SID SITE or plan SiteID.',
-    'expiration_date': 'SID EXPIRE, displayed as DDMMMYYYY with English month abbreviations.',
-    'operating_system': 'SID OSNAME licensed platform; expand recognised codes, without substituting the measured Linux distribution.',
-    'internal_reference': 'Installed SAS release and media ship_event matched to this licence order, using registry.xml and order.xml.',
-    'products[].name': 'Names in this SID tletter.txt / collected supplied-licence product inventory; retain source order and deduplicate within this order/site/platform only.',
+    'expiration_date': 'Commercial site expiry, then matching SID or eligible SAS session, displayed as DDMMMYYYY.',
+    'operating_system': 'Licensed platform from the same technical site. Expand recognised codes.',
+    'internal_reference': 'Explicit matching commercial release reference, otherwise installed SAS release and media ship_event matched to this licence order, using registry.xml and order.xml.',
+    'products[].name': 'Explicit licensed products by order, site, platform and family. SETINIT only fills absent SAS product lists.',
 }
 PLATFORMS = {'LIN X64': 'Linux for x64', 'LINUX X86-64': 'Linux for x64',
              'LINUX_X86-64': 'Linux for x64', 'LINUX FOR X64': 'Linux for x64',
              'WX64': 'Microsoft Windows for x64', 'WINDOWS X64': 'Microsoft Windows for x64'}
+
+
+def platform_key(value):
+    key = (value or '').replace('®', '').upper()
+    if key == 'WX64_WKS':
+        return 'MICROSOFT WINDOWS WORKSTATION FOR X64'
+    return PLATFORMS.get(key, key).upper()
 
 
 def deployment_orders(resolver, host=None):
@@ -61,19 +68,91 @@ def deployment_orders(resolver, host=None):
     return result
 
 
+def without_foundation(resolver, host):
+    """Return evidence of absence only for a current, host-bound inventory."""
+    from .registry_details import MARKER
+    from .report import ACCEPTED
+    if not host:
+        return []
+    products = [p for p in resolver.rows('products', host)
+                if p.get('status') in ACCEPTED and p.get('evidence_class') == 'installation_registry']
+    if not products or any(p.get('derivation') != MARKER or p.get('product_id') == 'base'
+                           or p.get('name') == 'Base SAS' for p in products):
+        return []
+    paths = {'sas.root', 'sas.root_directory', 'configuration.SASROOT', 'sas.executable',
+             'sas.paths.executable', 'sas.config_file', 'sas.paths.batch_config',
+             'sas.paths.foundation_config', 'sas.paths.foundation_nls_config'}
+    if any(resolver.same_host(f.get('scope', {}).get('host'), host)
+           and f.get('evidence_class') not in {'planned_configuration', 'software_order'}
+           and (f.get('status') == 'conflict' or f.get('status') in ACCEPTED and f.get('value'))
+           for f in resolver.facts_by_key(paths)):
+        return []
+    return products
+
+
 def is_lsf_sid(row):
     """Distinguish the distribution family only after validating a supplied row."""
     path = (row.get('source') or {}).get('path') or ''
-    return (row.get('evidence_class') == 'supplied_license'
-            and bool(re.match(r'LSF[0-9]+_', Path(path).name, re.I)))
+    if row.get('evidence_class') != 'supplied_license':
+        return False
+    if row.get('license_family'):
+        return row['license_family'].upper() == 'LSF'
+    return bool(re.match(r'LSF[0-9]+_', Path(path).name, re.I))
+
+
+def configured_license_records(raw):
+    """Keep distinct feature records. A tletter date never dates a licence."""
+    lines = raw.decode('ascii', 'replace').splitlines()
+    # The independent SAS product letter cannot provide LSF feature validity.
+    lines = lines[:next((i for i, line in enumerate(lines)
+                         if re.fullmatch(r'\s*\$_Filename\s*=\s*tletter\.txt\s*', line, re.I)), len(lines))]
+    families = {line.partition('=')[2].strip().upper() for line in lines
+                if re.match(r'^\s*License_prod\s*=', line, re.I)}
+    months = 'JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split()
+    for line, text in enumerate(lines, 1):
+        feature = re.fullmatch(r'\s*(FEATURE|INCREMENT)\s+([\w.+-]+)\s+([\w.-]+)\s+[0-9.]+\s+'
+                               r'(permanent|\d{1,2}-[a-z]{3}-\d{4})\s*', text, re.I | re.ASCII)
+        if feature:
+            product, vendor, expiry = feature.group(2, 3, 4)
+            if not (vendor.lower() in {'lsf', 'lsf_ld'} or
+                    vendor.lower() == 'platform' and product.upper().startswith('LSF')):
+                continue
+            record = dict(kind=feature[1].upper(), family='LSF', product=product, vendor=vendor)
+        elif families == {'LSF'}:
+            if re.fullmatch(r'\s*License_prod\s*=\s*LSF\s*', text, re.I):
+                yield dict(kind='License_prod', family='LSF', product='LSF'), line
+                continue
+            declared = re.fullmatch(r"[\s;]*EXPIRE\s*=\s*'(\d{1,2}[A-Z]{3}\d{4})'D\s*;?\s*", text, re.I)
+            if not declared:
+                continue
+            record = dict(kind='EXPIRE', family='LSF')
+            expiry = declared[1]
+        else:
+            continue
+        if expiry.lower() == 'permanent':
+            record['permanent'] = True
+        else:
+            value = expiry.upper().replace('-', '')
+            try:
+                record['expiry_date'] = date(int(value[-4:]), months.index(value[-7:-4])+1,
+                                             int(value[:-7])).isoformat()
+            except ValueError:
+                continue
+        yield record, line
 
 
 def _license_key(row):
     key = tuple(row.get(k) for k in ('order_number', 'site_number', 'platform'))
     source = (row.get('source') or {}).get('source_id')
     if row.get('evidence_class') == 'sas_session':
-        return key + ('runtime', row.get('scope', {}).get('host'), source)
-    return key + ('LSF' if is_lsf_sid(row) else 'SAS',) + (() if all(key) else (source,))
+        scope = row.get('scope') or {}
+        return key + ('runtime', scope.get('host'), source, scope.get('component'),
+                      scope.get('configuration_root'), scope.get('level'))
+    if is_lsf_sid(row):
+        ref = row['source']
+        digest = (ref.get('sanitized_from') or ref).get('sha256')
+        return key + ('LSF', digest if ref.get('hash_basis') == 'source_content' and digest else source)
+    return key + ('SAS',) + (() if all(key) else (source,))
 
 
 def supplied_licenses(resolver, orders, rows=None):
@@ -86,14 +165,43 @@ def supplied_licenses(resolver, orders, rows=None):
             and (not numbers or r.get('order_number') in numbers)]
 
 
+def selected_sid(resolver, host, order):
+    """Require the installation's literal path and the same machine's verified file."""
+    from .capture_scope import same_capture
+    from .installation_distribution import DistributionData
+    data = DistributionData(resolver)
+    selection = data.pick({'sas.sid_file', 'configuration.SAS_INSTALLATION_DATA'}, host,
+                          {'file_configuration', 'recorded_configuration', 'manual_user', 'operator_assertion'})
+    path = selection.get('value')
+    if not isinstance(path, str) or not path.startswith('/') or '..' in Path(path).parts:
+        return [], selection
+    sources = {s['id']: s for s in resolver.bundle.get('sources', [])}
+    matched = []
+    for row in resolver.rows('licenses'):
+        ref = row.get('source') or {}
+        src = sources.get(ref.get('source_id'))
+        if (src and src.get('path') == ref.get('path') == path and resolver.same_host(src.get('collection_host'), host)
+                and src.get('hash_basis') == ref.get('hash_basis') == 'source_content'
+                and any(same_capture(row, {'source': s}, sources) for s in selection['sources'])
+                and ref.get('sha256') == src.get('sha256')
+                and re.fullmatch('[a-f0-9]{64}', ref.get('sha256') or '')
+                and row.get('evidence_class') == 'supplied_license' and row.get('status') in data.accepted
+                and row.get('order_number') == order and row.get('site_number')):
+            matched.append(row)
+    return matched, selection
+
+
 def supplied_products(resolver):
-    orders = deployment_orders(resolver)
-    products = resolver.rows('licensed_products')
-    if not orders or not resolver.rows('licenses'):
-        return products
-    selected = {(r['source']['source_id'], r.get('site_number')) for r in supplied_licenses(resolver, orders)
-                if (r.get('source') or {}).get('source_id')}
-    return [r for r in products if ((r.get('source') or {}).get('source_id'), r.get('site_number')) in selected]
+    """The same complete commercial catalogue used in the site tables."""
+    model = LicenseData(resolver)
+    result = []
+    for group in model.report_groups:
+        records = model.products(group)
+        for product in records:
+            if product.get('value') or product.get('status') == 'conflict' or len(records) > 1:
+                result.append(dict(product, name=product.get('value'), site_number=group.get('site_number'),
+                                   evidence_class=next(iter(product.get('evidence_classes', [])), None)))
+    return result
 
 
 class LicenseData:
@@ -104,49 +212,220 @@ class LicenseData:
             key = _license_key(row)
             grouped.setdefault(key, []).append(row)
         self.groups = [dict(rows[0], _license_rows=rows) for rows in grouped.values()]
-        self.report_groups = supplied_licenses(resolver, deployment_orders(resolver), self.groups)
-        runtime = [g for g in self.groups if g.get('evidence_class') == 'sas_session']
-        self.report_groups = runtime + self.report_groups
+        orders = deployment_orders(resolver)
+        self.runtime = [g for g in self.groups if g.get('evidence_class') == 'sas_session'
+                        and not without_foundation(resolver, g.get('scope', {}).get('host'))]
+        # Preserve unfiltered technical and installation-order evidence separately.
+        self.catalog = {s['id']: s for s in resolver.bundle.get('sources', [])}
+        for runtime in self.runtime:
+            link = self._installation(runtime)
+            if link:
+                runtime['_installation'] = link
+        from .commercial_licences import combine_sites, letter_index
+        self.letters = letter_index(resolver, self.catalog)
+        from .environment_licences import applicable
+        self.media_groups = self._order_sites([dict(g, _fields={}) for g in
+                                                supplied_licenses(resolver, orders, self.groups)])
+        commercial = combine_sites(self, self._order_sites(applicable(self)))
+        self.report_groups = [g for g in commercial if not is_lsf_sid(g)]
+        self.support_groups = self.report_groups
+
+    def _installation(self, row):
+        from .capture_scope import same_capture
+        from .general_summary import SummaryData
+        from .report import ACCEPTED
+        host = row.get('scope', {}).get('host')
+        if not host or row.get('status') not in ACCEPTED or not row.get('site_number'):
+            return
+        site = SummaryData(self.resolver).installation_site(host)
+        homes = {Path(ref['path']).parent for ref in site['sources']
+                 if ref.get('path', '').endswith('/install.properties')
+                 and same_capture(row, {'source': ref}, self.catalog)}
+        if len(homes) != 1:
+            return
+        installed = [f for f in deployment_orders(self.resolver, host)
+                     if f['evidence_class'] == 'installation_registry']
+        if (len({f['value'] for f in installed}) == 1
+                and all(f['status'] in ACCEPTED and same_capture(row, f, self.catalog)
+                        and Path(f['source'].get('path', '')).parent.parent in homes for f in installed)
+                and row.get('order_number') in (None, installed[0]['value'])):
+            link = dict(order=installed[0]['value'], site=site, registry=installed)
+            if site['value'] == row['site_number']:
+                return link
+            # A replacement site requires an independently matching current
+            # session and local SID. The previous installation site alone
+            # cannot establish the replacement or the release association.
+            if row.get('site_name') and row.get('expiry_date'):
+                row['_replacement_home'] = link
+
+    def _order_sites(self, result):
+        from .report import ACCEPTED
+
+        def matches(group, fields):
+            return (group.get('order_number') == fields.get('order_number')
+                    and group.get('site_number') == fields.get('site_number')
+                    and (not fields.get('platform') or platform_key(group.get('platform')) == platform_key(fields['platform']))
+                    and (not fields.get('family') or fields['family'] == ('LSF' if is_lsf_sid(group) else 'SAS')))
+
+        fields_by_site = self.resolver.facts_by_key({'inventory.order_site_field'})
+        # An explicit site identity conflict disqualifies the whole block,
+        # including its higher-priority products, before resolving any field.
+        from .commercial_licences import normalized
+        conflicting = set()
+        for fact in fields_by_site:
+            fields = fact.get('value')
+            if not isinstance(fields, dict) or fields.get('field') != 'site_name' or not fields.get('value'):
+                continue
+            for group in result:
+                if '_bindings' not in group or not matches(group, fields):
+                    continue
+                anchors = group.get('_fallbacks') or (group['_license_rows'] if group['_bindings'] else [])
+                if any(r.get('site_name') and normalized(r['site_name']) != normalized(fields['value'])
+                       for r in anchors):
+                    conflicting.add((fact['source']['source_id'], id(group)))
+        summary = self.resolver.facts_by_key({'software_order.expiration_date'})
+        for fact in [*fields_by_site, *summary]:
+            if fact.get('status') not in ACCEPTED or fact.get('evidence_class') != 'software_order':
+                continue
+            ref = fact.get('source') or {}
+            source = self.catalog.get(ref.get('source_id'), {})
+            if not ref.get('sha256') or source.get('sha256') != ref['sha256'] or source.get('path') != ref.get('path'):
+                continue
+            mail = source.get('parser') == 'sas_order_email'
+            fields = fact['value']
+            priority = 0 if mail else 2 if Path(source['path']).name.lower() == 'soi.html' else 3
+            if fact['key'] == 'software_order.expiration_date':
+                context = fact.get('order_context', {})
+                sites = context.get('technical_support_sites', [])
+                if not mail or len(sites) != 1:
+                    continue
+                scopes = {(f['value'].get('platform'), f['value'].get('family')) for f in fields_by_site
+                          if f['source']['source_id'] == source['id'] and isinstance(f['value'], dict)}
+                if len(scopes) > 1:
+                    continue
+                platform_name, family = next(iter(scopes), (None, None))
+                fields = dict(platform=platform_name, family=family, order_number=context.get('order_number'),
+                              site_number=sites[0], field='expiry_date', value=fact['value'])
+                priority = 1
+            if (not isinstance(fields, dict) or not fields.get('order_number') or not fields.get('site_number')
+                    or fields.get('field') not in {'site_number','site_name','product','platform','expiry_date','internal_reference'}
+                    or not fields.get('value')):
+                continue
+            from .environment_licences import in_scope
+            if not in_scope(self, fact, source) or not in_scope(self, fields, {}):
+                continue
+            candidates = [g for g in result if matches(g, fields) and (source['id'], id(g)) not in conflicting]
+            if not candidates:
+                continue
+            # A commercial block can name both SAS and LSF files. Only
+            # identity, platform and release are shared across those families.
+            files = fields.get('license_files', [])
+            if files:
+                candidates = [g for g in candidates if any(
+                    Path(r['source']['path']).name in files
+                    or r.get('evidence_class') == 'software_order' and r['source']['source_id'] == source['id']
+                    for r in g['_license_rows'] + g.get('_media_rows', []))]
+            if (len(candidates) == 2 and not files and not fields.get('family')
+                    and len({is_lsf_sid(g) for g in candidates}) == 2):
+                primary = next(g for g in candidates if not is_lsf_sid(g))
+                shared = primary.setdefault('_shared_fields', {}).setdefault(fields['field'], {})
+                shared.setdefault(priority, []).append((fields['value'], fact))
+            for group in candidates:
+                if is_lsf_sid(group):
+                    shared = files and fields['field'] in {'site_number', 'site_name', 'platform', 'internal_reference'}
+                    explicit = fields.get('family') == 'LSF'
+                    if not (shared or explicit):
+                        continue
+                peers = [g for g in candidates if is_lsf_sid(g) == is_lsf_sid(group)]
+                if len(peers) == 1 and (len(candidates) == 1 or files or fields.get('family')):
+                    bucket = group['_fields'].setdefault(fields['field'], {})
+                    bucket.setdefault(priority, []).append((fields['value'], fact))
+        return result
+
+    @staticmethod
+    def _commercial(row, column):
+        from .report import _source_record
+        groups = row.get('_fields', {}).get(column)
+        if not groups:
+            return []
+        rows = groups[min(groups)]
+        values = {}
+        from .commercial_licences import normalized
+        display = {}
+        for value, fact in rows:
+            key = normalized(value) if column == 'product' else value
+            display.setdefault(key, value)
+            values.setdefault(key, []).append(fact)
+        if column == 'product':
+            by_source = {}
+            for value, fact in rows:
+                by_source.setdefault(fact['source']['source_id'], set()).add(normalized(value))
+            if any(names != set(values) for names in by_source.values()):
+                return [missing('Commercial product lists disagree within this site.', 'conflict')]
+        if len(values) > 1 and column != 'product':
+            return [missing('Commercial observations disagree within this site.', 'conflict')]
+        return [_source_record(display[value], facts, derivation='Matching commercial technical-site field.')
+                for value, facts in values.items()]
+
+    def lsf_location(self, host):
+        """Configuration evidence only. A matching Process Manager path corroborates LSF."""
+        from .capture_scope import same_capture
+        from .component_scope import retained_configuration
+        from .key_configuration import absolute
+        from .report import _source_record
+        files = {'configuration.LSF_LICENSE_FILE': 'lsf.conf', 'configuration.JS_LICENSE_FILE': 'js.conf'}
+        catalog = {s['id']: s for s in self.resolver.bundle.get('sources', [])}
+        lsf, js = [], []
+        for fact in self.resolver.facts_by_key(files):
+            ref = fact.get('source') or {}
+            source = catalog.get(ref.get('source_id'), {})
+            path = ref.get('path', '')
+            if (fact.get('evidence_class') == 'file_configuration'
+                    and self.resolver.same_host(fact.get('scope', {}).get('host'), host)
+                    and self.resolver.same_host(source.get('collection_host'), host)
+                    and re.fullmatch('[a-f0-9]{64}', ref.get('sha256') or '')
+                    and Path(path).name == files[fact['key']] and not retained_configuration(path)
+                    and source.get('path') == path and source.get('sha256') == ref.get('sha256')
+                    and ref.get('hash_basis') == 'source_content' and ref.get('line')):
+                (lsf if files[fact['key']] == 'lsf.conf' else js).append(fact)
+        if not lsf:
+            return missing('No local LSF licence configuration.')
+        path = lsf[0]['value']
+        if not absolute(path) or any(f['status'] != 'confirmed' or f['value'] != path for f in lsf):
+            return missing('Unresolved LSF licence configuration.', 'conflict')
+        refs = [f for f in js if f['status'] == 'confirmed' and f['value'] == path
+                and any(same_capture(f, location, catalog) for location in lsf)]
+        result = _source_record(path, [*lsf, *refs], derivation='Configured LSF licence path only.')
+        records = []
+        for fact in self.resolver.facts_by_key({'inventory.lsf_license_records'}):
+            ref = fact.get('source') or {}
+            source = catalog.get(ref.get('source_id'), {})
+            if (fact.get('status') == 'confirmed' and fact.get('evidence_class') == 'file_configuration'
+                    and self.resolver.same_host(fact.get('scope', {}).get('host'), host)
+                    and self.resolver.same_host(source.get('collection_host'), host)
+                    and source.get('path') == ref.get('path') == path and ref.get('line')
+                    and source.get('sha256') == ref.get('sha256') and ref.get('hash_basis') == 'source_content'
+                    and any(same_capture(fact, location, catalog) for location in lsf)):
+                records.append(_source_record(fact['value'], fact))
+        # A supplied file can be a copy, but matching site/order metadata is
+        # insufficient. Compare original digests even when redactions differ.
+        def original_hash(ref):
+            return (ref.get('sanitized_from') or ref).get('sha256')
+        hashes = {original_hash(s) for record in records for s in record['sources']}
+        copies = [row['source'] for row in self.resolver.rows('licenses') if is_lsf_sid(row)
+                  and row['source'].get('hash_basis') == 'source_content'
+                  and original_hash(row['source']) in hashes
+                  and any(same_capture(row, location, catalog) for location in lsf)]
+        return dict(result, configured_records=records, matching_supplied_sources=copies)
 
     def describe_block(self, node, row):
-        """Keep SID entitlements and SETINIT observations visibly source-specific."""
-        from .report import NS
-        from .software_order import hide_site_rows
-        hide_site_rows(node, license_block=True)
-        kind = row.get('evidence_class')
-        if kind not in {'sas_session', 'supplied_license'}:
-            return
-        runtime = kind == 'sas_session'
+        """Repeat the template heading and table for each commercial site."""
         if node.tag.endswith('}p'):
-            prefix = 'Information for Tech Support site - '
-            if text_of(node).startswith(prefix):
-                label = 'Runtime products (PROC SETINIT)' if runtime else 'Supplied entitlement (SID)'
-                if is_lsf_sid(row):
-                    label = 'LSF ' + label
-                if not runtime and any(g.get('evidence_class') == 'sas_session' for g in self.report_groups):
-                    label = 'Supplementary — ' + label
-                if runtime and len(self.resolver.hosts) > 1:
-                    from .installation_distribution import DistributionData
-                    host = row.get('scope', {}).get('host')
-                    name = DistributionData(self.resolver).hostname(host).get('value') if host else None
-                    if name:
-                        label += ' — ' + name
-                replace_range(node, 0, len(prefix), label + ' — Tech Support site ')
-                from .report import keep_heading
-                keep_heading(node)
-            return
-        # A session cannot supply the commercial order or contract reference.
-        # Suppress common details only for a unique matching supplied group.
-        if runtime:
-            attributes = ('site_name', 'site_number', 'platform', 'expiry_date')
-            identity = [self.value(row, k).get('value') for k in attributes]
-            matching = [group for group in self.report_groups if group.get('evidence_class') == 'supplied_license'
-                        and not is_lsf_sid(group) and all(identity) and [self.value(group,k).get('value') for k in attributes] == identity]
-            for tr in node.findall('w:tr', NS):
-                label = text_of(tr.find('w:tc', NS)).strip().rstrip(':')
-                if (len(matching) == 1 and label in {'Site Name', 'Tech Support Site Number', 'Expiration Date', 'Operating System'}
-                        or label == 'Internal Reference'):
-                    node.remove(tr)
+            from .report import keep_heading
+            keep_heading(node)
+        else:
+            from .software_order import hide_site_rows
+            hide_site_rows(node, license_block=True)
 
     def group(self, row):
         if row.get('_license_rows'):
@@ -156,37 +435,73 @@ class LicenseData:
     def value(self, row, column):
         from .report import ACCEPTED, _source_record
         rows = self.group(row).get('_license_rows', [row])
-        if any(r.get('status', 'confirmed') not in ACCEPTED or r.get(column) in (None, '') for r in rows):
-            return missing('The licence field is missing or unvalidated in at least one supplied observation.')
+        if any(r.get('status', 'confirmed') not in ACCEPTED for r in rows):
+            return missing('The licence observation is unvalidated.', 'conflict')
+        rows = [r for r in rows if r.get(column) not in (None, '')]
+        if not rows:
+            return missing('No populated licence field for this group.')
         values = {str(r[column]) for r in rows}
         if len(values) != 1:
             return missing('Supplied files disagree for the same order/site/platform; resolve the renewal or source selection.', 'conflict')
-        return _source_record(next(iter(values)), [dict(r, source=r.get('field_sources', {}).get(column) or r.get('source')) for r in rows])
+        evidence = [dict(r, source=r.get('field_sources', {}).get(column) or r.get('source')) for r in rows]
+        return _source_record(next(iter(values)), evidence + row.get('_bindings', []))
 
     def products(self, row):
         from .report import ACCEPTED, _source_record
         group = self.group(row)
         observations = group.get('_license_rows', [row])
-        if len({r.get('expiry_date') for r in observations}) > 1 or any(r.get('status', 'confirmed') not in ACCEPTED for r in observations):
+        commercial = self._commercial(group, 'product')
+        if commercial and (min(group['_fields']['product']) <= 2 or not group.get('_letter')):
+            return commercial
+        if group.get('_letter_conflict'):
+            return [missing('Incompatible commercial letter inventories for the same site.', 'conflict')]
+        if group.get('_letter'):
+            from .commercial_licences import normalized
+            names = {}
+            for product in group['_letter']:
+                name = ' '.join(product['name'].split())
+                names.setdefault(normalized(name), (name, []))[1].append(dict(product,
+                    source=product.get('field_sources', {}).get('name') or product['source']))
+            result = [_source_record(name, rows, derivation='Commercial SID letter product.') for name, rows in names.values()]
+            sources = {r['source']['source_id'] for r in observations}
+            if any(p.get('source', {}).get('source_id') in sources and p.get('site_number') == row.get('site_number')
+                   and p.get('evidence_class') in (None, '', 'supplied_license')
+                   and (p.get('status') not in ACCEPTED or not isinstance(p.get('name'), str) or not p['name'].strip())
+                   for p in self.resolver.rows('licensed_products')):
+                result.append(missing('Incomplete commercial product evidence.'))
+            return result
+        if is_lsf_sid(group):
+            if '_fields' in group:
+                return [missing('No applicable commercial product inventory for this LSF licence.')]
+            family = self.value(group, 'license_family')
+            return [dict(family, value='LSF') if (family.get('value') or '').upper() == 'LSF'
+                    else missing('No explicit LSF product declaration.')]
+        if len({r['expiry_date'] for r in observations if r.get('expiry_date')}) > 1 or any(r.get('status', 'confirmed') not in ACCEPTED for r in observations):
             return [missing('Conflicting licence observations/renewals require source selection before combining product lists.', 'conflict')]
         runtime = [r for r in observations if r.get('evidence_class') == 'sas_session']
         if runtime:
             if len(observations) != 1:
                 return [missing('Runtime licence product observations require one unchanged source/capture; supplied entitlements remain separate.')]
-            return self.runtime_products(runtime[0])
+            records = self.runtime_products(runtime[0])
+            return [r for r in records if not re.fullmatch(
+                r'Available for conditional setinit|Unused OLAP Slot', r.get('value') or '', re.I)
+                ] or [missing('No product rows in the verified SETINIT section.')]
         sources = {r.get('source', {}).get('source_id') for r in group.get('_license_rows', [row])}
         selected = [p for p in self.resolver.rows('licensed_products')
-                    if p.get('source', {}).get('source_id') in sources and p.get('site_number') == row.get('site_number')]
+                    if p.get('evidence_class') in (None, '', 'supplied_license')
+                    and p.get('source', {}).get('source_id') in sources and p.get('site_number') == row.get('site_number')]
         unique = {}
         for product in selected:
-            if product.get('status', 'confirmed') not in ACCEPTED or not product.get('name'):
+            if product.get('status', 'confirmed') not in ACCEPTED or not isinstance(product.get('name'), str) or not product['name'].strip():
                 continue
             name = str(product['name']).strip()
             unique.setdefault(name.casefold(), (name, []))[1].append(dict(product,
                 source=product.get('field_sources', {}).get('name') or product.get('source')))
         result = [_source_record(name, rows, derivation=FIELDS['products[].name']) for name, rows in unique.values()]
-        if len(selected) and any(p.get('status', 'confirmed') not in ACCEPTED or not p.get('name') for p in selected):
+        if len(selected) and any(p.get('status', 'confirmed') not in ACCEPTED or not isinstance(p.get('name'), str) or not p['name'].strip() for p in selected):
             result.append(missing('At least one supplied product observation could not be validated.'))
+        if not result and len(group.get('_fallbacks', [])) == 1:
+            return self.products(group['_fallbacks'][0])
         return result or [missing('No licensed-product names were supplied for this licence source/site.')]
 
     def runtime_products(self, row):
@@ -198,6 +513,7 @@ class LicenseData:
         site_source = row.get('field_sources', {}).get('site_number', {})
         fail = lambda: [missing('No complete, source-bound SETINIT product section was collected for this runtime observation; a supplied SID is not a substitute.')]
         if (row.get('status') != 'confirmed' or row.get('evidence_class') != 'sas_session'
+                or without_foundation(self.resolver, row.get('scope', {}).get('host'))
                 or not row.get('reported_session_host')
                 or row.get('scope', {}).get('host') != row['reported_session_host']
                 or not row.get('scope', {}).get('source_group')
@@ -304,8 +620,9 @@ class LicenseData:
         from .report import Resolver, ACCEPTED
         from .registry_details import GENERATION_KEYS, _generation
         from pathlib import PurePosixPath
-        order = row.get('order_number')
-        registry = [f for f in self.resolver.facts_by_key({'software_order.order_number'})
+        link = row.get('_installation')
+        order = link['order'] if link else row.get('order_number')
+        registry = link['registry'] if link else [f for f in self.resolver.facts_by_key({'software_order.order_number'})
                     if f.get('evidence_class') == 'installation_registry' and f.get('status') in ACCEPTED
                     and f.get('value') == order and order]
         # Current ViewRegistry output can supply maintenance while its recorded
@@ -349,6 +666,11 @@ class LicenseData:
             release = dict(missing('Current Registry maintenance observations conflict.', 'conflict'),
                            sources=[f['source'] for f in conflicting], fact_ids=[f['id'] for f in conflicting])
             revision = missing('Resolve conflicting installed maintenance before attributing the media revision.', 'conflict')
+        if link:
+            release['installation_site_binding'] = link['site']
+            release['sources'].extend(link['site']['sources'])
+            release['sources'].append(row.get('field_sources', {}).get('site_number') or row['source'])
+            release['fact_ids'].extend(link['site']['fact_ids'])
         if bindings:
             release['registry_generation_bindings'] = bindings
             for binding in bindings:
@@ -374,12 +696,36 @@ class LicenseData:
         if suffix == 'contracts_site_number':
             return self.contracts(row)
         if suffix == 'internal_reference':
-            return self.internal_reference(row)
+            explicit = self._commercial(row, 'internal_reference')
+            return explicit[0] if explicit else self.internal_reference(row)
         column = {'site_name':'site_name', 'technical_support_site_number':'site_number',
                   'expiration_date':'expiry_date', 'operating_system':'platform'}.get(suffix)
         if column is None:
             return missing('No reviewed licence mapping exists for this field.')
-        record = self.value(row, column)
+        commercial = self._commercial(row, column)
+        if column == 'expiry_date' and commercial and row.get('_letter') and min(row['_fields'][column]) > 2:
+            commercial = []
+        if column == 'expiry_date' and not commercial and row.get('_letter_conflict'):
+            return missing('Incompatible commercial letter periods for the same site.', 'conflict')
+        if column == 'expiry_date' and not commercial and row.get('_letter'):
+            from .commercial_licences import letter_expiration
+            record = letter_expiration(row)
+            if record.get('product_periods'):
+                return record
+            commercial = [record]
+        if column == 'expiry_date' and is_lsf_sid(row) and not commercial:
+            if (row.get('license_family') or '').upper() != 'LSF':
+                return missing('The supplied filename cannot establish LSF validity.')
+            sources = {r['source']['source_id'] for r in self.group(row).get('_license_rows', [row])}
+            records = [f for f in self.resolver.facts_by_key({'inventory.lsf_license_records'})
+                       if f['source']['source_id'] in sources and f.get('status') == 'confirmed'
+                       and f.get('evidence_class') == 'file_configuration']
+            if records and not any(f['value'].get('kind') == 'EXPIRE'
+                                   and f['value'].get('expiry_date') == row.get('expiry_date') for f in records):
+                return missing('No LSF expiration corroborated before the distribution letter.')
+        record = commercial[0] if commercial else self.value(row, column)
+        if not record.get('value') and record['status'] != 'conflict' and len(row.get('_fallbacks', [])) == 1:
+            record = self.value(row['_fallbacks'][0], column)
         value = record.get('value')
         if value is not None and suffix == 'expiration_date':
             try:
@@ -396,7 +742,11 @@ class LicenseData:
         from .cover import environment_label
         customer, environment = customer_record(self.resolver), self.resolver.pick('identity.environment')
         platforms = [self.resolve('operating_system', row) for row in self.report_groups] or [missing('No licence platform supplied.')]
-        platform = ', '.join(dict.fromkeys(str(r.get('value') or MISSING) for r in platforms))
+        names = {}
+        for record in platforms:
+            label = record.get('value') or MISSING
+            names.setdefault(platform_key(label), label)
+        platform = ', '.join(names.values())
         value = f"{customer.get('value') or MISSING} has licensed the following SAS® Software for the {environment_label(environment['value']) if environment.get('value') else MISSING} on {platform} servers:"
         return {'value': value, 'status': 'generated' if customer.get('value') and environment.get('value') and all(r.get('value') for r in platforms) else 'partial',
                 'method': 'template_standard', 'sources': [{'type':'template_standard', 'path':'SAS 9.4 Installation Report - TEMPLATE.docx',
@@ -407,7 +757,7 @@ class LicenseData:
                 'reason': 'Original standard introduction with supplied licence platforms; no original example installation values are reused.'}
 
     def mapping(self):
-        fields = [{'field':'licensing.summary', 'rule':'Original standard introduction; customer/environment from collector and licensed platform from SID.', 'record':self.summary()}]
+        fields = [{'field':'licensing.summary', 'rule':'Original standard introduction; customer/environment from collector and licensed platforms from the corresponding site rows.', 'record':self.summary()}]
         for row in self.report_groups or [{}]:
             for suffix, rule in FIELDS.items():
                 if suffix == 'contracts_site_number':
@@ -415,12 +765,16 @@ class LicenseData:
                 family = 'LSF/' if is_lsf_sid(row) else ''
                 fields.append({'field':f"licenses[{family}{row.get('order_number')}/{row.get('site_number')}].{suffix}",
                                'order_number':row.get('order_number'), 'technical_support_site':row.get('site_number'),
+                               'commercial_sid_sources': [r['source'] for r in row.get('_license_rows', []) +
+                                                          row.get('_commercial_siblings', []) if r.get('evidence_class') == 'supplied_license'],
                                'rule':rule, 'record':self.resolve(suffix,row)})
         return {'schema':'sas94-page-mapping-v1', 'template_page':9, 'section_id':'licensed-software-components',
+                'lsf_configuration': {h['hostname']: location for h in self.resolver.hosts if h.get('hostname')
+                                      and (location := self.lsf_location(h['hostname']))['status'] != 'not_found'},
                 'language':'en', 'generated_at':self.resolver.now, 'fields':fields,
                 'summary':dict(Counter(f['record']['status'] for f in fields)),
                 'sources_reviewed':self.resolver.bundle.get('sources', []),
-                'collection_rule':'Existing SID/tletter, registry.xml and order.xml projections suffice. Contracts Site Number requires explicit commercial evidence or an attributed order/site answer.',
+                'collection_rule':'Match optional mail, SOI, local renewal and media letters, then eligible SETINIT by field. Separate technical records from commercial groups.',
                 'limits':'Supplied licences describe licensed products/platforms; they do not measure installation, activation, physical hardware or current contractual rights.'}
 
 
@@ -503,7 +857,7 @@ def revise_licenses(bundle, base_docx, output_docx, *, manual_answers=None):
     parts['word/document.xml'] = original[:lo]+serialized[spans[start][0]:spans[start+len(replacements)-1][1]]+original[hi:]
     etree.fromstring(parts['word/document.xml'])
     output.parent.mkdir(parents=True,exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     return {'document':str(output.resolve()), 'page_mapping':model.mapping(), 'validation':{
         'status':'passed', 'outside_licensing_xml_byte_identical':True, 'other_zip_members_byte_identical':True,

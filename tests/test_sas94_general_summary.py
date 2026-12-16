@@ -24,6 +24,9 @@ def sample(host='node-a', order='ORDERA', site='12345678'):
     next(f for f in facts if f['key']=='system.processor_mhz')['source'].update(file='/proc/cpuinfo',locator='cpu MHz observed sample')
     add('sas.maintenance','9.4_M9','installation_registry','/sas/registry.xml')
     add('sas.order',order,'installation_registry','/sas/registry.xml')
+    add('sas.home','/sas','installation_registry','/sas/registry.xml')
+    add('configuration.sid.site.num',site,'file_configuration','/sas/install.properties')
+    facts[-1]['source']['line'] = 1
     add('collection.roles','compute','manual_user','operator_prompt')
     for key,value in [('number',order),('sid.setnumid',site),('description.v',order+' description'),
                       ('maintenance','TS1M9'),('ship_event','940_26w38')]:
@@ -243,3 +246,34 @@ def test_shell_records_checked_batch_config_hotfix_directory_without_python(tmp_
         host=bundle['hosts'][0]['hostname'];model=SummaryData(Resolver(bundle,{}))
         assert model.resolve('sas_configuration_file',host)['value']==str(cfg)
         assert model.resolve('sas_hotfix_directory',host)['value']==str(home/'InstallMisc/HotFixes')
+
+
+@pytest.mark.parametrize('cpu,sample_present', [('Model A @ 3.40GHz', True), ('Model B', True), ('Model C', False)])
+def test_processor_retains_only_frequency_in_the_model(cpu, sample_present):
+    data = sample()
+    next(f for f in data['facts'] if f['key'] == 'system.processor_model')['value'] = cpu
+    if not sample_present:
+        data['facts'] = [f for f in data['facts'] if f['key'] != 'system.cpu.speed']
+    record = SummaryData(Resolver(data, {})).resolve('processor_speed', 'node-a')
+    assert record['value'] == cpu
+    assert all(s['locator'] != 'cpu MHz observed sample' for s in record['sources'])
+
+
+@pytest.mark.parametrize('os_name,home,config', [
+    ('Red Hat Enterprise Linux', '/srv/tools/base', '/var/locations/Lev6/custom.cfg'),
+    ('SUSE Linux Enterprise Server', '/packages/release', '/custom/level/other.cfg'),
+])
+def test_home_configuration_and_os_remain_host_bound(os_name, home, config):
+    bundle = sample()
+    for key, value, kind in [('system.os', os_name, 'live_system'),
+                             ('sas.home', home, 'installation_registry'),
+                             ('sas.paths.batch_config', config, 'live_system')]:
+        fact = deepcopy(bundle['facts'][0])
+        fact.update(key=key, value=value, evidence_class=kind)
+        fact['id'] = _identifier(key, value, fact['scope'], fact['source'])
+        bundle['facts'].append(fact)
+    model = SummaryData(Resolver(bundle, {}))
+    for field, expected in [('operating_system', os_name), ('sas_configuration_file', config),
+                            ('sas_hotfix_directory', home + '/InstallMisc/HotFixes')]:
+        assert model.resolve(field, 'node-a')['value'] == expected
+        assert model.resolve(field, 'other')['value'] is None

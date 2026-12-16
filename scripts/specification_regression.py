@@ -51,7 +51,7 @@ REQUIRED_SCENARIOS = {
     'docx.settings_sequence', 'docx.package_integrity', 'docx.atomic_publication',
     'docx.interrupted_generation', 'docx.concurrent_generation',
     'docx.shared_platform_gate', 'docx.targeted_revision_gate',
-    'docx.remaining_table_contracts',
+    'docx.remaining_table_contracts', 'docx.core_utc_seconds', 'docx.final_package_identity',
     'docx.row_flag_enum', 'docx.populated_viya_catalogue', 'docx.table_border_margin_order',
     'cover.installed_sid_discovery',
     'logging.utility_filename_exclusion', 'logging.genuine_bin_destination',

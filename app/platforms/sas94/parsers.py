@@ -244,8 +244,8 @@ def configured_orders(root):
 def parse_order(root, out):
     """Selected depot order attributes, never keys or raw authorization data.
 
-    /order/@time is retained literally as order.media_timestamp. Its commercial
-    meaning is undocumented here, so it must not populate Order Date.
+    /order/@time is retained literally as order.media_timestamp. The server
+    applies the approved calendar fallback only for a matching installed order.
     """
     selectors = [(root, {
         'number': 'order.number', 'maint_level': 'order.maintenance', 'order_date': 'order.date',
@@ -411,29 +411,38 @@ def parse_license(raw, out):
     row, refs = {}, {}
     selected = {
         'site_name': r"\bSITEINFO\s+NAME\s*=\s*'([^']*)'",
-        'site_number': r'\bSITEINFO\b[^\n]*\bSITE\s*=\s*(\d+)',
+        'site_number': r'\bSITEINFO\b[^;]{0,8192}?\bSITE\s*=\s*(\d+)',
         'platform': r"\bOSNAME\s*=\s*'([^']*)'",
         'birthday': r"\bBIRTHDAY\s*=\s*'([0-9A-Za-z]+)'D",
         'expiry_date': r"\bEXPIRE\s*=\s*'([0-9A-Za-z]+)'D",
-        'order_number': r'^Order\s*=\s*([A-Za-z0-9_-]+)\s*$',
-        'sas_version': r'^Release\s*=\s*([0-9.A-Za-z_-]+)\s*$',
+        'order_number': r'^[ \t]*Order\s*=\s*([A-Za-z0-9_-]+)\s*$',
+        'sas_version': r'^[ \t]*Release\s*=\s*([0-9.A-Za-z_-]+)\s*$',
+        'license_family': r'^[ \t]*License_prod[ \t]*=[ \t]*(SAS|LSF)[ \t\r]*$',
     }
+    header = re.split(r'^[ \t]*\$_Filename[ \t]*=[ \t]*tletter\.txt[ \t\r]*$', text, maxsplit=1, flags=re.M | re.I)[0]
     for key, pattern in selected.items():
-        match = re.search(pattern, text, re.M | re.I)
+        match = re.search(pattern, header, re.M | re.I)
         if match:
             row[key] = _sas_date(match[1]) if key in {'birthday', 'expiry_date'} else match[1]
             refs[key] = {'line': text.count('\n', 0, match.start()) + 1, 'locator': 'license-field:' + key}
     products, stream, in_body = [], False, False
     for number, line in enumerate(text.splitlines(), 1):
-        if line.startswith('$_Filename='):
-            stream = line.split('=', 1)[1].strip().lower() == 'tletter.txt'
+        marker = re.fullmatch(r'\s*\$_(Filename|Stream)\s*=\s*(.*?)\s*', line, re.I)
+        if marker and marker[1].casefold() == 'filename':
+            stream = marker[2].casefold() == 'tletter.txt'
             in_body = False
-        elif stream and line.startswith('$_Stream='):
-            in_body = 'BEGIN' in line
+        elif marker:
+            in_body = stream and marker[2].strip('- \t').upper() == 'BEGIN'
         elif in_body:
-            match = re.fullmatch(r'(.+?)\t+\s*(\d{1,2}[A-Za-z]{3}\d{4})\s*', line)
+            match = re.fullmatch(r'(.+?)[ \t]+(\d{1,2}[A-Za-z]{3}\d{4})\s*', line)
             if match:
-                product = {'name': match[1].strip(), 'expiry_date': _sas_date(match[2]),
+                name = ' '.join(match[1].split())
+                expiry = _sas_date(match[2])
+                if (not name or len(name) > 512 or safe_value(name) != name or expiry == match[2]
+                        or expiry < '1900-01-01' or name.casefold() in {'unused olap slot', 'available for conditional setinit'}
+                        or re.match(r'(?i)^(CPU|MODEL|SERIAL|PASSWORD|SETINIT|AUTHORIZATION|FEATURE|INCREMENT|ACTIVATION|INSTALLATION KEY)([\s=:]|$)', name)):
+                    continue
+                product = {'name': name, 'expiry_date': expiry,
                            'site_number': row.get('site_number'), 'platform': row.get('platform')}
                 products.append(product)
                 out.record('licensed_products', product, line=number, locator='tletter:line:' + str(number),
@@ -908,6 +917,14 @@ def parse_source(raw, out, filename):
         from .order_email import parse_order_email
         out.source['parser'] = 'sas_order_email'
         return parse_order_email(raw, out, filename)
+    if lower in {'soi.html', 'ordersummary.html', 'order.xml', 'order_ext.xml'}:
+        from .commercial_sites import media_fields
+        for key, field, line in media_fields(out.source['path'], raw):
+            out.fact(key, field, host=None, line=line,
+                     locator='Technical site ' + field['field'] if isinstance(field, dict) else key, evidence_class='software_order')
+        if lower.endswith('.html'):
+            out.source['parser'] = 'commercial_site_table'
+            return
     if lower.endswith('.response'):
         out.source['parser'] = 'sdw_properties'
         return parse_response(raw, out)
@@ -934,7 +951,7 @@ def parse_source(raw, out, filename):
     elif lower == 'deploymentregistry.txt' or raw[:100].startswith(b'SAS Installed Software And Components'):
         out.source['parser'] = 'deployment_registry_text'
         return parse_registry_text(raw, out)
-    elif lower.endswith('.txt') and re.search(br'\bSITEINFO\s+NAME=', raw[:16384], re.I):
+    elif lower.endswith('.txt') and re.search(br'\bSITEINFO\s+NAME\s*=', raw[:16384], re.I):
         out.source['parser'] = 'sas_license_selected_fields'
         return parse_license(raw, out)
     elif lower.endswith('.log') and re.search(br'(?m)^(Internal URI|External URI)\s+https?://', raw):

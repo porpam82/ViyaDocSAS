@@ -845,12 +845,98 @@ def _agent_stat_up(content):
             == ['shift', 'read_pid', 'agent_stat "$@" "-v"'])
 
 
+def _installation_settings(path, content):
+    """Read only the local installation and service keys used in evidence joins."""
+    from .component_scope import retained_configuration
+    from .parsers import properties
+    file = PurePosixPath(path)
+    if retained_configuration(path):
+        return
+    if file.name == 'install.properties':
+        prefix, keys = '', {'sid.site.num'}
+    elif file.parent.name == 'Utilities' and file.name.endswith('.configuration.properties'):
+        prefix = file.name.removesuffix('configuration.properties')
+        keys = {'legal.name', 'configobj.name', 'short.name', 'host', 'port',
+                'webinfdsvrc.dbhost', 'webinfdsvrc.dbport'}
+    elif file.name == 'geode-locator.sh':
+        for line, text in enumerate(content.decode('utf-8', 'replace').splitlines(), 1):
+            port = re.fullmatch(r'\s*(?:export\s+)?LOCATOR_PORT=([0-9]{1,5})\s*(?:#.*)?', text)
+            if port and 0 < int(port[1]) <= 65535:
+                yield 'configuration.LOCATOR_PORT', str(int(port[1])), line, 'LOCATOR_PORT'
+        return
+    else:
+        return
+    allowed = {prefix + k for k in keys}
+    account_keys = set()
+    if prefix:
+        from .identity_data import WIZARD_USAGE, wizard_accounts
+        account_keys = {key for component, key in WIZARD_USAGE if component == prefix[:-1]}
+    try:
+        entries, warnings, _ = properties(content, allowed_key=(allowed | account_keys).__contains__)
+    except UnicodeError:
+        return
+    if any(w['kind'] == 'unterminated_continuation' for w in warnings):
+        return
+    if account_keys:
+        yield from wizard_accounts(prefix[:-1], entries)
+    if prefix and not any(item['key'] in {prefix + 'configobj.name', prefix + 'legal.name'}
+                          and (item['value'] or '').endswith(' Data Server') for item in entries):
+        return
+    for item in entries:
+        key, value = item['key'], item['value']
+        if key not in allowed or not value:
+            continue
+        if prefix:
+            yield 'inventory.data_server_setting', {'key': key[len(prefix):], 'value': value}, item['line'], key
+        elif re.fullmatch('[0-9]+', value):
+            yield 'configuration.sid.site.num', value, item['line'], key
+
+
 def _original_facts(payloads, originals, envelope, source_hashes, events):
     deadline = time.monotonic() + PACKAGE_PARSE_TIMEOUT
     for name, entry in sorted(originals.items()):
         if entry['parser'].startswith(('system:', 'command:', 'sas:')):
             continue
         source = entry['source']
+        path = source.get('file', '')
+        if (entry['parser'] in {'commercial', 'order_summary'}
+                and _digest_value(source.get('sha256')) == _hash(payloads[name])):
+            from .commercial_sites import media_fields
+            try:
+                fields = list(media_fields(path, payloads[name]))
+            except (ValueError, SyntaxError):
+                fields = []  # Existing parser records malformed source diagnostics.
+            for key, value, line in fields:
+                locator = 'Technical site ' + value['field'] if isinstance(value, dict) else key
+                row = {'key': key, 'value': value, 'host': None,
+                       'source': dict(source, line=line, locator=locator),
+                       'status': 'confirmed', 'evidence_class': 'software_order'}
+                yield _fact(row, envelope, payload=name, line=line, source_hashes=source_hashes)
+        if entry['parser'] in {'sid', 'lsf_license'} and source.get('sha256'):
+            from .licensing import configured_license_records
+            for value, line in configured_license_records(payloads[name]):
+                row = {'key': 'inventory.lsf_license_records', 'value': value, 'host': entry['host'],
+                       'source': dict(source, line=line, locator=value['kind']),
+                       'status': 'confirmed', 'evidence_class': 'file_configuration'}
+                yield _fact(row, envelope, payload=name, line=line, source_hashes=source_hashes)
+        if entry['parser'] == 'lsf_license':
+            continue
+        if (entry['parser'] == 'grid' and re.search(r'/lsf\.cluster\.[\w.-]+$', path)
+                and _digest_value(source.get('sha256')) == _hash(payloads[name])):
+            from .identity_data import cluster_admins
+            from .component_scope import retained_configuration
+            if not retained_configuration(path):
+                for value, line in cluster_admins(payloads[name]):
+                    row = {'key': 'configuration.LSF_CLUSTER_ADMINS', 'value': value, 'host': entry['host'],
+                           'source': dict(source, line=line, locator='ClusterAdmins/Administrators'),
+                           'status': 'confirmed', 'evidence_class': 'file_configuration'}
+                    yield _fact(row, envelope, payload=name, line=line, source_hashes=source_hashes)
+        if (path.endswith(('/install.properties', '.configuration.properties', '/geode-locator.sh'))
+                and _digest_value(source.get('sha256')) == _hash(payloads[name])):
+            for key, value, line, locator in _installation_settings(path, payloads[name]):
+                row = {'key': key, 'value': value, 'host': entry['host'], 'status': 'confirmed',
+                       'source': dict(source, line=line, locator=locator), 'evidence_class': 'file_configuration'}
+                yield _fact(row, envelope, payload=name, line=line, source_hashes=source_hashes)
         if (source.get('file', '').endswith(('/conf/server.xml','/conf/sas.conf','/conf/catalina.properties',
                                                        '/conf/startup.prerequisites'))
                 and _digest_value(source.get('sha256')) == _hash(payloads[name])):

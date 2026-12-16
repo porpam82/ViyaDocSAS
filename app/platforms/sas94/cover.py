@@ -1,8 +1,7 @@
 """Evidence-backed filling of the existing SAS94 cover, without a new design.
 
 The controlled template supplies thirteen product paragraph prototypes. The
-complete supplied-licence catalogue continues naturally over as many pages as
-needed; product count is not a layout limit. Registry entries describe components.
+complete catalogue must fit with the identity block on one page. Registry entries describe components.
 Neither licensing nor registry presence certifies a running installation.
 """
 from copy import deepcopy
@@ -68,11 +67,9 @@ class CoverData:
         self.products, self.product_basis = self._products()
 
     def _products(self):
-        # The report owner requires every supplied-licence product. A historical
-        # umbrella/manual cover catalogue cannot suppress that source inventory.
+        # Reuse the complete environment catalogue, including verified renewals.
         from .licensing import supplied_products
-        supplied = [r for r in supplied_products(self.resolver)
-                    if r.get('evidence_class') in (None, '', 'supplied_license')]
+        supplied = supplied_products(self.resolver)
         self.has_supplied_products = bool(supplied)
         licensed = [r for r in supplied if r.get('status', 'confirmed') in self.accepted
                     and isinstance(r.get('name'), str) and r['name'].strip()]
@@ -80,12 +77,15 @@ class CoverData:
                     and f.get('status') in self.accepted and f.get('value')]
         if supplied:
             rows = [(r['name'], r) for r in licensed]
-            basis = 'products/solutions declared in supplied licence files'
+            basis = 'applicable commercial products by environment site'
             self.notes.append('Licensing identifies products/solutions; it does not prove activation, execution or installation success. '
                               'Registry components and SAS-session SETINIT products remain separate inventories.')
             if explicit or 'cover.products[].name' in self.resolver.manual:
                 self.notes.append('A supplied-licence catalogue takes precedence over a manual or historical cover subset; '
                                   'all source names and their provenance are retained.')
+        elif self.resolver.rows('licensed_products'):
+            self.has_supplied_products = True
+            return [self.missing('No verified commercial catalogue for this environment.')], 'unresolved applicability'
         elif explicit:
             rows = []
             for fact in explicit:
@@ -113,6 +113,8 @@ class CoverData:
             unique[ident][1].append(row)
         records = [self.record(name, items, derivation='Full source name; first-occurrence order, exact duplicates consolidated.')
                    for name, items in unique.values()]
+        for record, (_, items) in zip(records, unique.values(), strict=True):
+            record['fact_ids'] = list(dict.fromkeys([*record['fact_ids'], *(i for item in items for i in item.get('fact_ids', []))]))
         records = [r for r in records if r.get('value')]
         if supplied:
             for record in records:
@@ -174,7 +176,7 @@ class CoverData:
         return {'schema': 'sas94-cover-review-v1', 'product_basis': self.product_basis,
                 'product_count': len(self.products), 'products': self.products,
                 'additional_product_paragraphs': max(0, len(self.products) - (PRODUCT_END - PRODUCT_START)),
-                'pagination_policy': 'Complete catalogue with original paragraph styles and automatic page continuation; no product-count limit.',
+                'pagination_policy': 'Keep every product and the fitted logo on page one. Verify the following table starts on page two.',
                 'inventory_counts': {name: {'rows': len(self.resolver.rows(name)),
                     'distinct_names': len({r.get('name') for r in self.resolver.rows(name) if r.get('name')})}
                     for name in ('licensed_products', 'products', 'planned_components')},
@@ -274,8 +276,6 @@ def prepare_cover(nodes, resolver, *, version=None, logo=None):
         raise ValueError('The cover does not match the supported template contract.')
     model = CoverData(resolver, version=version, logo=logo)
     model.node_origins = {node: index for index, node in enumerate(nodes[:COVER_END])}
-    if model.has_supplied_products:
-        replace_paragraph(nodes[12], 'Supplied licence entitlements')
     model.product_indices = {}
     products = list(nodes[PRODUCT_START:PRODUCT_END])
     additions = []
@@ -350,7 +350,7 @@ def restore_cover_typography(paragraph, index):
         raise ValueError('Restoring formatting changed the cover text.')
 
 
-def _fit_customer_logo(node, prototype, logo):
+def _fit_customer_logo(node, prototype, logo, max_height=None):
     """Center the unchanged PNG inside the original template anchor."""
     anchor = node.find(".//{*}docPr[@name='customer.logo']/..")
     if anchor is None:
@@ -359,7 +359,7 @@ def _fit_customer_logo(node, prototype, logo):
     extent = frame.find('{*}extent')
     width, height = (int(extent.get(axis)) for axis in ('cx', 'cy'))
     pixels_x, pixels_y = struct.unpack('>II', logo['bytes'][16:24])
-    scale = min(width / pixels_x, height / pixels_y)
+    scale = min(width / pixels_x, min(height, max_height or height) / pixels_y)
     fitted = (max(1, round(pixels_x * scale)), max(1, round(pixels_y * scale)))
     for element in (anchor.find('{*}extent'), anchor.find('.//{*}pic/{*}spPr/{*}xfrm/{*}ext')):
         for axis, value in zip(('cx', 'cy'), fitted):
@@ -371,9 +371,18 @@ def _fit_customer_logo(node, prototype, logo):
         anchor.find(path).text = str(int(frame.find(path).text) + space // 2)
 
 
-def cover_flow(paragraph, index):
+def cover_flow(paragraph, index, *, dense=False):
     """Keep the original paragraph identities while collapsing unused slots."""
     w = '{'+W+'}'
+    # Retain the banner and title position. Reclaim only empty spacer
+    # paragraphs between the title, environment and product catalogue.
+    if dense and index in {2, 3, 4, 7, 8, 10, 12} and not text_of(paragraph).strip():
+        props = paragraph.find(w+'pPr')
+        for old in props.findall(w+'spacing'):
+            props.remove(old)
+        props.insert(1, etree.Element(w+'spacing', {w+'line': '65', w+'lineRule': 'exact',
+                                                   w+'before': '0', w+'after': '0'}))
+        return
     if index < PRODUCT_START:
         return
     props = paragraph.find(w+'pPr')
@@ -391,6 +400,8 @@ def cover_flow(paragraph, index):
         position += 1
     spacing = {'line':'1','lineRule':'exact','before':'0','after':'0'} if compact else {
         'line':'240','lineRule':'auto','before':'100','after':'60'}
+    if dense and not compact:
+        spacing.update(before='35', after='0')
     props.insert(position,etree.Element(w+'spacing',{w+k:v for k,v in spacing.items()}))
     if index in {28,29,44,45}:
         props.insert(len(props)-int(props.find(w+'rPr') is not None),etree.Element(w+'jc',{w+'val':'left'}))
@@ -402,6 +413,25 @@ def cover_flow(paragraph, index):
             for child in list(picture):
                 if etree.QName(child).localname not in {'extent','effectExtent','docPr','cNvGraphicFramePr','graphic'}:
                     picture.remove(child)
+
+
+def cover_layout(nodes, boundary):
+    # The unchanged product prototypes are 11 pt Arial Narrow. Reserve
+    # additional lines for long names in the indented column. The measured
+    # page check is authoritative when font substitution changes wrapping.
+    end = PRODUCT_END + boundary - COVER_END
+    lines = sum((len(text_of(n).strip()) + 54) // 55 for n in nodes[PRODUCT_START:end])
+    dense = lines > PRODUCT_END - PRODUCT_START
+    height = max(46, min(120, 450 - 12 * lines)) if dense else 120
+    size = 22 if lines <= 25 else 20 if lines <= 29 else 19 if lines <= 33 else 18
+    return dense, height * 12700, size
+
+
+def product_size(paragraph, size):
+    # Half-points. Preserve the template font, colour, weight and indent.
+    for node in paragraph.xpath('.//w:sz | .//w:szCs', namespaces=NS):
+        node.set('{'+W+'}val', str(size))
+
 
 
 def translate_missing_logo(parts, tree, logo=None):
@@ -416,8 +446,7 @@ def translate_missing_logo(parts, tree, logo=None):
     name = 'word/' + target
     with ZipFile(DEFAULT_TEMPLATE) as z:
         neutral_image = z.read(name)
-        if logo:
-            prototype = etree.fromstring(z.read('word/document.xml'))
+        prototype = etree.fromstring(z.read('word/document.xml'))
     placeholder = (ASSETS / 'customer-logo-missing-en.png').read_bytes()
     replacement = logo['bytes'] if logo else placeholder
     if parts.get(name) not in (neutral_image, placeholder, replacement):
@@ -432,11 +461,13 @@ def translate_missing_logo(parts, tree, logo=None):
         if relname.endswith('.rels') and relname != 'word/_rels/document.xml.rels':
             if any(r.get('Target', '').endswith('image4.png') for r in etree.fromstring(data)):
                 raise ValueError('The customer-logo resource is shared with another DOCX part.')
+    dense, height, size = cover_layout(body, boundary)
     for i,node in enumerate(list(body)[:boundary]):
-        if logo:
-            _fit_customer_logo(node, prototype, logo)
+        _fit_customer_logo(node, prototype, {'bytes': replacement}, height)
         origin = i if i < PRODUCT_START else max(PRODUCT_START, i - (boundary-COVER_END))
-        cover_flow(node,origin)
+        cover_flow(node, origin, dense=dense)
+        if PRODUCT_START <= origin < PRODUCT_END and text_of(node).strip():
+            product_size(node, size)
         for element in node.iter():
             if element.get('name') == 'customer.logo':
                 element.set('descr', logo['record']['value'] if logo else 'To be confirmed — Approved customer logo not supplied.')
@@ -481,14 +512,20 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
     cover_nodes = nodes[:PRODUCT_END] + nodes[PRODUCT_END + extra:boundary]
     def static_xml(paragraph, index, *, expected=False):
         snapshot = deepcopy(paragraph)
-        if expected and logo:
-            _fit_customer_logo(snapshot, neutral, logo)
-        cover_flow(snapshot,index)
+        dense, height, _ = cover_layout(body, cover_boundary(list(body)))
+        if expected:
+            _fit_customer_logo(snapshot, neutral, logo or {'bytes': (ASSETS / 'customer-logo-missing-en.png').read_bytes()}, height)
+        cover_flow(snapshot,index,dense=dense)
         for element in snapshot.iter():
             if element.get('name') == 'customer.logo' and 'descr' in element.attrib:
                 element.set('descr', 'cover-owned customer-logo description')
         return etree.tostring(snapshot)
-    static_before = {i: static_xml(cover_nodes[i], i, expected=True) for i in range(COVER_END) if i not in DYNAMIC}
+    original_static = {i: deepcopy(cover_nodes[i]) for i in range(COVER_END) if i not in DYNAMIC}
+    for i in (2, 3, 4, 7, 8, 10):
+        for node in (original_static[i], cover_nodes[i]):
+            props = node.find('w:pPr', NS)
+            for space in props.findall('w:spacing', NS):
+                props.remove(space)
     for i in DYNAMIC:
         replacement = deepcopy(template_body[i])
         # Retain the current paragraph identity; reintroducing a template ID
@@ -503,7 +540,6 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
     resolver = Resolver(bundle, {})
     model = prepare_cover(cover_nodes, resolver, version=version, logo=logo)
     body[:] = cover_nodes + nodes[boundary:]
-    changed_media = translate_missing_logo(parts, tree, logo)
     entries = []
     for physical_index, paragraph in enumerate(cover_nodes):
         context = cover_context(model, paragraph)
@@ -524,6 +560,8 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
                 'rendered': value, 'required': requirement(field)['required'], **record})
         restore_cover_typography(paragraph, origin)
         highlight_phrases(paragraph, MISSING)
+    static_before = {i: static_xml(node, i, expected=True) for i,node in original_static.items()}
+    changed_media = translate_missing_logo(parts, tree, logo)
     format_result = _format_audit([neutral], [tree])
     after = _xml(tree)
     original_prefix, original_tail = original_xml.split(b'<w:tbl>', 1)
@@ -553,7 +591,7 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
     if paragraph_id_issues(parts):
         raise ValueError('Cover revision would retain or introduce invalid paragraph identities.')
     output.parent.mkdir(parents=True, exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     validation = {'status': 'passed', 'non_cover_document_xml_byte_identical': True,
         'non_cover_zip_members_byte_identical': not changed_page_parts, 'static_cover_elements_unchanged': True,
@@ -565,7 +603,7 @@ def revise_cover(bundle, base_docx, output_docx, *, version=None, logo=None):
         'document_sha256': hashlib.sha256(output.read_bytes()).hexdigest(),
         'non_cover_tail_sha256': hashlib.sha256(original_tail).hexdigest(),
         'cover_products': cover_validation, 'page_fields': page_fields,
-        'formatting': format_result, 'physical_pagination': 'Complete product catalogue flows automatically across pages; actual page counts require Word/PDF rendering.'}
+        'formatting': format_result, 'physical_pagination': 'Verify the complete catalogue and identity block together on page one in the rendered document.'}
     return {'document': str(output.resolve()), 'substitutions': entries,
             'diagnostics': model.diagnostics(), 'page_mapping': model.page_mapping(),
             'validation': validation, 'generated_at': resolver.now}
@@ -586,7 +624,7 @@ def diagnostic_markdown(result):
     text += ('\nPage_01_Mapping.json records the actual values, source files, hashes, locators, hosts, '
              'timestamps and collection rules. Page_01_Mapping.md is the readable index.\n\n'
              'Content from the first table after the cover is retained byte for byte. '
-             'The cover-only image slot receives a sourced customer logo or an English missing-image placeholder without moving or resizing it. '
+             'The cover-only image slot receives a sourced customer logo or an English missing-image placeholder fitted proportionally within the cover. '
              'Other ZIP resources are unchanged. Templates and previous deliveries are untouched. '
              'Physical pagination requires a renderer with the original fonts or identified metric-compatible substitutes.\n')
     return text

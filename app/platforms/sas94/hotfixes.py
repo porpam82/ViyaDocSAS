@@ -203,7 +203,7 @@ def revise_hotfixes(bundle, base_docx, output_docx):
     if len(oldspans) != len(finalspans) or any(before[a:b] != final[c:d] for i, ((a, b), (c, d)) in enumerate(zip(oldspans, finalspans)) if i not in changes):
         raise ValueError('XML outside the hotfix section changed.')
     parts['word/document.xml'] = final; output.parent.mkdir(parents=True, exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     return {'document': str(output.resolve()), 'page_mapping': model.mapping(),
             'validation': {'status': 'passed', 'changed_body_indices': changes,

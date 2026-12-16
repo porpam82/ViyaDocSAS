@@ -174,6 +174,12 @@ def test_report_quality_corrections_require_every_linked_case(matrix, states):
 
 
 @pytest.mark.parametrize('requirement,scenario,selector', [
+    ('S94-DOCX-INTEGRITY-P0','docx.core_utc_seconds',
+     'tests/test_sas94_document_validation.py::test_timestamp_regression_during_pagination_blocks_publication'),
+    ('S94-DOCX-INTEGRITY-P0','docx.core_utc_seconds',
+     'tests/test_sas94_word_review.py::test_review_rejects_timestamp_corruption_during_final_zip_write'),
+    ('S94-DOCX-INTEGRITY-P0','docx.final_package_identity',
+     'tests/test_docx_publication_integrity.py::test_sas94_changed_after_verification_cannot_publish_or_recover'),
     ('S94-DOCX-INTEGRITY-P0','docx.row_flag_enum',
      'tests/test_docx_row_flag_integrity.py::test_invalid_row_flag_enum_blocks_publication_without_repair'),
     ('S94-DOCX-INTEGRITY-P0','docx.populated_viya_catalogue',
@@ -220,6 +226,9 @@ def test_ci_executes_full_release_gate_with_required_offline_prerequisite():
     assert 'bubblewrap' in workflow
     assert 'pull_request:' in workflow and 'push:' in workflow
     assert 'continue-on-error' not in workflow
+    assert 'scripts/openxml_regression.py --output' in workflow
+    sdk = (ROOT/'scripts/openxml_regression.py').read_text()
+    assert 'Office2010' in sdk and 'Microsoft365' in sdk
 
 
 @pytest.mark.parametrize('outcome,pytest_code', [('offline_skipped',0), ('missing_junit',0), ('unlinked_failure',1)])

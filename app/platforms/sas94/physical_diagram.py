@@ -1,11 +1,12 @@
 """Physical host cards: one boundary per observed host, no inferred network.
 
 The canvas grows with the inventory; a standalone figure never drops hosts or
-shrinks their text. Word layouts may place individual cards on successive pages.
+shrinks their text. Word uses one bounded, aspect-preserving image.
 Logical groups are labels within a host, never extra server boundaries.
 """
 from io import BytesIO
 import hashlib
+import re
 from lxml import etree
 from ...redaction import redact
 from PIL import Image, ImageDraw, ImageFont
@@ -97,31 +98,20 @@ def render(mapping):
     return output.getvalue()
 
 
-def _wrap_line(value):
-    font = ImageFont.load_default(size=32)
-    probe = ImageDraw.Draw(Image.new('RGB', (1, 1)))
-    lines, current = [], ''
-    for char in redact(str(value)):
-        if probe.textlength(current + char, font=font) > 1500:
-            lines.append(current); current = ''
-        current += char
-    return [*lines, current]
-
-
-def _page(title, subtitle, lines, *, hosts=(), kind='host'):
-    """One printable panel. Text wraps before raster/vector rendering."""
-    labels = [{'x': 32, 'y': 24, 'text': redact(title), 'heading': True, 'logical': -2}]
-    y = 65
-    for segment in _wrap_line(subtitle):
-        labels.append({'x': 32, 'y': y, 'text': segment, 'heading': False, 'logical': -1})
-        y += 36
-    y += 17
-    for number, line in enumerate(lines):
-        for segment in _wrap_line(line):
-            labels.append({'x': 40, 'y': y, 'text': segment, 'heading': False, 'logical': number})
-            y += 36
-        y += 4
-    return {'size': (1600, y + 28), 'labels': labels, 'hosts': list(hosts), 'kind': kind}
+def _wrap_line(value, width):
+    font = ImageFont.load_default(size=64)
+    current = ''
+    for word in redact(str(value)).split(' '):
+        if current and font.getlength(current + word) > 2 * width:
+            yield current
+            current = ''
+        for char in word + ' ':
+            if font.getlength(current + char) > 2 * width:
+                yield current
+                current = ''
+            current += char
+    if current.strip():
+        yield current.rstrip()
 
 
 def _render_page(plan):
@@ -131,28 +121,19 @@ def _render_page(plan):
     root = etree.Element('{http://www.w3.org/2000/svg}svg', nsmap={None: 'http://www.w3.org/2000/svg'},
                          width=str(width), height=str(height), viewBox=f'0 0 {width} {height}')
     etree.SubElement(root, '{http://www.w3.org/2000/svg}rect', x='0', y='0', width=str(width), height=str(height), fill='white')
-    if plan['kind'] == 'host':
-        draw.rounded_rectangle((32, 204, (width - 16) * 2, (height - 20) * 2), radius=16,
-                               fill='#f6fbfc', outline='#277e91', width=3)
-        etree.SubElement(root, '{http://www.w3.org/2000/svg}rect', x='16', y='102', width=str(width - 32),
-                         height=str(height - 122), rx='8', fill='#f6fbfc', stroke='#277e91')
-    elif plan['kind'] == 'overview':
-        # Separate machine boundaries in the overview; no decorative edges.
-        for logical in dict.fromkeys(item['logical'] for item in plan['labels'] if item['logical'] >= 0):
-            row = [item for item in plan['labels'] if item['logical'] == logical]
-            if ' - ' not in row[0]['text']:
-                continue
-            top, bottom = row[0]['y'] - 2, row[-1]['y'] + 35
-            draw.rectangle((48, top * 2, 3160, bottom * 2), fill='#f6fbfc', outline='#277e91', width=2)
-            etree.SubElement(root, '{http://www.w3.org/2000/svg}rect', x='24', y=str(top), width='1556',
-                             height=str(bottom - top), fill='#f6fbfc', stroke='#277e91')
+    for (left, top, right, bottom), fill, stroke, radius in plan['shapes']:
+        draw.rounded_rectangle((left*2, top*2, right*2, bottom*2), radius=radius*2,
+                               fill=fill, outline=stroke, width=3)
+        etree.SubElement(root, '{http://www.w3.org/2000/svg}rect', x=str(left), y=str(top),
+                         width=str(right-left), height=str(bottom-top), rx=str(radius),
+                         fill=fill, stroke=stroke or 'none', attrib={'stroke-width':'1.5'})
     text_nodes = {}
     for item in plan['labels']:
-        color = '#277e91' if item['heading'] else '#26343a'
-        draw.text((item['x'] * 2, item['y'] * 2), item['text'], font=ImageFont.load_default(size=64), fill=color)
+        color = '#115769' if item['heading'] else '#153951'
+        draw.text((item['x'] * 2, item['y'] * 2), item['text'], font=ImageFont.load_default(size=64), fill=color, stroke_width=int(item['heading']))
         if item['logical'] not in text_nodes:
             text_nodes[item['logical']] = etree.SubElement(root, '{http://www.w3.org/2000/svg}text', fill=color,
-                                                attrib={'font-size': '32', 'font-family': 'sans-serif'})
+                                                attrib={'font-size': '32', 'font-family': 'sans-serif', 'font-weight': 'bold' if item['heading'] else 'normal'})
         span = etree.SubElement(text_nodes[item['logical']], '{http://www.w3.org/2000/svg}tspan',
                                x=str(item['x']), y=str(item['y'] + 32))
         span.text = item['text']
@@ -162,55 +143,130 @@ def _render_page(plan):
             'sha256': hashlib.sha256(png).hexdigest()}
 
 
-def render_pages(mapping):
-    """Overview + source-backed host panels; bounded page size, no host limit.
+def _without_version(label):
+    return re.sub(r'\s+(?:(?:release|version|server version)\s+)?v?\d+(?:[._-]\d+)*'
+                  r'(?:[a-z]\d*)?(?:\s+(?:\([^)]*\)|[A-Za-z]+ Edition|R\d+|Standard|Datacenter|LTS|SP\d+))*$', '', label, flags=re.I)
 
-    Relations are textual directed links with their evidence state. This avoids
-    implying network reachability or drawing a default infrastructure graph.
-    """
+
+def _functional_blocks(host, roles):
+    """Keep local PostgreSQL services in inventory, show the application tier here."""
+    components = host.get('component_placement_evidence', [])
+    applications = [row['paths'] for row in components
+                    if row.get('type') in {'workspace_server', 'pooled_workspace_server',
+                                           'stored_process_server', 'batch_server'}
+                    and (row.get('paths') or {}).get('context')]
+    levels = {p['level'] for p in applications if p.get('level')}
+    databases = [row.get('paths') or {} for row in components
+                 if row.get('type') in {'postgresql_data_server', 'web_database'}]
+    auxiliary = databases and all(p.get('level') in levels for p in databases)
+    blocks = []
+    if 'Metadata' in roles:
+        blocks.append('SAS Metadata Server')
+    if 'Compute' in roles and applications:
+        blocks.append('SAS Application Server')
+    for role in roles[1:]:
+        if role == 'Metadata' or role == 'Compute' and applications:
+            continue
+        if role == 'Database' and 'Compute' in roles and auxiliary and any(
+                r['value'] == role and not r.get('corroborated_declaration') and r.get('evidence_state') in {'observed', 'configured'}
+                for r in host['roles']):
+            continue
+        blocks.append(role)
+    for item in host.get('installed_components', []):
+        name = _without_version(item.get('diagram_name') or item.get('value') or '')
+        if name == 'Base SAS' and 'Metadata' in roles and 'Compute' not in roles:
+            continue
+        if name:
+            blocks.append(name)
+    return list(dict.fromkeys(blocks))
+
+
+def _installation_plan(mapping, columns):
+    labels, cards, shapes = [], [], []
+    font = ImageFont.load_default(size=64)
+
+    def center(lines, x, y, heading=False):
+        logical = len(labels)
+        for text in lines:
+            left = round(x - font.getlength(text.rstrip()) / 4)
+            labels.append(dict(text=text, x=left, y=y, heading=heading, logical=logical))
+            y += 38
+        return y
+
+    def shape(bounds, fill, stroke=None, radius=0):
+        shapes.append((bounds, fill, stroke, radius))
+
+    title = '  |  '.join(mapping.get(key, {}).get('value') or 'To be confirmed'
+                         for key in ('environment', 'deployment'))
+    top = center(_wrap_line(title, 1540), 800, 8, True) + 18
     hosts = mapping.get('hosts', [])
-    environment = mapping.get('environment', {}).get('value') or 'Environment not supplied'
-    pages = []
-    def append_chunks(title, lines, names=(), kind='host'):
-        # Keep a wrapped hostname in one SVG text element and on one page.
-        batches, current, rows = [], [], 0
-        for line in lines:
-            wrapped = _wrap_line(line)
-            items = [line] if len(wrapped) <= 20 else wrapped
-            for item in items:
-                count = len(_wrap_line(item))
-                if current and rows + count > 20:
-                    batches.append(current); current, rows = [], 0
-                current.append(item); rows += count
-        if current or not batches:
-            batches.append(current)
-        for index, batch in enumerate(batches):
-            suffix = f' - continued {index + 1}' if index else ''
-            pages.append(_render_page(_page(title + suffix, environment, batch, hosts=names, kind=kind)))
-    overview = [mapping.get('deployment', {}).get('value') or 'Deployment scope: to be confirmed',
-                f'Observed servers: {len(hosts)}. Roles do not certify running services.']
-    overview.extend(f"{host['hostname'].get('value') or 'Identity unresolved'} - " +
-                    '; '.join(f"{r.get('value')} [{r.get('evidence_state', 'unverified')}]" for r in host.get('roles', []))
-                    for host in hosts)
-    relationships = mapping.get('relationships', [])
-    overview.extend(f"{r['from']} -> {r['to']}: {r['type']} [{r['evidence_state']}]" for r in relationships)
-    if not relationships:
-        overview.append('Relationships: not verified; no network connections inferred.')
-    append_chunks('Deployment overview', overview, kind='overview')
-    for host in hosts:
-        name = host['hostname'].get('value') or 'Identity unresolved'
-        lines = [f'Host: {name}', f"Operating system: {host['operating_system'].get('value') or 'To be confirmed'}",
-                 f"SASHome: {host['sas_home'].get('value') or 'To be confirmed'}"]
-        lines.extend(f"Role: {r['value']} [{r['evidence_state']}]" for r in host.get('roles', []))
-        if not host.get('roles'):
-            lines.append('Roles / tiers: to be confirmed')
-        lines.extend(f"Installed: {r['value']} [registry; not running-service proof]" for r in host.get('installed_components', []))
-        lines.extend(f"Configured web instance: {r['value']}" for r in host.get('web_instances', []))
-        for group in host.get('diagram_groups', []):
-            lines.append(group['title'])
-            lines.extend(group.get('items', []))
-        append_chunks('Server and tier details', lines, [name])
-    return pages
+    width = 1584 // columns
+    for start in range(0, len(hosts), columns):
+        row = hosts[start:start + columns]
+        content = []
+        for host in row:
+            roles = list(dict.fromkeys(r['value'] for r in host.get('roles', []) if r.get('value')))
+            components = _functional_blocks(host, roles)
+            heading = roles[0] if roles else 'To be confirmed'
+            blocks = [list(_wrap_line(value, width - 104))
+                      for value in components if value != heading]
+            name = host['hostname'].get('value') or 'To be confirmed'
+            identity = 'Host: ' + name
+            if font.getlength(identity) > (width - 56)*2 and '.' in name:
+                first, rest = identity.split('.', 1)
+                lines = [*_wrap_line(first+'.', width-56), *_wrap_line(rest, width-56)]
+            else:
+                lines = list(_wrap_line(identity, width-56))
+            system = list(_wrap_line(_without_version(host['operating_system'].get('value') or 'To be confirmed'), width-112))
+            content.append((list(_wrap_line(heading, width-64)), lines, blocks, system))
+
+        header = max(len(h)+len(n) for h,n,_,_ in content) * 38 + 38
+        tier = max(148, max(sum(len(lines)*38+30 for lines in blocks)+24 for _,_,blocks,_ in content))
+        footer = max(2, max(len(os) for *_,os in content))*38 + 32
+        bottom = top + header + tier + footer
+        for i, (heading, identity, blocks, system) in enumerate(content):
+            x = 800 + width * (2*i+1-len(content))//2
+            left, right = x-width//2+10, x+width//2-10
+            cards.append((left, top, right, bottom))
+            shape(cards[-1], '#ffffff', '#9eb6bd', 5)
+            y = center(heading, x, top+12, True)
+            center(identity, x, y+6)
+            y = top + header
+            if blocks:
+                shape((left+16,y,right-16,y+tier), '#e6f3f6', radius=5)
+                extra = (tier-24-sum(len(lines)*38+30 for lines in blocks)) // len(blocks)
+                y += 18
+                for lines in blocks:
+                    height = len(lines)*38+18+extra
+                    shape((left+31,y,right-31,y+height), '#c1e6f3', '#4398b4', 12)
+                    center(lines, x, y+(height-len(lines)*38)//2)
+                    y += height+12
+            # Server glyph and operating system stay inside the same boundary.
+            y = bottom-footer//2
+            shape((left+20,y-29,left+60,y+29), '#ffffff', '#557780', 3)
+            for offset in (-19, -8):
+                shape((left+27,y+offset,left+53,y+offset+3), '#557780')
+            shape((left+27,y+13,left+34,y+20), '#148299', radius=3)
+            center(system, x+27, y-len(system)*19)
+        top = bottom+18
+    return dict(size=(1600, top), labels=labels, cards=cards, shapes=shapes, kind='installation',
+                hosts=[host['hostname'].get('value') or 'To be confirmed' for host in hosts])
+
+
+def render_pages(mapping):
+    """Reflow whole machines at a fixed, readable font size."""
+    count = len(mapping.get('hosts', []))
+    columns = max(1, min(3, count))
+    plan = _installation_plan(mapping, columns)
+    if count > 3:
+        for cols in (4, 2):
+            alternative = _installation_plan(mapping, cols)
+            if alternative['size'][1] < plan['size'][1]:
+                plan = alternative
+    # 518 pt template width, 720 pt usable height, including heading and spacing.
+    if plan['size'][1] > 1900:
+        raise ValueError('Physical architecture exceeds one readable template page. Layout review required.')
+    return [_render_page(plan)]
 
 
 def combined_svg(pages):

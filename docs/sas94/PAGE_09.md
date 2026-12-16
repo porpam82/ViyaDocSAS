@@ -1,5 +1,64 @@
 # Original template page 9 — Licensed Software Components
 
+## Environment applicability · permanent V8 decision
+
+This supersedes any previous mixed-environment presentation. A common Depot,
+identical order, path, date or environment-like name alone cannot assign a
+licence. Keep imported records unchanged. LicenseData.groups holds technical
+candidates, runtime holds eligible session observations and media_groups
+supports installation order fields. Only report_groups supplies commercial
+tables. support_groups uses the same result.
+
+1. environment_licences.applicable verifies case scope, source identity,
+   path and hash. Establish host and configuration context first. Compare
+   eligible SETINIT observations by scope. Conflicting observations for a
+   context stay unresolved. Keep separate machine and configuration evidence.
+2. Check SASHome/install.properties and sid.site.num with host and capture
+   provenance. Match local letters to the registry and session, platform,
+   name and period. A replacement site requires independent corroboration.
+   A renewal can change the order. Never choose by latest expiry. A peer
+   missing a letter can share a unique matching site, platform, name and
+   period. Distinct supported platforms remain independent.
+3. Without a local session, use a verified installation site with a unique
+   compatible commercial identity, a verified selected file or an attributed
+   offline host association. An older installation copy cannot reinstate a
+   superseded commercial group for the same site and platform. Keep genuine
+   technical paths and configured LSF locations separate.
+4. Rank only applicable sources as below. Keep ambiguous and unrelated
+   candidates available internally with hashes. Never infer a new commercial
+   group from a technical LSF file. Keep the original media description intact.
+   Reuse group platforms in the introduction, independently of machine OS.
+
+Exercise with test_sas94_environment_licences.py, including shared media,
+replacement sites, absent environment wording, conflicts and multiple levels.
+
+## Current commercial presentation
+
+Resolve commercial fields independently. Match order or renewal, site,
+platform, family and environment before ranking products. Use optional
+authorised order or renewal mail, SOI, corroborated local SASHome SID
+tletter.txt, Depot SID tletter.txt, then eligible SETINIT. A renewal can
+carry a different order. Require verified local installation, host, capture,
+site, platform, compatible name and session validity for the automatic
+local renewal join. Preserve conflicting candidates without recency guesses.
+Keep the installed order and measured occupancy in mandatory T05.
+
+Keep each dated letter line and source hash. Deduplicate equivalent names
+without losing punctuation. Present corroborated SAS Grid and LSF siblings
+once only for the same commercial order, site, platform, compatible identity,
+dated inventory and validity. Different inventories require a joint commercial
+source accounting for all products. Preserve product-specific dates, conflicts,
+separate SID references, technical families, authorisation and runtime records.
+License_prod identifies the family. Commercial expiry never proves operational
+LSF validity. Keep the approved site table and headings unchanged.
+
+The server implements these rules in commercial_licences.py and licensing.py.
+Exercise them with test_sas94_renewal_letters and test_sas94_commercial_sources.
+These rules supersede historical EXPIRE-only and Contracts Site guidance below.
+
+## Historical implementation record
+
+
 The reviewed section is **3.3.1 Licensed Software Components**. It appears on
 physical page 8 in the current Lloyds reports. Section 3.4 remains outside this
 review. The focused PDF preview shows only the licence section; `Page_09_Full.pdf`

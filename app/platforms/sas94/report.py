@@ -428,6 +428,9 @@ class Resolver:
         # Version/date formatting, Software Order evidence rules and source-only
         # template policy remain owned by their specialized models.
         normalized = normalize_field(field)
+        if normalized.startswith(('licenses[].', 'support.sites[]')) or normalized in {
+                'servers[].summary.technical_support_site_numbers', 'servers[].summary.sas_operating_system'}:
+            return self._resolve(field, context, row_values)
         if normalized == 'cover.products[].name':
             from .cover import CoverData
             if not hasattr(self, 'cover_data'):
@@ -452,8 +455,8 @@ class Resolver:
             if result is not None:
                 return result
         if key.startswith('software_order.'):
-            from .software_order import SoftwareOrderData
-            return SoftwareOrderData(self).resolve(key)
+            from .software_order import SoftwareOrderData, word_record
+            return word_record(key, SoftwareOrderData(self).resolve(key))
         from .document_history import resolve_history
         if key in HISTORY_FIELDS:
             return row_values[key] if row_values and key in row_values else resolve_history(self, key)
@@ -547,7 +550,7 @@ class Resolver:
         lic_columns = {'support.sites[].number': 'site_number', 'support.sites[].platform': 'platform'}
         if key in lic_columns:
             from .licensing import LicenseData
-            licenses = LicenseData(self).report_groups
+            licenses = LicenseData(self).support_groups
             values = list(dict.fromkeys(r.get(lic_columns[key]) for r in licenses if r.get(lic_columns[key])))
             if values:
                 return _source_record(values, licenses, derivation='Valores dos ficheiros de licença entregues; não comprovam aplicação nas máquinas.')
@@ -724,8 +727,7 @@ def _remove_chapter_spacers(body):
 def _linked_heading(paragraph):
     text = text_of(paragraph).strip()
     return (text in {'SAS Installation Resources:', 'SAS Installation Media:', 'Licensed Software Components'}
-            or text.startswith(('Runtime products (PROC SETINIT)', 'Supplied entitlement (SID)',
-                                'Supplementary — Supplied entitlement (SID)')))
+            or text.startswith('Information for Tech Support site - '))
 
 
 def keep_heading(paragraph):
@@ -761,7 +763,8 @@ def _format_audit(before, after):
                 exact[kind].add(signature(e))
                 if kind == 'rPr':
                     missing_styles.add(signature(e, True))
-    from .cover import cover_flow, COVER_END
+    from .cover import cover_flow, COVER_END, cover_boundary, cover_layout, product_size, PRODUCT_START, PRODUCT_END
+    adaptive_cover = {}
     for root in before:
         body = root.find('w:body',NS)
         if body is None:
@@ -774,6 +777,29 @@ def _format_audit(before, after):
             props = node.find('w:pPr',NS)
             if props is not None:
                 exact['pPr'].add(signature(props))
+    for original, rendered in zip(before, after):
+        body = rendered.find('w:body', NS)
+        source_body = original.find('w:body', NS)
+        if body is None or source_body is None or len(source_body) < COVER_END:
+            continue
+        if not any(n.get('name') == 'customer.logo' for n in body.iter()):
+            continue
+        boundary = cover_boundary(list(body))
+        dense, _, size = cover_layout(body, boundary)
+        if size != 22:
+            for index in range(PRODUCT_START, PRODUCT_END + boundary - COVER_END):
+                prototype = deepcopy(source_body[index if index < PRODUCT_END else PRODUCT_START])
+                product_size(prototype, size)
+                for kind in ('pPr', 'rPr'):
+                    props = prototype.findall('.//w:' + kind, NS)
+                    for actual, expected in zip(body[index].findall('.//w:' + kind, NS), props):
+                        adaptive_cover[actual] = signature(expected)
+        if dense:
+            for index in (2, 3, 4, 7, 8, 10, 12, 28, 29, 44, 45):
+                proto = deepcopy(source_body[index])
+                cover_flow(proto, index, dense=True)
+                pos = index if index < 13 else index + boundary - COVER_END
+                adaptive_cover[body[pos].find('w:pPr', NS)] = signature(proto.find('w:pPr', NS))
     empty = etree.Element(f'{{{W}}}rPr', nsmap={'w': W})
     missing_styles.add(signature(empty, True))
     # The owner explicitly approved wider file directories in Custom Configuration.
@@ -861,6 +887,8 @@ def _format_audit(before, after):
                 continue
             marked = kind == 'rPr' and e.find('w:highlight[@w:val="yellow"]', NS) is not None
             valid = signature(e, True) in missing_styles if marked else signature(e) in exact[kind]
+            if not valid and e in adaptive_cover:
+                valid = signature(e) == adaptive_cover[e]
             if not valid and kind == 'pPr':
                 # The controlled Normal style has an exact line height. Inline
                 # architecture figures need automatic height to remain visible;
@@ -917,7 +945,8 @@ def _format_audit(before, after):
                 raise FormattingAuditError(e, rule, prototype, expected)
             counts[kind] += 1
     return {'status': 'passed', 'checked_property_counts': dict(counts),
-            'allowed_changes': ['Missing-only yellow highlighting and black text; dynamic row/block repetition.',
+            'allowed_changes': ['Cover spacing and readable product sizes adapt to preserve a single page.',
+                                'Missing-only yellow highlighting and black text; dynamic row/block repetition.',
                                 'Custom Configuration widths follow Change Text length using the catalogue table and original alignment.',
                                 'Service column widths adapt to account length with unchanged total table width.',
                                 'Service Created repeats its header and keeps each compact row together; no fixed height.',
@@ -940,7 +969,7 @@ def _prepare_page_field_updates(tree, parts, *stories):
 
 
 def generate_report(bundle, output_docx, *, manual_answers=None, template_path=None, logo=None,
-                    identity_manifest=None, identity_environment=None, require_pagination=False, checkpoint=None):
+                    identity_manifest=None, identity_environment=None, require_pagination=False, checkpoint=None, private_soi=None):
     """Write an exclusive new DOCX and return traceability/coverage/validation."""
     if checkpoint:
         checkpoint('docx_rendering')
@@ -952,6 +981,10 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     if hashlib.sha256(template.read_bytes()).hexdigest() != contract['neutral_template_sha256']:
         raise ValueError('The Word resource does not match the supported SAS 9.4 template contract.')
     resolver = Resolver(bundle, manual_answers, index_facts=True)
+    document_key = None
+    if private_soi is not None:
+        from .private_order import resolve_private_soi
+        document_key, resolver.private_order_record = resolve_private_soi(resolver, private_soi)
     section_models = {}
     def section_model(model_type):
         # Reuse extraction within this operation, across host rendering and
@@ -978,7 +1011,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     prepare_document_name(original_tables[1])
     from .software_order import SoftwareOrderData, _order_table, prepare_order_table
     size = SoftwareOrderData(resolver).resolve('software_order.depot_space_required')
-    prepare_order_table(_order_table(tree), omit_size=size['status'] == 'not_found', size=size)
+    prepare_order_table(_order_table(tree), size=size)
     # Union the real original summary labels into the complete reusable family.
     base_summary = original_tables[10]
     existing = {normalize_field(k) for k in TAG.findall(text_of(base_summary))}
@@ -1037,6 +1070,12 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                 if origin_rules[heading].get('original_index')!=549:
                     raise ValueError('Solution chapter boundary changed.')
             return
+        if key == 'backup':
+            narrative = mapping['vault_narrative']
+            entry = dict(narrative, source_field=narrative['field'], normalized_field=narrative['field'],
+                         section=key, location='remaining:backup.narrative', required=True, editable=False)
+            emitted.append(entry)
+            emitted_paragraphs.append((entry, nodes[narrative['paragraph_index']]))
         if key == 'support':
             bindings = []
             for record in mapping['cells']:
@@ -1094,6 +1133,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                 'normalized_field':normalize_field(field),'section':section,'host':context['host'],
                 'location':'manual-table-product:'+record['answer_key'],'required':True,
                 'rendered':record.get('value') or 'To be confirmed'})
+
 
     def instantiate(kind, contexts_to_use):
         for index, context in enumerate(contexts_to_use):
@@ -1468,13 +1508,15 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                 if not (source.get('locator') or source.get('command') or source.get('line')):
                     raise ValueError('Populated source has no field/command locator.')
                 source_checks += 1
+    from .word_integrity import DCTERMS, core_timestamp
     core = etree.fromstring(parts['docProps/core.xml'])
+    timestamp = core_timestamp(resolver.now)
     for e in core:
         local = etree.QName(e).localname
         if local == 'title':
             e.text = 'SAS 9.4 — experimental installation report'
-        elif local in {'created', 'modified'}:
-            e.text = resolver.now
+        elif e.tag in {DCTERMS + 'created', DCTERMS + 'modified'}:
+            e.text = timestamp
     parts['docProps/core.xml'] = _xml(core)
     for name, data in parts.items():
         if name.endswith('.xml') and TAG.search(data.decode('utf-8', errors='ignore')):
@@ -1519,10 +1561,17 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     from .toc import measure_generated_pages
     if checkpoint:
         checkpoint('pagination')
-    page_fields.update(measure_generated_pages(parts, required=require_pagination))
+    validation_fields = emitted
+    if document_key:
+        from .private_order import populate_private_field, validate_key_scope
+        validation_fields = populate_private_field(parts, emitted, document_key)
+        validate_docx_confidentiality(parts)
+    page_fields.update(measure_generated_pages(parts, required=require_pagination, private=bool(document_key)))
+    if document_key:
+        validate_key_scope(parts, document_key)
     if checkpoint:
         checkpoint('internal_document_validation')
-    with staged_docx(parts, output) as staged:
+    with staged_docx(parts, output, require_core_timestamps=True) as staged:
         confidentiality['validation'] = validate_docx_confidentiality(staged)
         artifacts = write_diagram_artifacts(architecture_mapping, output)
         identity_check = {'status': 'not_reviewed', 'delivery_ready': False,
@@ -1541,7 +1590,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
             if record.get('method')=='template_standard' or record.get('status') in {'standard','template_static'} or immutable_identity or generated_history or source_only:
                 record['editable']=False
                 record['edit_reason']=('Requires original physical-host identity evidence; a text declaration cannot replace it.' if immutable_identity else
-                    'Confidential installation key is withheld from reports.' if key=='software_order.installation_key' else
+                    'Installation key requires a verified private source and cannot be entered as an answer.' if key=='software_order.installation_key' else
                     'Source-controlled or template-standard information; update its source inputs instead of replacing generated wording.')
         sections = []
         grouped = defaultdict(list)
@@ -1569,10 +1618,10 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                                  'required': 0, 'missing': 0, 'optional_rows_omitted': True})
         sections.sort(key=lambda row: row['section'])
         from .document_validation import validate_document
-        document_validation = validate_document(staged, fields=emitted, expected_hosts=len(hosts),
+        document_validation = validate_document(staged, fields=validation_fields, expected_hosts=len(hosts),
             identity=identity_check, architecture_mapping=architecture_mapping, sections=sections, source_bundle=bundle)
         validation = {'status': 'passed', 'template_sha256': contract['neutral_template_sha256'],
-                      'document_sha256': hashlib.sha256(staged.read_bytes()).hexdigest(), 'body_tables': len(body.findall('w:tbl', NS)),
+                      'document_sha256': document_validation['document_sha256'], 'body_tables': len(body.findall('w:tbl', NS)),
                       'original_template_tables': 63, 'server_instances': len(hosts), 'license_instances': len(licenses),
                       'bookmarks_balanced': True, 'unresolved_tokens': 0, 'immutable_styles_numbering_theme': True,
                       'paragraph_identifier_repair': paragraph_ids,
@@ -1586,7 +1635,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                       'generic_paragraphs_or_mixed_fragments_preserved': generic_count,
                       'private_example_fallbacks': 0, 'master_saved_by_libreoffice': False,
                       'limits': ['Exact desktop pagination depends on the Word layout engine and installed fonts.',
-                                 'Preserved reference cover spacing can move the date to a second page in LibreOffice; visually review pagination in the target Word environment.',
+                                 'Verify the single-page cover in native Word after local pagination.',
                                  'Server and license repetitions follow actual contexts; the example table count is not a fixed output count.',
                                  'Installed products without an explicit source-host binding remain in the evidence inventory, not assigned to a guessed server.',
                                  'Successful rendering does not certify live Windows/Linux/SAS operation.']}

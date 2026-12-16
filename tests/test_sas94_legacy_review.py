@@ -14,7 +14,7 @@ from app.platforms.sas94.general_summary import SummaryData
 from app.platforms.sas94.installation_distribution import DistributionData
 from app.platforms.sas94.key_configuration import ConfigurationData
 from app.platforms.sas94.report import NS, TAG, Resolver
-from app.platforms.sas94.software_order import SoftwareOrderData, _order_table, hide_site_rows, MISSING
+from app.platforms.sas94.software_order import SoftwareOrderData, _order_table, prepare_order_table, MISSING
 from app.platforms.sas94.template import DEFAULT_TEMPLATE
 from tests.test_sas94_installation_distribution import sample
 from tests.test_sas94_key_configuration import sample as configured
@@ -35,7 +35,10 @@ def test_no_commercial_exports(registry, tmp_path):
     assert _publication_paths(mapping, tmp_path/'stage', tmp_path/'final') == mapping
     with ZipFile(DEFAULT_TEMPLATE) as template:
         table = _order_table(etree.fromstring(template.read('word/document.xml')))
-    hide_site_rows(table, omit_size=True)
+    prepare_order_table(table)
+    assert len(table.findall('w:tr', NS)) == 11
+    assert len([f for f in mapping['fields'] if f['visible']]) == 10
+    assert 'Order Description:' in text_of(table) and 'Software Depot Size:' in text_of(table)
     findings = []
     for p in table.findall('.//w:p', NS):
         for match in reversed(list(TAG.finditer(text_of(p)))):
@@ -43,6 +46,8 @@ def test_no_commercial_exports(registry, tmp_path):
             replace_range(p, match.start(), match.end(), record['value'] or MISSING)
             highlight_phrases(p, MISSING)
             _check_highlight(p, record, lambda code, **kw: findings.append(code))
+    size, = [r for r in table.findall('w:tr', NS) if text_of(r).startswith('Software Depot Size:')]
+    assert MISSING in text_of(size) and size.find('.//w:highlight[@w:val="yellow"]', NS) is not None
     assert not findings and MISSING in text_of(table) and '{{' not in text_of(table)
     assert ('SYNTHETIC-ORDER' in text_of(table)) == registry
 

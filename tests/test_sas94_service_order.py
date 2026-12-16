@@ -48,7 +48,7 @@ def test_cycles_are_reported_without_dropping_rows_or_hanging():
 
 def test_assessment_keeps_qualifications_source_and_old_value_without_leaking_hosts():
     m=model([])
-    assessment={'service_type':'SAS Web Application Server: Blue','text':'Shared functional prerequisites; not all direct startup blockers.',
+    assessment={'service_type':'SAS Object Spawner','text':'Shared functional prerequisites; not all direct startup blockers.',
                 'service_names':['SAS JMS Broker'],'supporting_sources':[{'path':'DocB.xml','locator':'TextStore/@StoredText'}],
                 'status':'confirmed','scope':{'host':'node-a'},'source':{'path':'assessment.json'}}
     m.r.inventory['service_dependency_assessments']=[assessment]
@@ -61,3 +61,14 @@ def test_assessment_keeps_qualifications_source_and_old_value_without_leaking_ho
     m.r.inventory['service_dependency_assessments'].append({**assessment,'service_names':['Unrelated']})
     r=row(assessment['service_type']);enrich(m,'node-a',[r])
     assert r['depends_on']['value'] is None and r['depends_on']['status']=='conflict'
+
+
+def test_web_assessment_alone_never_creates_an_instance_dependency():
+    m=model([])
+    label='SAS Web Application Server: Blue'
+    m.r.inventory['service_dependency_assessments']=[{
+        'service_type':label,'text':'General guidance','service_names':['SAS JMS Broker'],
+        'status':'confirmed','scope':{'host':'node-a'},'source':{'path':'assessment.json'}}]
+    r=row(label)
+    enrich(m,'node-a',[r])
+    assert not r['depends_on'].get('value')

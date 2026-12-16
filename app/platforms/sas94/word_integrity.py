@@ -1,9 +1,41 @@
 """Semantic Word checks not covered by basic Open XML schema validation."""
 from collections import Counter
+from datetime import datetime, timezone
 from lxml import etree
 
 W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
+DCTERMS = '{http://purl.org/dc/terms/}'
 PARA_ID = '{http://schemas.microsoft.com/office/word/2010/wordml}paraId'
+TEXT_ID = '{http://schemas.microsoft.com/office/word/2010/wordml}textId'
+
+
+def core_timestamp(value):
+    """Use UTC whole seconds for Word properties only. Keep the report clock intact."""
+    instant = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if instant.tzinfo is None:
+        raise ValueError('Core timestamps require an explicit time zone.')
+    return instant.astimezone(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
+
+
+def valid_core_timestamps(core):
+    """Check the final SAS 9.4 package without repairing the saved metadata."""
+    for field in ('created', 'modified'):
+        nodes = core.findall(DCTERMS + field)
+        if len(nodes) != 1 or not nodes[0].text:
+            return False
+        try:
+            if core_timestamp(nodes[0].text) != nodes[0].text:
+                return False
+        except (ValueError, OverflowError):
+            return False
+    return True
+
+
+def write_docx(parts, target):
+    """Apply the same final timestamp gate to SAS 9.4 revisions and review."""
+    from ...documents.integrity import staged_docx
+    with staged_docx(parts, target, require_core_timestamps=True):
+        pass
 
 
 def paragraph_id_issues(parts):
@@ -17,8 +49,14 @@ def paragraph_id_issues(parts):
         normalized = [f'{int(value, 16):08X}' if _valid(value) else value for value in ids]
         duplicates = {value: count for value, count in Counter(normalized).items() if count > 1}
         invalid = [value for value in ids if not _valid(value)]
-        if duplicates or invalid:
-            issues.append({'part': name, 'duplicate_ids': duplicates, 'invalid_ids': invalid})
+        # MS-DOCX 2.6.2.4 applies to both paragraphs and table rows. textId
+        # is a version, not a unique identifier, and requires a local paraId.
+        bad_versions = [root.getroottree().getpath(node) for node in root.iter()
+                        if TEXT_ID in node.attrib and
+                        (PARA_ID not in node.attrib or not _valid(node.get(TEXT_ID)))]
+        if duplicates or invalid or bad_versions:
+            issues.append({'part': name, 'duplicate_ids': duplicates, 'invalid_ids': invalid,
+                           'invalid_text_id_locations': bad_versions})
     return issues
 
 
@@ -36,6 +74,8 @@ def repair_paragraph_ids(parts):
     comment anchors rather than changing their target as a side effect.
     """
     before = paragraph_id_issues(parts)
+    if any(issue['invalid_text_id_locations'] for issue in before):
+        raise ValueError('Invalid Word textId or missing companion paraId.')
     if before and any(name.startswith('word/comments') for name in parts):
         raise ValueError('Paragraph ID repair requires reviewing comment anchors.')
     changes = []

@@ -846,6 +846,9 @@ class LogData:
         def selected(evidence, options):
             """Explicit launcher selection wins; named alternatives need it."""
             source = evidence.get('source', {}).get('path') or ''
+            from .component_scope import retained_configuration
+            if evidence.get('evidence_class') == 'file_configuration' and retained_configuration(source):
+                return False, []
             name = PurePosixPath(source).name.lower()
             if not re.fullmatch(r'logconfig(?:\.[^.]+)*\.xml', name):
                 return True, []
@@ -944,7 +947,9 @@ class LogData:
 
         unique = {}
         from .product_names import normalize_product_row
-        for row in included:
+        # Prefer an independently configured destination when an inventory
+        # summary names the same directory. Retain all supporting records.
+        for row in sorted(included, key=lambda r: r.get('property') == 'observed_inventory_directory'):
             row = normalize_product_row(row)
             if row['product'].casefold().endswith('.war'):
                 omitted.append({'answer_key': row.get('answer_key'), 'product': row['product'],
@@ -1005,8 +1010,10 @@ class LogData:
                             visible.append(deepcopy(member))
                 elif prop == WEB_APPLICATION_LOG_PROPERTY and (path, row.get('component_id')) in applications:
                     reason = 'shared_directory_covered_by_applications'
-                elif prop == 'observed_inventory_directory' and PurePosixPath(path).name.casefold() == 'bin':
-                    reason = 'executable_directory_with_only_filename_inventory'
+                elif prop == 'observed_inventory_directory':
+                    # File names alone never establish an active destination.
+                    reason = ('executable_directory_with_only_filename_inventory'
+                              if PurePosixPath(path).name.casefold() == 'bin' else 'unverified_log_directory')
             if reason:
                 omitted.append({'answer_key': row.get('answer_key'), 'product': row['product'],
                                 'reason': reason, 'row': row})
@@ -1149,7 +1156,7 @@ def revise_logs(bundle, base_docx, output_docx):
     if expected != actual:
         raise ValueError('Content outside Location of SAS log files changed.')
     parts['word/document.xml'] = final; output.parent.mkdir(parents=True, exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
     write_docx(parts, output)
     return {'document': str(output.resolve()), 'page_mapping': model.mapping(),
             'validation': {'status': 'passed', 'replaced_body_ranges': [[a, b] for a, b, _ in patches],

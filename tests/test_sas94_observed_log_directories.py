@@ -56,7 +56,7 @@ def test_many_filenames_become_one_literal_parent_with_all_original_members():
     visible = ''.join(text_of(node) for node in nodes)
     # Current owner policy: the Word location column contains the path only.
     # The qualification remains in the complete evidence mapping below.
-    assert ROOT + '/Logs' in visible
+    assert ROOT + '/Logs' not in visible
     assert 'observed files only; active logging not verified' not in visible
     assert row['path']['display_value'].endswith('(observed files only; active logging not verified)')
     assert all(name not in visible for name in names)
@@ -150,10 +150,22 @@ def test_unresolved_manual_difference_stays_separate_and_highlighted():
 def test_report_coverage_retains_inventory_sources_without_a_new_gap(tmp_path):
     report = generate_report(bundle([inventory(ROOT + '/Logs/a.log'), inventory(ROOT + '/Logs/b.log')]), tmp_path / 'report.docx')
     mapped, = summaries(report['log_locations_mapping']['hosts'][0]['rows'])
-    cells = [row for row in report['coverage']['fields'] if row.get('answer_key') == mapped['answer_key']]
-    assert len(cells) == 1 and cells[0]['value'] == ROOT + '/Logs'
-    assert len(cells[0]['fact_ids']) == len(cells[0]['sources']) == 2
-    assert cells[0]['display_value'] == ROOT + '/Logs'
+    assert len(mapped['path']['fact_ids']) == len(mapped['path']['sources']) == 2
     assert mapped['path']['display_value'].endswith('(observed files only; active logging not verified)')
-    assert cells[0]['rendered'] == cells[0]['display_value']
-    assert cells[0]['status'] == 'confirmed' and not cells[0]['highlight']
+    assert not any(row.get('answer_key') == mapped['answer_key'] for row in report['coverage']['fields'])
+    assert any(o['answer_key']==mapped['answer_key'] and o['reason']=='unverified_log_directory'
+               for o in report['log_locations_mapping']['hosts'][0]['omitted_rows'])
+
+
+def test_only_configured_subdirectory_is_published_and_archive_inventory_is_retained():
+    paths = [ROOT+'/logs/'+folder for folder in ('manual-copy','manual-copy/old','backup','active')]
+    facts = [inventory(path+'/app.log') for path in paths]
+    facts.append({'key':'sas.configuration','value':{'key':'log','value':paths[-1]},'host':'node-a',
+                  'status':'confirmed','evidence_class':'file_configuration',
+                  'source':{'file':ROOT+'/sasv9.cfg','sha256':'c'*64,'line':2}})
+    data = model(facts)
+    assert len(summaries(data.rows('node-a'))) == 4
+    nodes,_,rows = render(data,'node-a')
+    visible = ''.join(text_of(n) for n in nodes)
+    assert paths[-1] in visible and all(path not in visible for path in paths[:-1])
+    assert len([r for r in rows if r['path']['value']==paths[-1]]) == 1

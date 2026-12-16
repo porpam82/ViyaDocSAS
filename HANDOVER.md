@@ -1,10 +1,59 @@
-# ViyaDocSAS handover · 15 December 2026
+# ViyaDocSAS handover · SAS94 Collector 5.2.65
 
-## Collector 5.2.64 · approved regression corrections · 15 December 2026
+## Production release approval · 16 December 2026
 
-The owner approved these corrections and publication through release CI
-before advancing main and the Coolify webhook. No customer collection,
-Word generation or configuration baseline change was requested.
+The owner accepted the Lloyds V10 implementation report and authorised
+release through the existing GitHub Actions and Coolify gates. The owner
+opened the original V10 in native Microsoft Word without unreadable content,
+recovery, a field-update prompt, repair or resaving. The earlier V7/V8
+opening defect is closed. Keep all customer material, detailed reviews,
+diagnostic files, original hashes and private bindings outside Git.
+
+* Keep the approved C01–C29 rules. Normal invocation is
+  `sh collect_sas94.sh`. Retain authorised sources by default, protect
+  sensitive content and exclude historical copies. Collect independent
+  commercial sources, configured Grid evidence and bounded user and group
+  observations. Keep existing archives readable. Interpretation remains
+  deterministic on the server.
+* Preserve the installation order and its literal description independently
+  from applicable environment licences. Establish scope before ranking
+  commercial evidence. Preserve corroborated renewals and separate runtime
+  components, technical licence evidence and unused candidates. Apply the
+  same selection to the cover, site and platform fields, commercial groups,
+  technical support and machine-specific references. Keep the Installation
+  Key withheld. No private source binding is part of this release.
+* Retain the single-page cover, consolidated diagram, measured media size,
+  installation resources, dynamic configuration and backup paths, service
+  dependencies and operands, highlighting and scoped account assignments.
+  Preserve the documented service inventory limitations and leave execution
+  identities unresolved without evidence. Authentication detection remains
+  deferred with the approved highlighted default. The configuration
+  comparison baseline is still deferred.
+* Control A required recovery. Control E changed only the two core
+  timestamps and reached the separate field prompt with inherited dirty
+  fields. Use `word_integrity.core_timestamp` for actual UTC instants at
+  whole seconds ending in Z. Preserve visible dates, live TOC, page caches,
+  unlocked fields, bookmarks, hyperlinks, paragraph identifiers and disabled
+  automatic updates. Validate the final ZIP after pagination and any review.
+  Require the approved digest through publication, recovery and download.
+  See [DOCX integrity](docs/sas94/DOCX_INTEGRITY.md). LibreOffice rendering
+  and Microsoft Open XML results alone cannot establish desktop acceptance.
+* The normal CLI and authenticated web workflows passed focused synthetic
+  checks including regeneration, late corruption, safe recovery and downloads.
+  The mandatory specification gate includes 50 DOCX integrity test selectors
+  without skips. The SDK gate checks both Office 2010 and Microsoft 365,
+  including paginated and reviewed synthetic documents.
+
+Distribution `SAS94_Collector_v5.2.65.tar.gz` contains 23 reviewed files.
+SHA-256 `34e52a5a884fea40c281831db5bb251723279a8ce69886960e7e45ed051814d1`.
+Use the authenticated Collector page and verify its companion checksum.
+
+## Collector 5.2.64 · published 15 December 2026 UTC
+
+Previous production commit `f3d4907cc9e1bb81710c5cb0363c6301a243de45`.
+Release CI 49528318324 and main CI 49538910126 passed with 4,758 tests
+passing, 9 skipped, 3 deselected and 20 successful Microsoft SDK checks.
+Coolify completed the automatic deployment at that commit.
 
 * **C03, C12–C19.** The previous history guard covered just three controls.
   The shared Collector guard and lifecycle checks now exclude recognised

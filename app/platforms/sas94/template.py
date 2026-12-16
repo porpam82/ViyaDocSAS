@@ -134,9 +134,9 @@ def requirement(field):
     state = 'Por recolher ou validar'
     origin = 'Fontes de instalação identificadas; nunca os valores do Word de exemplo.'
     if field == 'software_order.installation_key':
-        return {'origin': 'Segredo excluído da recolha e do relatório', 'component': 'Não aplicável à recolha',
-                'collection_method': 'Não recolher', 'manual_question': None, 'validation': 'Nenhuma chave secreta pode aparecer no output.',
-                'state': 'Excluído por política de segredos', 'class': 'withheld', 'required': False}
+        return {'origin': 'SOI privado verificado para a encomenda instalada', 'component': 'Não aplicável à recolha',
+                'collection_method': 'Não recolher', 'manual_question': None, 'validation': 'Apenas no campo autorizado de T05 do Word privado. Excluir de diagnósticos.',
+                'state': 'Reservado ao documento privado autorizado', 'class': 'withheld', 'required': False}
     if key.startswith(('document.author', 'document.reviewers', 'document.distribution', 'engagement.', 'customer.logo')) or key in {
             'deployment.architecture_diagram', 'deployment.distribution_summary', 'support.entitlement_statement'} or '.custom_configuration.' in key or key.endswith('.purpose'):
         origin = 'Resposta identificada do responsável; registo da intervenção, alteração ou contrato; imagem autorizada.'

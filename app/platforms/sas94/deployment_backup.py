@@ -61,6 +61,62 @@ def local_vaults(model):
     return found
 
 
+def displayed_vaults(model, records):
+    """Collapse identical configured paths only with evidence for every machine."""
+    from .installation_distribution import DistributionData
+    from .host_identity import dns_name
+    if not records:
+        return
+    owners = [host.get('hostname') or host.get('fqdn') for host in model.r.hosts]
+    paths = {r.get('value') for r in records}
+    complete = owners and all(any(model.r.same_host(r['host'], owner) for r in records) for owner in owners)
+    if len(records) > 1 and complete and len(paths) == 1 and None not in paths:
+        combined = dict(records[0], local_configurations=records)
+        del combined['host'], combined['configuration_file']
+        for key in ('sources', 'fact_ids'):
+            combined[key] = []
+            for record in records:
+                combined[key].extend(item for item in record.get(key, []) if item not in combined[key])
+        yield '', combined
+        return
+    identities = DistributionData(model.r)
+    multiple = len(owners) > 1 or len({r['host'] for r in records}) > 1
+    for record in records:
+        if not multiple:
+            yield '', record
+            continue
+        identity = identities.pick('system.fqdn', record['host'], {'live_system', 'supplied_linux_capture'})
+        try:
+            name = dns_name(identity.get('value') or '', fqdn=True)
+        except ValueError:
+            name = 'To be confirmed'
+        yield name, dict(record, host_identity=identity)
+
+
+def vault_narrative(model, displayed):
+    """Reuse the local table evidence without applying one level to another."""
+    records = [row for _, row in displayed]
+    owners = [h.get('hostname') or h.get('fqdn') for h in model.r.hosts]
+    if (not owners or not records or any(not r.get('value') for r in records)
+            or not all(any(model.r.same_host(owner, item['host']) for r in records
+                           for item in r.get('local_configurations', [r])) for owner in owners)
+            or any(owner == 'To be confirmed' for owner, _ in displayed)):
+        return dict(missing('No complete, unambiguous local vault assignment.'), highlight=True)
+    if len(records) == 1:
+        return records[0]
+    lines, sources, ids = [], [], []
+    for owner, row in displayed:
+        labels = [owner] if owner else []
+        if sum(other['host'] == row['host'] for other in records) > 1:
+            labels.append(str(PurePosixPath(row['configuration_file']).parents[1]))
+        lines.append((' — '.join(labels) + ': ' if labels else '') + row['value'])
+        for record in (row, row.get('host_identity', {})):
+            sources.extend(record.get('sources', []))
+            ids.extend(record.get('fact_ids', []))
+    return dict(value=', '.join(lines), status='confirmed', method='derived',
+                sources=sources, fact_ids=list(dict.fromkeys(ids)), highlight=False)
+
+
 def backup(model):
     """Only an explicit empty successful property means an absent Common Vault.
 

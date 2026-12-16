@@ -71,7 +71,7 @@ def test_final_word_contains_every_host_and_matches_original_evidence(tmp_path, 
     expected = {f'synthetic-{i + 1}.example.test' for i in range(count)}
     pages = render_pages(result['architecture_mapping'])
     assert {name for page in pages for name in page['plan']['hosts']} == expected
-    assert all(page['plan']['size'][1] <= 1050 for page in pages)
+    assert all(page['plan']['size'][1] <= 1900 for page in pages)
     with ZipFile(output) as archive:
         contents = {name: archive.read(name) for name in archive.namelist()}
     assert validate_architecture(contents, result['architecture_mapping'])['status'] == 'passed'

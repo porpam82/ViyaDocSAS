@@ -5,6 +5,7 @@ body index (both can vary with the number of servers in a generated report).
 """
 from collections import Counter, defaultdict
 from copy import deepcopy
+from datetime import date
 import hashlib
 import json
 from pathlib import Path
@@ -25,6 +26,13 @@ LICENSE_COLUMNS = {
     'site_name': 'site_name', 'technical_support_sites[].display': 'site_number',
     'operating_systems': 'platform',
 }
+
+
+def word_record(key, record):
+    if key == 'software_order.order_date' and record.get('value') and record.get('method') != 'manual':
+        value = re.sub(r'\b(\d{4})-(\d{2})-(\d{2})\b', r'\3/\2/\1', record['value'])
+        return dict(record, value=value)
+    return record
 
 
 def catalog():
@@ -78,6 +86,40 @@ def preferred_media(facts):
     return local or facts
 
 
+def _order_time_date(fact):
+    """Only the compact calendar prefix on the root order of order.xml."""
+    ref = fact.get('source') or {}
+    value = fact.get('value')
+    if (Path(ref.get('path', '')).name != 'order.xml'
+            or ref.get('locator') not in {'/order/@time', '/order[1]/@time'}
+            or not isinstance(value, str) or not re.fullmatch(r'[0-9]{8,}(?:\.[0-9]+)?', value)):
+        return None
+    try:
+        day = date(int(value[:4]), int(value[4:6]), int(value[6:8]))
+    except ValueError:
+        return None
+    return day.strftime('%d/%m/%Y')
+
+
+def _site_lines(records, column, orders):
+    """Shorten only the display. Keep the order/site/platform records intact."""
+    values = list(dict.fromkeys(r['value'] for r in records))
+    multiple = len(orders | {r['license_context']['order_number'] for r in records}) > 1
+    if len(values) == 1 and (column != 'site_number' or not multiple):
+        return values[0]
+    lines = []
+    for record in records:
+        context, value = record['license_context'], record['value']
+        site = context['site_number']
+        labels = []
+        if multiple:
+            labels.append(context['order_number'] or 'Order not identified')
+        if column != 'site_number' or site != value:
+            labels.append(site or 'Site not identified')
+        lines.append((' / '.join(labels) + ': ' if labels else '') + value)
+    return '\n'.join(dict.fromkeys(lines))
+
+
 class SoftwareOrderData:
     def __init__(self, resolver):
         from .licensing import deployment_orders, is_lsf_sid, supplied_licenses
@@ -85,6 +127,13 @@ class SoftwareOrderData:
         self.installed = report_orders(resolver)
         self.licenses = [row for row in supplied_licenses(resolver, deployment_orders(resolver))
                          if not is_lsf_sid(row)]
+        if not self.installed:
+            # Offline media can still supply an order. A copy in the current
+            # SASHome may instead be a renewal with no installation history.
+            homes = [Path(f['value']) for f in resolver.facts_by_key({'sas.home', 'sas.paths.home'})
+                     if isinstance(f.get('value'), str) and f.get('value')]
+            self.licenses = [row for row in self.licenses if not any(
+                Path(row['source']['path']).is_relative_to(home) for home in homes)]
         self.orders = {f.get('value') for f in self.installed} or {
             r['order_number'] for r in self.licenses if r.get('order_number')}
         self.rules = {row['field']: row for row in catalog()['fields']}
@@ -96,9 +145,13 @@ class SoftwareOrderData:
         if rule is None:
             return missing('No reviewed Software Order mapping exists for this field.')
         if key == 'software_order.installation_key':
+            if hasattr(self.resolver, 'private_order_record'):
+                return deepcopy(self.resolver.private_order_record)
             return {'value': 'Withheld — confidential', 'status': 'withheld',
                     'sources': [], 'fact_ids': [], 'method': 'policy', 'reason': rule['rule']}
         observed = self._observed(key)
+        if LICENSE_COLUMNS.get(key.removeprefix('software_order.')) in {'site_name', 'site_number', 'platform'}:
+            return observed
         answer = self.resolver.manual.get(key)
         if answer is None:
             return observed
@@ -156,21 +209,66 @@ class SoftwareOrderData:
             return missing('No complete live Depot usage measurement.')
         suffix = key.removeprefix('software_order.')
         column = LICENSE_COLUMNS.get(suffix)
+        if column in {'site_name', 'site_number', 'platform'}:
+            from .licensing import LicenseData
+            model = LicenseData(self.resolver)
+            records = []
+            for group in model.report_groups:
+                field = {'site_number': 'technical_support_site_number', 'site_name': 'site_name',
+                         'platform': 'operating_system'}[column]
+                record = model.resolve(field, group)
+                if not record.get('value'):
+                    return record
+                records.append(dict(record, license_context={k: group.get(k)
+                                    for k in ('order_number', 'site_number', 'platform')}))
+            if not records:
+                return missing('No corroborated environment licence site.')
+            return {'value': _site_lines(records, column, set()), 'status': 'confirmed',
+                    'method': 'derived', 'derivation': rule['rule'], 'license_records': records,
+                    'sources': [s for r in records for s in r['sources']],
+                    'fact_ids': list(dict.fromkeys(i for r in records for i in r['fact_ids']))}
         if any(f['status'] == 'conflict' for f in self.installed):
             return missing('Resolve conflicting installation orders.', status='conflict', candidates=self.installed)
         if column == 'order_number' and self.installed:
             return _source_record('\n'.join(sorted(self.orders)), self.installed,
                                   derivation='Order recorded by the installation registry or configured objects.')
+        expirations = self.order_expirations() if column == 'expiry_date' and self.installed else {}
         licenses = self.licenses
-        if column and licenses:
+        commercial = {}
+        if column and self.resolver.facts_by_key({'inventory.order_site_field'}):
+            from .licensing import LicenseData, is_lsf_sid
+            model = LicenseData(self.resolver)
+            for group in model.media_groups:
+                if is_lsf_sid(group) or group.get('order_number') not in self.orders:
+                    continue
+                identity = tuple(group.get(k) for k in ('order_number','site_number','platform'))
+                fields = model._commercial(group, column)
+                if fields:
+                    commercial[identity] = fields[0]
+        if column and (licenses or commercial or expirations):
             # Keep order/site associations. Different tiers may have different
             # licences; duplicate files must not lose their individual sources.
             groups = defaultdict(list)
             for row in licenses:
                 identity = (row.get('order_number'), row.get('site_number'), row.get('platform'))
                 groups[identity].append(row)
+            for identity in commercial:
+                groups.setdefault(identity, [])
             records = []
+            for order, record in expirations.items():
+                if not record.get('value'):
+                    return record
+                records.append(dict(record, license_context={'order_number': order, 'site_number': None}))
             for identity, rows in groups.items():
+                if identity[0] in expirations:
+                    continue
+                if identity in commercial:
+                    record = commercial[identity]
+                    if not record.get('value'):
+                        return record
+                    record['license_context'] = dict(zip(('order_number', 'site_number', 'platform'), identity))
+                    records.append(record)
+                    continue
                 values = list(dict.fromkeys(str(r[column]) for r in rows
                               if r.get('status', 'confirmed') in ACCEPTED and r.get(column) not in (None, '')))
                 if len(values) != 1 or any(r.get('status', 'confirmed') not in ACCEPTED or not r.get(column) for r in rows):
@@ -202,19 +300,44 @@ class SoftwareOrderData:
                         if fact['id'] not in record['fact_ids']:
                             record['fact_ids'].append(fact['id'])
             values = list(dict.fromkeys(r['value'] for r in records))
-            if len(values) == 1:
-                rendered = values[0]
+            if expirations and len(self.orders) > 1:
+                covered = {r['license_context']['order_number'] for r in records}
+                if self.orders - covered:
+                    return missing('Commercial expiration coverage is incomplete.', candidates=records)
+                rendered = '\n'.join(
+                    r['license_context']['order_number'] + (f" / {r['license_context']['site_number']}"
+                    if r['license_context'].get('site_number') else '') + ': ' + r['value'] for r in records)
             elif column == 'order_number':
                 rendered = '\n'.join(values)
             else:
-                rendered = '\n'.join(
-                    f"{r['license_context']['order_number'] or 'Order not identified'} / "
-                    f"{r['license_context']['site_number'] or 'Site not identified'}: {r['value']}" for r in records)
+                rendered = _site_lines(records, column, self.orders)
             return {'value': rendered, 'status': 'confirmed', 'method': 'derived', 'derivation': rule['rule'],
                     'sources': [s for r in records for s in r['sources']],
                     'fact_ids': list(dict.fromkeys(i for r in records for i in r['fact_ids'])),
                     'license_records': records}
         return self.commercial_record(key) or missing(rule['missing_action'])
+
+    def order_expirations(self):
+        from .report import ACCEPTED, _source_record
+        from .order_email import _date
+        records = {}
+        for number in sorted(self.orders):
+            ids = {f['source']['source_id'] for f in self.resolver.facts_by_key({'order.number'})
+                   if f.get('value') == number and f['status'] in ACCEPTED and f['evidence_class'] == 'software_order'}
+            rows = [f for f in self.resolver.facts_by_key({'software_order.expiration_date'})
+                    if f['status'] in ACCEPTED and f.get('order_context', {}).get('order_number') == number
+                    and self.sources.get(f['source']['source_id'], {}).get('parser') == 'sas_order_email'
+                    and self.email_matches_order(f)]
+            if not rows:
+                rows = [f for f in self.resolver.facts_by_key({'order.expiration_date'})
+                        if f['status'] in ACCEPTED and f['evidence_class'] == 'software_order'
+                        and f['source']['source_id'] in ids]
+            values = {_date(f['value']) for f in rows if isinstance(f['value'], str) and _date(f['value'])}
+            if len(values) > 1:
+                records[number] = missing('Commercial expiration dates disagree.', status='conflict', candidates=rows)
+            elif values:
+                records[number] = _source_record(values.pop(), rows)
+        return records
 
     def email_matches_order(self, fact):
         from .report import ACCEPTED
@@ -243,23 +366,43 @@ class SoftwareOrderData:
             from .order_email import _date
             numbers = self.resolver.facts_by_key({'order.number'})
             dates = self.resolver.facts_by_key({'order.date'})
+            times = self.resolver.facts_by_key({'order.media_timestamp'})
+            mail = [f for f in self.resolver.facts_by_key({key}) if f.get('status') in ACCEPTED
+                    and f.get('evidence_class') == 'software_order' and self.email_matches_order(f)
+                    and f.get('order_context', {}).get('order_number')
+                    and isinstance(f.get('value'), str) and _date(f['value'])]
             records = []
             for number in sorted(self.orders):
                 refs = [f for f in numbers if f.get('value') == number and f.get('status') in ACCEPTED
                         and f.get('evidence_class') == 'software_order']
                 ids = {f['source']['source_id'] for f in refs}
-                rows = preferred_media([f for f in dates if f.get('status') in ACCEPTED
+                rows = [f for f in mail if f['order_context']['order_number'] == number]
+                if not rows:
+                    rows = [f for f in dates if f.get('status') in ACCEPTED
                        and f.get('evidence_class') == 'software_order' and f['source']['source_id'] in ids
-                       and isinstance(f.get('value'), str) and _date(f['value'])])
+                       and isinstance(f.get('value'), str) and _date(f['value'])]
+                    rows = [f for f in rows if Path(f['source']['path']).name.lower() == 'soi.html'] or preferred_media(rows)
+                basis = 'explicit_commercial_date'
                 values = {_date(f['value']) for f in rows}
+                if not rows:
+                    rows = preferred_media([f for f in times if f.get('status') in ACCEPTED
+                        and f.get('evidence_class') == 'software_order' and f['source']['source_id'] in ids
+                        and _order_time_date(f)])
+                    values = {_order_time_date(f) for f in rows}
+                    basis = 'order_xml_time_fallback'
                 if len(values) > 1:
                     return missing('Commercial dates disagree for the same order.', status='conflict', candidates=rows)
                 if values:
                     value = next(iter(values))
-                    records.append(_source_record(f'{number}: {value}' if len(self.orders)>1 else value, refs+rows))
+                    used = {f['source']['source_id'] for f in rows}
+                    evidence = rows + [f for f in refs if f['source']['source_id'] in used]
+                    records.append(dict(_source_record(f'{number}: {value}' if len(self.orders)>1 else value, evidence),
+                                        order_number=number, date_basis=basis))
             if records:
                 result = _source_record('\n'.join(r['value'] for r in records), records,
-                                        derivation='Explicit commercial date bound to the same order source.')
+                                        derivation=self.rules[key]['rule'])
+                result['fact_ids'] = list(dict.fromkeys(i for r in records for i in r['fact_ids']))
+                result['date_basis'] = {r['order_number']: r['date_basis'] for r in records}
                 if len(records) < len(self.orders):
                     result['status'] = 'partial'
                 return result
@@ -380,9 +523,6 @@ class SoftwareOrderData:
         hidden = {'software_order.site_number', 'software_order.contracts_site_number'}
         mapping['fields'] = [{**rule, 'visible': rule['field'] not in hidden,
                               'record': self.resolve(rule['field'])} for rule in mapping['fields']]
-        for field in mapping['fields']:
-            if field['field'] == 'software_order.depot_space_required' and field['record']['status'] == 'not_found':
-                field['visible'] = False
         mapping['summary'] = dict(Counter(r['record']['status'] for r in mapping['fields']))
         mapping['sources_reviewed'] = self.resolver.bundle.get('sources', [])
         mapping['excluded_order_mail_sources'] = list({f['source']['source_id']: {
@@ -398,33 +538,37 @@ class SoftwareOrderData:
         return mapping
 
 
-def hide_site_rows(table, *, license_block=False, omit_size=False, size=None):
+def hide_site_rows(table, *, license_block=False, size=None):
     from .report import NS
     size_labels = {'Space Required for Software Depot', 'Software Depot space occupied', 'Software Depot Size'}
     for row in table.findall('w:tr', NS):
         label = text_of(row.find('w:tc', NS)).strip().rstrip(':')
-        if size and label in size_labels:
+        if label in size_labels:
             replacement = 'Software Depot Size'
             paragraph = row.find('w:tc/w:p', NS)
             start = text_of(paragraph).index(label)
             replace_range(paragraph, start, start+len(label), replacement)
-        if (label == 'Contracts Site Number' or (not license_block and label == 'Site Number')
-                or (omit_size and label in size_labels)):
+        if label == 'Contracts Site Number' or (not license_block and label == 'Site Number'):
             table.remove(row)
 
 
-def prepare_order_table(table, *, omit_size=False, size=None):
+def prepare_order_table(table, *, size=None):
     """Reuse the controlled Order Date formatting for the additional T05 field."""
     from .report import NS
-    hide_site_rows(table, omit_size=omit_size, size=size)
+    from .word_integrity import PARA_ID, TEXT_ID
+    hide_site_rows(table, size=size)
     rows = {text_of(row.find('w:tc', NS)).strip().rstrip(':'): row
             for row in table.findall('w:tr', NS)}
     if 'Order Description' in rows:
         return
     row = deepcopy(rows['Order Date'])
+    # New row and paragraphs have no prior Word identity. A copied textId
+    # without its paraId violates MS-DOCX 2.6.2.4 even when the SDK accepts it.
+    for node in row.iter():
+        node.attrib.pop(PARA_ID, None)
+        node.attrib.pop(TEXT_ID, None)
     for p, value in zip(row.findall('w:tc/w:p', NS),
                         ('Order Description:', '{{software_order.order_description}}'), strict=True):
-        p.attrib.pop('{http://schemas.microsoft.com/office/word/2010/wordml}paraId', None)
         replace_range(p, 0, len(text_of(p)), value)
     rows['Order Date'].addnext(row)
 
@@ -465,13 +609,12 @@ def revise_software_order(bundle, base_docx, output_docx, *, manual_answers=None
     model = SoftwareOrderData(Resolver(bundle, manual_answers))
     mapping = model.page_mapping()
     records = {f['field']: f['record'] for f in mapping['fields']}
-    omit_size = records['software_order.depot_space_required']['status'] == 'not_found'
-    hide_site_rows(target, omit_size=omit_size, size=records['software_order.depot_space_required'])
-    prepare_order_table(prototype, omit_size=omit_size, size=records['software_order.depot_space_required'])
+    hide_site_rows(target, size=records['software_order.depot_space_required'])
+    prepare_order_table(prototype, size=records['software_order.depot_space_required'])
     if not any(text_of(tr.find('w:tc', NS)) == 'Order Description:' for tr in target.findall('w:tr', NS)):
         row = next(tr for tr in prototype.findall('w:tr', NS) if 'software_order.order_description' in text_of(tr))
         target.insert(prototype.index(row), deepcopy(row))
-    if not omit_size and len(target.findall('w:tr', NS)) == len(prototype.findall('w:tr', NS))-1:
+    if len(target.findall('w:tr', NS)) == len(prototype.findall('w:tr', NS))-1:
         row = next(tr for tr in prototype.findall('w:tr', NS) if 'software_order.depot_space_required' in text_of(tr))
         target.insert(prototype.index(row), deepcopy(row))
     document_key = None
@@ -514,7 +657,7 @@ def revise_software_order(bundle, base_docx, output_docx, *, manual_answers=None
         for paragraph in cell.findall('.//w:p', NS):
             before = text_of(paragraph)
             for match in reversed(list(TAG.finditer(before))):
-                record = records[match[1]]
+                record = word_record(match[1], records[match[1]])
                 value = str(record['value']) if record['value'] is not None else MISSING
                 if match[1] == 'software_order.installation_key' and document_key is not None:
                     value = document_key
@@ -528,7 +671,12 @@ def revise_software_order(bundle, base_docx, output_docx, *, manual_answers=None
     parts['word/document.xml'] = original[:start] + serialized[new_start:new_end] + original[end:]
     etree.fromstring(parts['word/document.xml'])  # Validate the byte-preserving splice.
     output.parent.mkdir(parents=True, exist_ok=True)
-    from ...documents.integrity import write_docx
+    from .word_integrity import write_docx
+    if document_key:
+        from .private_order import validate_key_scope
+        from ...documents.confidentiality import validate_docx_confidentiality
+        validate_key_scope(parts, document_key)
+        validate_docx_confidentiality(parts)
     write_docx(parts, output)
     return {'document': str(output.resolve()), 'page_mapping': mapping, 'validation': {
         'status': 'passed', 'outside_order_table_xml_byte_identical': True,

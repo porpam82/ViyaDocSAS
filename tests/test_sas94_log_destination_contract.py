@@ -233,3 +233,9 @@ def test_web_server_error_log_renders_parent_without_stale_filename():
     assert text_of(cell) == root + '/logs'
     assert path['display_value'] == path['value']
     assert any(s['sha256'] == 'c' * 64 for s in path['sources'])
+
+
+def test_historical_logging_configuration_cannot_establish_a_destination():
+    data = model([destination('/out/current.log'),
+                  destination('/out/expired.log',ROOT+'/archive/logconfig.xml')])
+    assert [r['path']['value'] for r in data.report_rows(HOST)] == ['/out/current.log']
