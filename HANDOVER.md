@@ -1,5 +1,32 @@
 # ViyaDocSAS handover · SAS94 Collector 5.2.65
 
+## Published implementation · 16 December 2026 UTC
+
+Release branch `release/sas94-5.2.65` and fast-forwarded main deployed
+`4543f592e06791a9817dfdebf7f29693a60ebc45`. The subsequent release record
+changes documentation only. See [production status](docs/release/RELEASE_STATUS.md).
+
+* [Release CI](https://github.com/porpam82/ViyaDocSAS/actions/runs/49908520606)
+  and [main CI](https://github.com/porpam82/ViyaDocSAS/actions/runs/49920187808)
+  passed. Each ran 4,918 passing cases with 9 skipped and 3 deselected.
+  All 63 specification requirements passed, including all 50 mandatory Word
+  integrity selectors without skips. Microsoft Open XML checked 12 synthetic
+  packages against Office 2010 and Microsoft 365 with zero errors in 24 checks.
+* Initial run 49898894828 caught a reverse dependency, a superseded diagram
+  expectation and overlapping synthetic SASHome evidence. Shared document
+  integrity now owns UTC formatting and validation. SAS 9.4 retains the
+  same public formatter and final enforcement. Tests require precisely one
+  diagram and distinguish absent, unique and conflicting home evidence.
+* Automatic Coolify deployment `ptafi6oehubotmkn1xetfbmv` finished on the
+  implementation commit. Health and login returned HTTP 200. Protected
+  routes redirected to login. The persistent /data mount was unchanged.
+  Neither individual production records nor an authenticated production
+  download were independently inspected. Authenticated synthetic checks
+  and deterministic packaging verified the release digest locally.
+* Keep historical report access under review. Older SAS 9.4 versions
+  without compatible timestamps or a matching integrity manifest can
+  return HTTP 409. Preserve originals and strict current validation.
+
 ## Production release approval · 16 December 2026
 
 The owner accepted the Lloyds V10 implementation report and authorised

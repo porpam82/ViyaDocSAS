@@ -1,3 +1,18 @@
+# Production release · SAS94 Collector v5.2.65
+
+The [handover](../../HANDOVER.md) records owner acceptance, validation and
+remaining limits for implementation `4543f592e06791a9817dfdebf7f29693a60ebc45`.
+Release CI 49908520606 and main CI 49920187808 passed. Coolify deployed
+that revision automatically on 16 December 2026 UTC. Production health
+and login responded successfully. The protected Collector archive and
+checksum require authentication. The verified 23-file release package is
+`SAS94_Collector_v5.2.65.tar.gz` with SHA-256
+`34e52a5a884fea40c281831db5bb251723279a8ce69886960e7e45ed051814d1`.
+
+## Historical deployment notes
+
+The original 10 December observations below describe that earlier rollout.
+
 # Production release execution — 2026-12-10
 
 This release follows the user's explicit authorization to prepare a local commit
