@@ -12,7 +12,7 @@ from app.platforms.sas94.general_summary import SummaryData, revise_summary
 from app.platforms.sas94.report import Resolver, generate_report, NS
 
 
-def sample(host='node-a', order='ORDERA', site='12345678'):
+def sample(host='node-a', order='ORDERA', site='12345678', *, home='/sas'):
     facts=[]
     def add(key,value,kind='live_system',file='/proc/fixture'):
         facts.append({'key':key,'value':value,'host':host,'status':'confirmed','evidence_class':kind,
@@ -24,9 +24,10 @@ def sample(host='node-a', order='ORDERA', site='12345678'):
     next(f for f in facts if f['key']=='system.processor_mhz')['source'].update(file='/proc/cpuinfo',locator='cpu MHz observed sample')
     add('sas.maintenance','9.4_M9','installation_registry','/sas/registry.xml')
     add('sas.order',order,'installation_registry','/sas/registry.xml')
-    add('sas.home','/sas','installation_registry','/sas/registry.xml')
-    add('configuration.sid.site.num',site,'file_configuration','/sas/install.properties')
-    facts[-1]['source']['line'] = 1
+    if home:
+        add('sas.home',home,'installation_registry',home+'/registry.xml')
+        add('configuration.sid.site.num',site,'file_configuration',home+'/install.properties')
+        facts[-1]['source']['line'] = 1
     add('collection.roles','compute','manual_user','operator_prompt')
     for key,value in [('number',order),('sid.setnumid',site),('description.v',order+' description'),
                       ('maintenance','TS1M9'),('ship_event','940_26w38')]:
@@ -148,7 +149,7 @@ def test_all_disk_rows_columns_and_precision_are_retained(tmp_path):
 
 
 def test_defaults_are_host_scoped_yellow_and_verified_paths_win(tmp_path):
-    bundle=sample();fact=deepcopy(bundle['facts'][0])
+    bundle=sample(home=None);fact=deepcopy(bundle['facts'][0])
     fact.update(id='summary-home',key='sas.home',value='/custom/SASHome',evidence_class='installation_registry')
     fact['id']=_identifier(fact['key'],fact['value'],fact['scope'],fact['source'])
     bundle['facts'].append(fact)
@@ -201,7 +202,7 @@ def test_repeated_revision_accepts_evidenced_physical_hostname_for_report_alias(
 
 
 def test_targeted_revision_preserves_other_xml_original_prose_and_only_marks_gaps(tmp_path):
-    bundle=sample();base=tmp_path/'base.docx';out=tmp_path/'summary.docx'
+    bundle=sample(home=None);base=tmp_path/'base.docx';out=tmp_path/'summary.docx'
     full=generate_report(bundle,base);result=revise_summary(bundle,base,out)
     assert full['general_summary_mapping']['fields']==result['page_mapping']['fields']
     with ZipFile(base) as z:old={n:z.read(n) for n in z.namelist()}
@@ -221,7 +222,7 @@ def test_targeted_revision_preserves_other_xml_original_prose_and_only_marks_gap
     starts=body.xpath('.//w:bookmarkStart/@w:id',namespaces=NS)
     assert sorted(starts)==sorted(body.xpath('.//w:bookmarkEnd/@w:id',namespaces=NS))
     with pytest.raises(ValueError,match='expected host'):
-        revise_summary(sample('wrong'),base,tmp_path/'wrong.docx')
+        revise_summary(sample('wrong',home=None),base,tmp_path/'wrong.docx')
 
 
 @pytest.mark.parametrize('offline,exists',[(False,True),(False,False),(True,True)])
@@ -264,9 +265,8 @@ def test_processor_retains_only_frequency_in_the_model(cpu, sample_present):
     ('SUSE Linux Enterprise Server', '/packages/release', '/custom/level/other.cfg'),
 ])
 def test_home_configuration_and_os_remain_host_bound(os_name, home, config):
-    bundle = sample()
+    bundle = sample(home=home)
     for key, value, kind in [('system.os', os_name, 'live_system'),
-                             ('sas.home', home, 'installation_registry'),
                              ('sas.paths.batch_config', config, 'live_system')]:
         fact = deepcopy(bundle['facts'][0])
         fact.update(key=key, value=value, evidence_class=kind)
@@ -277,3 +277,11 @@ def test_home_configuration_and_os_remain_host_bound(os_name, home, config):
                             ('sas_hotfix_directory', home + '/InstallMisc/HotFixes')]:
         assert model.resolve(field, 'node-a')['value'] == expected
         assert model.resolve(field, 'other')['value'] is None
+
+
+def test_conflicting_homes_do_not_generate_a_default_path():
+    bundle = sample()
+    other = next(f for f in sample(home='/other')['facts'] if f['key'] == 'sas.home')
+    bundle['facts'].append(other)
+    result = SummaryData(Resolver(bundle, {})).resolve('sas_hotfix_directory', 'node-a')
+    assert result['status'] == 'conflict' and result['value'] is None

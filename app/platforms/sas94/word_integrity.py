@@ -1,39 +1,16 @@
 """Semantic Word checks not covered by basic Open XML schema validation."""
 from collections import Counter
-from datetime import datetime, timezone
 from lxml import etree
 
+from ...documents.integrity import DCTERMS, core_timestamp, valid_core_timestamps, staged_docx
+
 W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
-DCTERMS = '{http://purl.org/dc/terms/}'
 PARA_ID = '{http://schemas.microsoft.com/office/word/2010/wordml}paraId'
 TEXT_ID = '{http://schemas.microsoft.com/office/word/2010/wordml}textId'
 
 
-def core_timestamp(value):
-    """Use UTC whole seconds for Word properties only. Keep the report clock intact."""
-    instant = datetime.fromisoformat(value.replace('Z', '+00:00'))
-    if instant.tzinfo is None:
-        raise ValueError('Core timestamps require an explicit time zone.')
-    return instant.astimezone(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
-
-
-def valid_core_timestamps(core):
-    """Check the final SAS 9.4 package without repairing the saved metadata."""
-    for field in ('created', 'modified'):
-        nodes = core.findall(DCTERMS + field)
-        if len(nodes) != 1 or not nodes[0].text:
-            return False
-        try:
-            if core_timestamp(nodes[0].text) != nodes[0].text:
-                return False
-        except (ValueError, OverflowError):
-            return False
-    return True
-
-
 def write_docx(parts, target):
     """Apply the same final timestamp gate to SAS 9.4 revisions and review."""
-    from ...documents.integrity import staged_docx
     with staged_docx(parts, target, require_core_timestamps=True):
         pass
 

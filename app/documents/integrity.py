@@ -7,6 +7,7 @@ neither .NET nor an Office application is required by the product runtime.
 """
 from collections import Counter
 from contextlib import contextmanager
+from datetime import datetime, timezone
 import hashlib
 from io import BytesIO
 import os
@@ -18,6 +19,7 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
 
 from lxml import etree
 
+DCTERMS = '{http://purl.org/dc/terms/}'
 W = '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}'
 R = '{http://schemas.openxmlformats.org/officeDocument/2006/relationships}'
 PKG = '{http://schemas.openxmlformats.org/package/2006/relationships}'
@@ -70,6 +72,28 @@ class DocxIntegrityError(ValueError):
                        'publication_status': 'blocked', 'download_allowed': False,
                        'findings': [{'severity': 'critical', **item} for item in findings]}
         super().__init__('DOCX integrity validation failed: ' + ', '.join(self.codes))
+
+
+def core_timestamp(value):
+    """Use UTC whole seconds for Word properties only. Keep the report clock intact."""
+    instant = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if instant.tzinfo is None:
+        raise ValueError('Core timestamps require an explicit time zone.')
+    return instant.astimezone(timezone.utc).isoformat(timespec='seconds').replace('+00:00', 'Z')
+
+
+def valid_core_timestamps(core):
+    """Check the final core properties without repairing the saved metadata."""
+    for field in ('created', 'modified'):
+        nodes = core.findall(DCTERMS + field)
+        if len(nodes) != 1 or not nodes[0].text:
+            return False
+        try:
+            if core_timestamp(nodes[0].text) != nodes[0].text:
+                return False
+        except (ValueError, OverflowError):
+            return False
+    return True
 
 
 def settings_issues(settings):
@@ -152,7 +176,6 @@ def validate_docx_integrity(source, *, raise_on_error=True, require_core_timesta
         finding('DOCX_INVALID_PACKAGE')
 
     if require_core_timestamps:
-        from ..platforms.sas94.word_integrity import valid_core_timestamps
         core = roots.get('docProps/core.xml')
         if core is None or not valid_core_timestamps(core):
             finding('DOCX_CORE_TIMESTAMP_INVALID', part='docProps/core.xml')

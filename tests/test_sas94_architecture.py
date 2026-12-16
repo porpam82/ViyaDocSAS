@@ -103,7 +103,9 @@ def test_targeted_change_preserves_controlled_styles_and_other_document_sections
     s1=body_child_spans(old['word/document.xml']);s2=body_child_spans(new['word/document.xml'])
     assert old['word/document.xml'][:s1[start][0]]==new['word/document.xml'][:s2[start][0]]
     assert old['word/document.xml'][s1[end-1][1]:]==new['word/document.xml'][s2[new_end-1][1]:]
-    assert len(b.findall('.//wp:inline', NS)) >= 2
+    section = b.find('w:body', NS)[new_start:new_end]
+    assert sum(len(node.findall('.//wp:inline', NS)) for node in section) == 1
+    assert [name for name in new if '/architecture-panel-' in name] == ['word/media/architecture-panel-1.png']
     assert result['validation']['architecture']['embedded_png_hashes_verified']
     assert _format_audit([a],[b])['status']=='passed'
     # The exception must not admit an unrelated layout change.
