@@ -132,13 +132,19 @@ def validate_cover_products(document_root, source_bundle, *, raise_on_error=True
     in the licence chapter cannot compensate for an omitted cover product.
     """
     from .cover import COVER_END, PRODUCT_START, PRODUCT_END
-    from .licensing import supplied_products
+    from .licensing import supplied_products, LicenseData, cover_license_groups
     from .report import ACCEPTED, Resolver
 
     expected = {}
     supplied = False
     unresolved = False
-    for row in supplied_products(Resolver(source_bundle or {}, {})):
+    resolver = Resolver(source_bundle or {}, {})
+    # Use the same environment-scoped commercial selection as CoverData.  The
+    # validator still derives its expected names independently from the Word
+    # bytes, while avoiding a different licence scope from the generator.
+    licence_model = LicenseData(resolver)
+    cover_groups, _selection = cover_license_groups(licence_model)
+    for row in supplied_products(resolver, model=licence_model, groups=cover_groups):
         supplied = True
         name = ' '.join(row['name'].split()) if isinstance(row.get('name'), str) else ''
         if row.get('status', 'confirmed') not in ACCEPTED or not name:

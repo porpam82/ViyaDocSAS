@@ -69,6 +69,23 @@ def test_conflicting_configuration_and_unbound_registry_do_not_fill_graph():
     assert not host['installed_components'] and not host['web_instances']
 
 
+def test_shared_configuration_components_do_not_change_declared_physical_grid_role():
+    """Shared SASConfig remains evidence while the diagram keeps physical roles."""
+    from tests.test_sas94_report_component_scope import component as scoped_component, fact, bundle as scoped_bundle
+    metadata = scoped_component('/shared/Lev1/SASMeta/MetadataServer',
+                                'metadata_server', 'MetadataServer.sh')
+    database = scoped_component('/shared/Lev1/WebInfrastructurePlatformDataServer/data',
+                                'web_database', 'postgresql.conf')
+    role = fact('collection.roles', ['grid-execution'], '/capture/roles',
+                kind='operator_assertion')
+    mapped = model(scoped_bundle(metadata, database, role))
+    host, = mapped['hosts']
+    assert {row['value'] for row in host['roles']} == {'Grid Node', 'Compute'}
+    assert {row['type'] for row in host['component_placement_evidence']} >= {
+        'metadata_server', 'web_database'
+    }
+
+
 def test_multimachine_and_conflicting_single_declaration():
     bundle=consolidate([host_bundle('a'),host_bundle('b')])
     mapping=model(bundle)

@@ -177,6 +177,8 @@ def test_missing_sas_does_not_discard_linux_observations(tmp_path):
 
 
 def test_unreadable_large_old_and_linked_sources_are_recorded_without_raw_contents(tmp_path):
+    if hasattr(os, 'geteuid') and os.geteuid() == 0:
+        pytest.skip('root can read chmod 000 fixtures, so unreadable-file behavior needs an unprivileged runner')
     config = fixture_config(tmp_path)
     workspace = config / 'SASApp/WorkspaceServer'
     unreadable = workspace / 'sasv9_usermods.cfg'

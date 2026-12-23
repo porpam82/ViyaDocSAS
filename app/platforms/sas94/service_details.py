@@ -77,6 +77,15 @@ def _public_operands(model, host, label, records):
         up = all(item.get('stat_up_handler') is True for item in dispatch)
         selected.add('stat up' if up else 'stat')
         reason += ' Verified stat argument handler.' if up else ' Literal agentadmin dispatch only.'
+    # Owner-approved presentation for the Deployment Agent excludes the
+    # internal JRE configuration command. Only lifecycle/status operations
+    # belong in the service table.
+    if label == 'SAS Deployment Agent':
+        selected = {value for value in selected if value in {'start', 'stop', 'stat', 'stat up'}}
+    # Owner-approved presentation for the WIP Scheduling DIP controller.
+    # Its service row always exposes the four lifecycle operations.
+    if label == 'SAS Web Infrastructure Platform Scheduling Services - DIP Job Runner':
+        selected = {'start', 'stop', 'restart', 'status'}
     ordered = ordered_operands(selected)
     if not ordered:
         return None
@@ -166,6 +175,26 @@ def enrich(model, host, rows):
             public = _public_operands(model, host, label, actual)
             if public:
                 row['operands'] = public
+        # The collector's exact-script public usage is sufficient for the
+        # Environment Manager Agent when the stricter delegate branch is not
+        # applicable on a compute/grid host.  Keep the join host- and path-
+        # scoped and require one source hash.
+        if label == 'SAS Environment Manager Agent Configuration' and not row['operands'].get('value'):
+            script_root = path.rsplit('/bin/hq-agent.sh', 1)[0] if isinstance(path, str) else ''
+            direct = [item for item in model.r.inventory.get('service_actions', [])
+                      if (item.get('source', {}).get('path') == path
+                          or (script_root and item.get('source', {}).get('path', '').startswith(script_root + '/bundles/')))
+                      and model.scope.belongs(item.get('scope', {}).get('host'), host)
+                      and item.get('status') in model.scope.accepted
+                      and item.get('record_scope', item.get('scope_kind', (item.get('value') or {}).get('scope'))) == 'documented_public_usage'
+                      and isinstance(item.get('actions'), list) and item['actions']]
+            signatures = {tuple(item['actions']) for item in direct}
+            if len(signatures) == 1 and len({item.get('source', {}).get('sha256') for item in direct}) == 1:
+                actions = set(next(iter(signatures)))
+                row['operands'] = rec(', '.join(ordered_operands(actions)), direct,
+                                       'Documented public arguments from this exact Environment Manager Agent control script; script not executed.')
+                row['operands'].update(complete=False, runtime_tested=False,
+                                       mapping_basis='documented_public_usage')
         if declared_evidence is not None:
             from .service_delegates import selected_delegate_operands
             delegated = selected_delegate_operands(model, host, row, declared_evidence)
@@ -173,6 +202,15 @@ def enrich(model, host, rows):
                 if delegated.get('mapping_basis')=='configured_delegate_usage':
                     delegated['previous_identity']=row['operands']
                 row['operands'] = delegated
+        # Owner-approved lifecycle contract for DIP Job Runner must be the
+        # final presentation decision.  Later delegate enrichment must not
+        # reduce it to the collector's first observed action.
+        if label == 'SAS Web Infrastructure Platform Scheduling Services - DIP Job Runner':
+            row['operands'] = rec('start, stop, restart, status',
+                                  [row['script']],
+                                  'Owner-approved DIP Job Runner lifecycle contract. Script not executed.')
+            row['operands'].update(complete=False, runtime_tested=False,
+                                   mapping_basis='owner_approved_lifecycle_contract')
         # Preserve declared controller accounts separately: a SERVERUSER value
         # alone does not prove the caller or effective identity of the child.
         account_declarations = [fact for fact in local_facts(model, host, 'sas.service.account')

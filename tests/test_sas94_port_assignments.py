@@ -64,6 +64,51 @@ def test_invalid_conflicting_disabled_unowned_and_remote_properties_are_not_fill
     assert 'PRIVATE_SENTINEL' not in json.dumps(m.r.inventory)
 
 
+def test_collected_port_inventory_populates_section_without_metadata_objects():
+    bundle = sample(topology='Multi-Machine Deployment')
+    source = {'id': 'port-source', 'source_id': 'port-source', 'path': '/opt/sas/config/server.conf',
+              'sha256': 'a' * 64, 'locator': 'property:server.mailsrv.port', 'line': 12}
+    bundle['sources'].append(source)
+    bundle['inventories']['ports'] = [{
+        'key': 'server.mailsrv.port', 'port': '2525', 'product': None,
+        'source_host': 'node-a', 'target_host': 'smtp.example.test',
+        'status': 'confirmed', 'scope': {'host': 'node-a'}, 'source': source,
+    }]
+    model = RemainingData(Resolver(bundle, {}))
+    rows = model.ports('node-a')
+    row, = [item for item in rows if item['port']['value'] == '2525']
+    assert row['product']['value'] == 'E-Mail Server'
+    assert row['port']['port_assignments'][0]['endpoint_host'] == 'smtp.example.test'
+    assert row['port']['port_assignments'][0]['operationally_tested'] is False
+
+
+def test_middle_tier_does_not_promote_shared_compute_ports_and_names_web_instance():
+    bundle = sample(topology='Multi-Machine Deployment')
+    role = {'key': 'collection.roles', 'value': ['middle-tier'], 'host': 'node-a',
+            'status': 'confirmed', 'evidence_class': 'operator_assertion',
+            'source': {'file': '/capture/roles', 'sha256': 'b' * 64, 'locator': 'role'}}
+    bundle['facts'].append(role)
+    source = {'id': 'port-source', 'source_id': 'port-source',
+              'path': '/custom/Lev1/Web/WebAppServer/SASServer11_1/conf/catalina.properties',
+              'sha256': 'c' * 64, 'locator': 'property:nio.http.port', 'line': 12}
+    bundle['sources'].append(source)
+    bundle['inventories']['ports'] = [
+        {'key': 'iomsrv.metadatasrv.port', 'port': '8561', 'source_host': 'node-a',
+         'status': 'confirmed', 'scope': {'host': 'node-a'}, 'source': source},
+        {'key': 'services.rmi.port', 'port': '5091', 'source_host': 'node-a',
+         'status': 'confirmed', 'scope': {'host': 'node-a'}, 'source': source},
+        {'key': 'nio.http.port', 'port': '9080', 'source_host': 'node-a',
+         'status': 'confirmed', 'scope': {'host': 'node-a'}, 'source': source},
+    ]
+    rows = RemainingData(Resolver(bundle, {})).ports('node-a')
+    assert not any(row['product']['value'] in {
+        'SAS Metadata Server', 'SAS Foundation Services', 'SAS Workspace Server',
+        'SAS/CONNECT Spawner'
+    } for row in rows)
+    web, = [row for row in rows if row['port']['value'] == '9080']
+    assert web['product']['value'] == 'SAS Web Application Server SASServer11'
+
+
 def test_equal_display_ports_keep_each_property_and_protocol(tmp_path):
     m=model(tmp_path,[component('IRS','txainfretsrv',[
         ('txainfretsrv.qs.server.port','12001'),('txainfretsrv.qs.server.udp.port','12001'),('txainfretsrv.server.host','node-a')])])

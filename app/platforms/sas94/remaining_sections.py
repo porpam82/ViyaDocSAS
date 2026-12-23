@@ -149,6 +149,22 @@ def service_display(records):
     """Project names only, after binding answers to the original row identity."""
     from .product_names import normalize_service_record
     label, _, _, account, dependencies = records
+    # Keep the captured service identity in ``value`` and answer keys, while
+    # presenting Web Application Server instances in the approved report form.
+    # SAS names the configured directory ``SASServerN_M``.  The report shows
+    # the instance family and number, without the internal underscore suffix.
+    import re
+    # ``normalize_service_record`` may already have projected a catalogue
+    # alias into display_value.  Instance identity is retained in value and
+    # must be used for this more specific presentation rule.
+    service_value = label.get('value')
+    match = re.fullmatch(r'SAS Web Application Server: (SASServer\d+)_1', str(service_value or ''))
+    if match:
+        label['display_value'] = 'SAS Web Application Server ' + match.group(1)
+    else:
+        match = re.fullmatch(r'SAS Web Application Server: (SASServer\d+_\d+)', str(service_value or ''))
+        if match:
+            label['display_value'] = 'SAS Web Application Server ' + match.group(1)
     if account.get('mapping_basis') == 'script_account_declaration':
         account['display_value'] = (account.get('value') or '').removesuffix(' (script SERVERUSER)')
     names = dependencies.get('display_value', dependencies.get('value')) or ''

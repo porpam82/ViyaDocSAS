@@ -68,8 +68,11 @@ class CoverData:
 
     def _products(self):
         # Reuse the complete environment catalogue, including verified renewals.
-        from .licensing import supplied_products
-        supplied = supplied_products(self.resolver)
+        from .licensing import supplied_products, cover_license_groups, LicenseData
+        licence_model = LicenseData(self.resolver)
+        cover_groups, selection = cover_license_groups(licence_model)
+        self.licence_selection = selection
+        supplied = supplied_products(self.resolver, model=licence_model, groups=cover_groups)
         self.has_supplied_products = bool(supplied)
         licensed = [r for r in supplied if r.get('status', 'confirmed') in self.accepted
                     and isinstance(r.get('name'), str) and r['name'].strip()]
@@ -80,6 +83,12 @@ class CoverData:
             basis = 'applicable commercial products by environment site'
             self.notes.append('Licensing identifies products/solutions; it does not prove activation, execution or installation success. '
                               'Registry components and SAS-session SETINIT products remain separate inventories.')
+            if selection.get('status') == 'selected':
+                self.notes.append('Cover licence source selected from the ' + selection['basis'] +
+                                  '; complete commercial licence groups remain available in the licence chapter.')
+            else:
+                self.notes.append('Cover licence source could not be uniquely selected by physical role; '
+                                  'the complete applicable commercial catalogue is retained for review.')
             if explicit or 'cover.products[].name' in self.resolver.manual:
                 self.notes.append('A supplied-licence catalogue takes precedence over a manual or historical cover subset; '
                                   'all source names and their provenance are retained.')
@@ -117,6 +126,13 @@ class CoverData:
             record['fact_ids'] = list(dict.fromkeys([*record['fact_ids'], *(i for item in items for i in item.get('fact_ids', []))]))
         records = [r for r in records if r.get('value')]
         if supplied:
+            if selection.get('status') == 'selected':
+                for record in records:
+                    record['licence_selection'] = {
+                        'basis': selection['basis'],
+                        'hosts': list(selection.get('hosts', [])),
+                        'source_hosts': list(selection.get('source_hosts', []))
+                    }
             for record in records:
                 record.update(editable=False, edit_reason='The complete supplied-licence product catalogue is source-controlled; update the licence evidence.')
             if len(licensed) != len(supplied):
@@ -183,6 +199,7 @@ class CoverData:
                 'analysed_sources': [{'path': s.get('path'), 'sha256': s.get('sha256'), 'parser': s.get('parser')}
                                      for s in sources],
                 'notes': self.notes,
+                'licence_selection': self.licence_selection,
                 'deployment_analysis': self.deployment_evidence(),
                 'missing': self.gaps()}
 

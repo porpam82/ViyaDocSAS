@@ -21,7 +21,7 @@ def test_94_documentation_is_scoped_to_observed_components_and_preserves_local_s
     apply_documented_dependencies(data,'node-a',rows)
     values = [item['depends_on']['value'] for item in rows]
     assert values[1] == 'SAS prerequisite: SAS Metadata Server'
-    assert values[2] == 'None listed by SAS'
+    assert values[2] is None
     assert values[3] is None and rows[3]['depends_on']['display_value'] == 'Not established'
     assert values[5].startswith('For full functionality:')
     assert values[6] == 'Requires: configured.service'

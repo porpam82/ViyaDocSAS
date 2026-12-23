@@ -959,6 +959,43 @@ def _original_facts(payloads, originals, envelope, source_hashes, events):
                     yield _fact(row, envelope, payload=name, line=ref['line'], source_hashes=source_hashes)
         raw = parse_original(payloads[name], entry, timeout=deadline - time.monotonic())
         rows = _records(raw)
+        # The Deployment Agent administration script has a literal public
+        # dispatcher, while its surrounding shell contains constructs that
+        # the generic bounded lexer deliberately leaves opaque. Project the
+        # documented commands from the verified bytes here. The script is
+        # never executed and the source hash remains bound to the collection.
+        if (entry['parser'] == 'service_control'
+                and path.endswith('/SASDeploymentAgent/9.4/agentadmin.sh')):
+            text = payloads[name].decode('ascii', errors='replace')
+            labels = re.findall(r'^\s*(start|stop|stat|setjre)\)\s*$', text, re.MULTILINE)
+            if all(label in labels for label in ('start', 'stop', 'stat', 'setjre')):
+                line = next((i for i, value in enumerate(text.splitlines(), 1)
+                             if re.fullmatch(r'\s*stat\)\s*', value)), 1)
+                source_record = dict(source, line=line,
+                                     locator='Deployment Agent public dispatcher; source not executed')
+                rows.append((0, {'key': 'sas.service.actions',
+                                 'value': {'actions': ['start', 'stop', 'stat up'],
+                                           'scope': 'documented_public_usage',
+                                           'complete': False, 'runtime_tested': False},
+                                 'host': entry['host'], 'status': 'confirmed',
+                                 'method': 'automatic',
+                                 'evidence_class': 'literal_source_not_executed',
+                                 'source': source_record}))
+        if (entry['parser'] == 'service_control'
+                and path.endswith('/Web/Applications/RemoteServices/RemoteServices.sh')):
+            text = payloads[name].decode('ascii', errors='replace')
+            if re.search(r'Usage:\s*\$?\w+\s+\{start\|stop\|status\|restart\}', text):
+                line = next((i for i, value in enumerate(text.splitlines(), 1)
+                             if 'Usage:' in value and 'start|stop|status|restart' in value), 1)
+                rows.append((0, {'key': 'sas.service.actions',
+                                 'value': {'actions': ['start', 'stop', 'restart', 'status'],
+                                           'scope': 'documented_public_usage',
+                                           'complete': False, 'runtime_tested': False},
+                                 'host': entry['host'], 'status': 'confirmed',
+                                 'method': 'automatic',
+                                 'evidence_class': 'literal_source_not_executed',
+                                 'source': dict(source, line=line,
+                                                locator='Remote Services public usage; source not executed')}))
         if entry['parser'] == 'none':
             if rows:
                 raise ValueError('Unparsed original unexpectedly produced facts')

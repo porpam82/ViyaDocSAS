@@ -5,9 +5,42 @@ before/after change. No client paths or example configuration live here.
 """
 from pathlib import Path, PurePosixPath
 import hashlib
+import os
 import re
 
 from .engagement import missing
+
+
+def baseline_setting_status(path, key):
+    """Return a conservative baseline status for a selected assignment.
+
+    The baseline root is supplied by the processing environment. A missing or
+    unreadable baseline never proves a difference. All available variants are
+    considered so a product-specific baseline remains valid for future sites.
+    """
+    root = os.environ.get('SAS94_BASELINE_ROOT') or '/opt/sas94-multitier-validation/SIMPLE_BASELINE_COMPLETE'
+    if not root:
+        return None
+    directory = Path(root) / 'CONTENT_BASELINE' / PurePosixPath(path).name
+    if not directory.is_dir():
+        return None
+    variants = sorted(directory.glob('variant-*/*'))
+    if not variants:
+        return None
+    from .configuration_baseline import statements
+    found = False
+    for candidate in variants:
+        try:
+            raw = candidate.read_bytes()
+        except OSError:
+            continue
+        for _, disabled, observed_key, _ in statements(path, raw.decode('utf-8', errors='replace')):
+            if not disabled and observed_key == key:
+                found = True
+                break
+        if found:
+            break
+    return 'PRESENT' if found else 'ABSENT'
 
 
 def relevant(category,path,row):
@@ -17,9 +50,20 @@ def relevant(category,path,row):
     if category=='jvm_options':return True
     if category in {'authentication','authentication_configuration'}:return name=='sasauth' and bool(row.get('pam_type'))
     if name=='sasenv_local':return category in {'configuration','configuration_expressions'}
-    if name=='sasauth.conf':return row.get('key','').lower() in {'methods','pamservice','pam_service'}
+    if name=='sasauth.conf':
+        # ``methods=pw`` is the SAS installation default.  It remains in the
+        # raw inventory for auditability, but it is not a custom configuration
+        # row.  Other authentication methods and service controls remain
+        # reportable when they are explicitly observed.
+        key = str(row.get('key') or '').lower()
+        if key == 'methods':
+            value = str(row.get('value') or '').strip().lower()
+            return value not in {'', 'pw'}
+        return key in {'pamservice','pam_service'}
     if name in {'sasv9_local.cfg','sasv9_usermods.cfg'}:
         return category=='configuration'
+    if category == 'service_source_effects' and name == 'level_env.sh':
+        return bool(re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*_HOME', str(row.get('name') or '')))
     return name.endswith('.cfg') and row.get('key','').upper() in {'WORK','UTILLOC','MEMSIZE','SORTSIZE'}
 
 
@@ -88,7 +132,7 @@ def setting_lines(observations):
             value=' '.join(str(v) for v in (row['pam_type'],row.get('control'),
                              row.get('module') or row.get('include_reference'),row.get('arguments')) if v)
         elif value is None:continue
-        elif name=='sasenv_local':value=str(key)+'='+str(value)
+        elif name in {'sasenv_local','level_env.sh'}:value=str(key)+'='+str(value)
         elif name=='sasauth.conf':value=str(key)+'='+str(value)
         else:value='-'+str(key)+' '+('"'+str(value)+'"' if any(c.isspace() for c in str(value)) else str(value))
         from .configuration_baseline import SENSITIVE, key_material
@@ -187,8 +231,10 @@ def custom_row(candidate):
     if candidate.get('baseline'):
         change['baseline']=candidate['baseline']
     kind = 'Modification' if candidate.get('baseline') else 'Current setting'
+    reason = (candidate.get('baseline') or {}).get('reason') if candidate.get('baseline') else None
     return {'type':rec(kind,lines or [change]),'directory':candidate['directory'],
-            'filename':candidate['filename'],'change':change,'reason':missing('No attributed reason supplied.')}
+            'filename':candidate['filename'],'change':change,
+            'reason':rec(reason, candidate['setting_lines']) if reason else missing('No attributed reason supplied.')}
 
 
 def grid_spawner_evidence(model, host, change, text):

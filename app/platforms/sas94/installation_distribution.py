@@ -425,8 +425,11 @@ def licence_paths(model, host, values):
         matches = [r for r in model.r.rows('licenses') if (r.get('source') or {}).get('path') == path]
         if matches and not any(applicable_resource(r) for r in matches):
             continue
-        if sid.get('resource_basis') not in {'supplied_entitlements', 'shared_entitlements'}:
-            candidates.append(('sid_file', dict(sid, value=path)))
+        # The selected SID path is an installation resource in its own right.
+        # Keep it visible even when the selection was resolved from supplied or
+        # shared entitlement evidence.  Resource presentation does not claim
+        # that the SID is the applied runtime licence.
+        candidates.append(('sid_file', dict(sid, value=path)))
     # A local installation copy can belong to a renewal order. Require the
     # installation site and the same machine, home and capture. No applied claim.
     site = licences.host_sites.get(host) or missing('No local site association.')

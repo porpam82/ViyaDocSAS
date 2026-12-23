@@ -443,6 +443,10 @@ class LogData:
             refs = [r for r in self.r.inventory.get('configuration_file_references', [])
                     if r.get('path') == destination and r.get('status') in self.scope.accepted
                     and self.scope.belongs(r.get('scope', {}).get('host'), host)]
+            # Do not promote a conventional Tomcat runtime logs directory
+            # without an explicit configured destination or file inventory.
+            if not configured and not refs:
+                continue
             if configured:
                 values = {r.get('value') for r in configured}
                 if len(values) == 1 and all(absolute_location(v) for v in values):

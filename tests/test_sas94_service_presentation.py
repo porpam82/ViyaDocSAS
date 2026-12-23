@@ -50,6 +50,22 @@ def test_service_name_projection_preserves_existing_manual_answer_key():
     assert 'Custom Gateway' in ''.join(text_of(node) for node in nodes)
 
 
+@pytest.mark.parametrize('captured,expected', [
+    ('SAS Web Application Server: SASServer11_1', 'SAS Web Application Server SASServer11'),
+    ('SAS Web Application Server: SASServer2_1', 'SAS Web Application Server SASServer2'),
+    ('SAS Web Application Server: SASServer12_2', 'SAS Web Application Server SASServer12_2'),
+])
+def test_web_application_server_instance_names_use_report_form(captured, expected):
+    data = service_model()
+    source = next(row for row in data.services('node-a') if row['script']['value'] == WEB)
+    source['type']['value'] = captured
+    data.services = lambda host: [deepcopy(source)]
+    _, mapping = render('services', data, 'node-a')
+    field = next(item for item in mapping['cells'] if item['field'].endswith('.service_type'))
+    assert field['value'] == captured
+    assert field['display_value'] == expected
+
+
 @pytest.mark.parametrize('count',[0,1,100])
 def test_all_service_rows_keep_geometry_and_ordered_pagination_properties(count):
     data=service_model()

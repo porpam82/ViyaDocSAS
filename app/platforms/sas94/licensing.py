@@ -1,5 +1,5 @@
 """Original template page 9, order sites with attributed field-level fallbacks."""
-from collections import Counter
+from collections import Counter, defaultdict
 from copy import deepcopy
 from datetime import date
 import hashlib
@@ -191,11 +191,124 @@ def selected_sid(resolver, host, order):
     return matched, selection
 
 
-def supplied_products(resolver):
-    """The same complete commercial catalogue used in the site tables."""
-    model = LicenseData(resolver)
+def _declared_host_roles(resolver):
+    """Return physical roles declared for each host.
+
+    ``identity.roles`` is a Collector menu/context value and is deliberately
+    excluded here.  Only the explicit host role declaration is used for the
+    cover licence selection.  The full licence inventory remains available to
+    all other report consumers.
+    """
+    roles = defaultdict(set)
+    accepted = {'confirmed', 'observed', 'provided', 'manual', 'collected',
+                'validated', 'configured', 'recorded', 'ok'}
+    for fact in resolver.facts:
+        if fact.get('key') != 'collection.roles' or fact.get('status') not in accepted:
+            continue
+        if fact.get('evidence_class') not in {'manual_user', 'operator_assertion',
+                                              'document_control'}:
+            continue
+        host = fact.get('scope', {}).get('host') or fact.get('host')
+        if not host:
+            continue
+        value = fact.get('value')
+        values = value if isinstance(value, list) else re.split(r'[,;]', str(value))
+        roles[host].update(str(item).strip().casefold() for item in values if str(item).strip())
+    return roles
+
+
+def cover_license_groups(model):
+    """Select licence groups for the cover according to the physical tier.
+
+    Grid environments use the explicitly declared Grid Worker/Grid Node host.
+    Non-Grid multi-tier environments use the Compute host.  A single-tier
+    installation uses its only Compute host.  Grid Control is never used as a
+    tie-breaker.  If the role evidence cannot select one host, the complete
+    applicable catalogue is retained and the selection is marked unresolved.
+    """
+    resolver = model.resolver
+    roles = _declared_host_roles(resolver)
+    ordered_hosts = [h.get('hostname') or h.get('fqdn') for h in resolver.hosts]
+
+    def matching_hosts(names):
+        result = []
+        for host in ordered_hosts:
+            if not host:
+                continue
+            declared = set()
+            for candidate, candidate_roles in roles.items():
+                if resolver.same_host(host, candidate):
+                    declared.update(candidate_roles)
+            if declared & names:
+                result.append(host)
+        return result
+
+    workers = matching_hosts({'grid-execution', 'grid-node', 'grid-worker'})
+    computes = matching_hosts({'compute'})
+    if workers:
+        selected_hosts = workers
+        basis = 'Grid Worker/Grid Node physical role'
+    elif len(computes) == 1:
+        selected_hosts = computes
+        basis = 'Compute physical role'
+    elif len(ordered_hosts) == 1 and computes:
+        selected_hosts = computes
+        basis = 'Single-tier Compute physical role'
+    else:
+        return list(model.report_groups), {
+            'status': 'unresolved',
+            'basis': 'No unique Grid Worker, Compute or Single-tier physical role',
+            'hosts': [],
+            'fallback': 'complete applicable commercial catalogue'
+        }
+
+    selected = []
+    selected_hosts_set = set(selected_hosts)
+    catalog = model.catalog
+
+    def row_host(row):
+        source = catalog.get((row.get('source') or {}).get('source_id'), {})
+        return source.get('collection_host') or (row.get('scope') or {}).get('host')
+
+    for host in selected_hosts:
+        for group in model.host_groups.get(host, []):
+            if group in model.report_groups and group not in selected:
+                # The report group is shared by all corroborating hosts.  The
+                # cover receives a detached group containing only the selected
+                # physical-tier rows, so product provenance cannot silently
+                # remain attached to the Grid Control or another host.
+                rows = [row for row in group.get('_license_rows', [])
+                        if any(resolver.same_host(row_host(row), candidate)
+                               for candidate in selected_hosts_set)]
+                if rows:
+                    cover_group = dict(group, _license_rows=rows, _fields={})
+                    for key in ('_letter', '_letter_conflict', '_commercial_siblings', '_bindings'):
+                        cover_group.pop(key, None)
+                    selected.append(cover_group)
+    if not selected:
+        return list(model.report_groups), {
+            'status': 'unresolved',
+            'basis': basis,
+            'hosts': selected_hosts,
+            'fallback': 'complete applicable commercial catalogue',
+            'reason': 'No applicable licence group was host-bound to the selected physical role.'
+        }
+    return selected, {'status': 'selected', 'basis': basis, 'hosts': selected_hosts,
+                      'source_hosts': sorted({row_host(row) for group in selected
+                                              for row in group.get('_license_rows', []) if row_host(row)})}
+
+
+def supplied_products(resolver, *, model=None, groups=None):
+    """The commercial catalogue used in the selected report context.
+
+    With no ``groups`` argument this preserves the complete catalogue used by
+    licence tables and validation.  The cover passes the role-selected groups.
+    """
+    model = model or LicenseData(resolver)
+    if groups is None:
+        groups = model.report_groups
     result = []
-    for group in model.report_groups:
+    for group in groups:
         records = model.products(group)
         for product in records:
             if product.get('value') or product.get('status') == 'conflict' or len(records) > 1:

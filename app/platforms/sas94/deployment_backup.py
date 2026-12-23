@@ -96,6 +96,14 @@ def displayed_vaults(model, records):
 def vault_narrative(model, displayed):
     """Reuse the local table evidence without applying one level to another."""
     records = [row for _, row in displayed]
+    # The Deployment Backup and Recovery Tool's configured common vault is
+    # the approved path sentence when no per-host BackupServer.ini local vault
+    # was captured. It is distinct from the Metadata Server backup directory.
+    if not records:
+        common = model.r.config([COMMON_VAULT])
+        if common.get('value'):
+            return dict(common, highlight=False, evidence_state='verified_configuration',
+                        reason='Configured common vault of the SAS Deployment Backup and Recovery Tool; local per-host vault assignment was not collected.')
     owners = [h.get('hostname') or h.get('fqdn') for h in model.r.hosts]
     if (not owners or not records or any(not r.get('value') for r in records)
             or not all(any(model.r.same_host(owner, item['host']) for r in records
@@ -143,7 +151,24 @@ def backup(model):
                 evidence.append(row);values.append(value)
             else:
                 invalid.append(row)
+    # Live collections also carry the same typed properties as ordinary
+    # `sas.configuration` facts.  Preserve those facts when the metadata XML
+    # projection is unavailable, rather than losing a confirmed value during
+    # consolidation.
+    for fact in model.r.facts:
+        value = fact.get('value')
+        if (fact.get('key') != 'sas.configuration' or not isinstance(value, dict)
+                or value.get('key') != COMMON_VAULT
+                or fact.get('status') not in model.scope.accepted
+                or fact.get('evidence_class') != 'file_configuration'):
+            continue
+        evidence.append(fact)
+        values.append(value.get('value'))
     common=model.m.record(evidence,values,'Explicit configured common-vault property; an empty successfully read value confirms it is not configured. No value is inferred from failed queries or a local default.')
+    typed_vault = model.r.config([COMMON_VAULT])
+    if common.get('value') is None and typed_vault.get('value') is not None:
+        common = typed_vault
+        common = dict(common, derivation='Explicit typed configuration property from the owning captured configuration file.')
     if invalid:
         model.issues.append({'section':'backup','reason':'Common-vault configuration is not an established absolute path.','sources':invalid})
         if common.get('value'):
@@ -156,6 +181,22 @@ def backup(model):
         common['highlight']=True
     common['local_vaults']=local_vaults(model)
     retention=model.property('svrbakupevm','svrbakupevm.retention.period.days')
+    typed_retention = model.r.config(['svrbakupevm.retention.period.days'])
+    if typed_retention.get('value') is not None:
+        retention = typed_retention
+    if retention.get('status') in {'missing', 'not_found'} or retention.get('highlight'):
+        candidates = [fact for fact in model.r.facts
+                      if fact.get('key') == 'sas.configuration'
+                      and isinstance(fact.get('value'), dict)
+                      and fact['value'].get('key') == 'svrbakupevm.retention.period.days'
+                      and fact.get('status') in model.scope.accepted
+                      and fact.get('evidence_class') == 'file_configuration']
+        if candidates:
+            from .remaining_data import rec
+            vals = {str(f['value'].get('value')) for f in candidates}
+            if len(vals) == 1 and next(iter(vals)).isdigit():
+                retention = rec(next(iter(vals)), candidates,
+                                'Explicit configured backup retention property from the owning configuration file.')
     if retention.get('value') is not None and not re.fullmatch(r'[0-9]+',str(retention['value'])):
         evidence=retention
         retention=missing('Backup retention was not a configured nonnegative integer number of days.')

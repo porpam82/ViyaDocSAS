@@ -579,10 +579,27 @@ class Resolver:
             'visual_analytics.data_server_type': ['bihpgrdc.lasrserver.dataserver.type'],
             'visual_analytics.path': ['bihpgrdc.lasrserver.path'],
             'backup.common_vault_location': ['svrbakupevm.shared.vault.dir'],
-            'backup.retention_days': ['svrbakupevm.retention.days'],
+            'backup.retention_days': ['svrbakupevm.retention.period.days',
+                                      'svrbakupevm.retention.days'],
         }
         if key in global_config:
             rec = self.config(global_config[key])
+            if rec.get('value') is None:
+                # Preserve typed configuration facts when the Metadata
+                # property projection is unavailable.  These records carry
+                # the original file, hash and line and are already screened
+                # by the collector.
+                candidates = [fact for fact in self.facts
+                              if fact.get('key') == 'sas.configuration'
+                              and isinstance(fact.get('value'), dict)
+                              and fact['value'].get('key') in global_config[key]
+                              and fact.get('status') in ACCEPTED
+                              and fact.get('evidence_class') == 'file_configuration']
+                vals = {str(f['value'].get('value')) for f in candidates}
+                if len(vals) == 1:
+                    from .remaining_data import rec as typed_record
+                    rec = typed_record(next(iter(vals)), candidates,
+                                       'Explicit typed configuration property from the owning captured configuration file.')
             if rec.get('value') is not None and key == 'visual_analytics.data_server_type':
                 rec = dict(rec, value=str(rec['value'])+' (data provider selecionado no responsefile)',
                            derivation='Opção de data provider; não demonstra ausência de LASR/workers.', method='derived')

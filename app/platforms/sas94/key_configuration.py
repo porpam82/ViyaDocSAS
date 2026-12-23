@@ -137,23 +137,10 @@ class ConfigurationData:
                 add('sas_foundation', row.get('installation_path'), row, selection='installed_registry')
             if row.get('name') == 'DataFlux Data Management Server for SAS':
                 add('dataflux_server', row.get('installation_path'), row, selection='installed_registry')
-        roles = []
-        declared_all_in_one = any('role_selection:all-in-one' in (s.get('locator') or '') for s in self.topology.get('sources', []))
-        if self.topology.get('value') == 'Single Machine Deployment' and len(self.r.hosts) == 1 and declared_all_in_one:
-            roles = [(role, self.topology) for role in CORE]
-        for fact in self.r.facts:
-            if (fact.get('key') in {'identity.roles', 'collection.roles', 'system.roles'}
-                    and fact.get('evidence_class') != 'operator_context'
-                    and fact.get('status') in self.accepted and self.belongs(fact.get('scope', {}).get('host'), host)):
-                names = fact['value'] if isinstance(fact.get('value'), list) else str(fact.get('value', '')).split(',')
-                roles.extend((str(role).strip(), fact) for role in names)
-        for role, record in roles:
-            for kind in CORE.get(role, []):
-                # A tier is not placement evidence for a distributed data server.
-                if kind == 'web_database' and len(self.r.hosts) > 1:
-                    continue
-                if not any(c['kind'] == kind for c in found):
-                    add(kind, None, record, selection='declared_tier_file_verification_required')
+        # A selected tier is a collection scope. It does not prove that every
+        # conventional component exists on the host. Components are added only
+        # from local discovery, Metadata associations, literal configuration,
+        # or installation registry evidence above.
         # A registered component without a root cannot duplicate a local instance.
         rooted = {c['kind'] for c in found if c['root']}
         found = [c for c in found if c['root'] or c['kind'] not in rooted]
@@ -233,6 +220,15 @@ class ConfigurationData:
                 return record
         root = component['root']
         candidate = root.rstrip('/') + '/' + spec['relative_file'] if root else None
+        # A Tomcat runtime root under SASHome is not the SAS configuration
+        # instance represented by this table.  Do not manufacture its
+        # setenv.sh or conf entries from a generic CATALINA_BASE observation.
+        # They remain reportable when an exact original-file reference is
+        # collected below.
+        if (candidate and component.get('kind') == 'web_app_server'
+                and spec['relative_file'] in {'bin/setenv.sh', 'conf'}
+                and re.search(r'/(?:SASWebApplicationServer/[^/]+/apache-tomcat-[^/]+|SASEnvironmentManager/[^/]+/hq-engine/tomcat-[^/]+)$', root)):
+            candidate = None
         refs = []
         inventoried_files = []
         file_status_observations = []
@@ -422,6 +418,15 @@ class ConfigurationData:
                         instance += '_' + match[2]
                     product = product.replace('{{instance}}', instance or MISSING)
                 path = self.path(spec, component, host)
+                if component.get('kind') == 'sas_foundation' and path.get('status') == 'inferred':
+                    continue
+                # Required rows with no captured original path are omitted.
+                # A missing file/folder is not a component row and must not
+                # appear as a yellow To be confirmed placeholder.
+                if (component.get('kind') == 'web_app_server'
+                        and not path.get('value')
+                        and spec['relative_file'] in {'bin/setenv.sh', 'conf'}):
+                    continue
                 signature = (product, path.get('value') or component['root'], spec['relative_file'])
                 if signature in seen:
                     continue

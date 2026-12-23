@@ -94,6 +94,40 @@ def test_exact_current_runtime_binding_overrides_installation_marker_limit(root)
     assert ArchitectureData(resolver).mapping()['hosts'][0]['roles']
 
 
+def test_compute_role_does_not_create_pooled_workspace_without_component_evidence():
+    row = fact('collection.roles', 'compute', '/capture/roles', kind='manual_user')
+    row['scope'] = {'host': HOST, 'component': None}
+    resolver = resolver_with_log(component('/site/Lev7/App/Workspace', 'workspace_server',
+                                           'WorkspaceServer.sh'))
+    resolver = Resolver(_adapt_for_roles(resolver.bundle, row), {})
+    components = ConfigurationData(resolver).components(HOST)
+    assert any(item['kind'] == 'workspace_server' for item in components)
+    assert not any(item['kind'] == 'pooled_workspace_server' for item in components)
+
+
+def test_identified_pooled_workspace_component_is_retained():
+    row = fact('collection.roles', 'compute', '/capture/roles', kind='manual_user')
+    row['scope'] = {'host': HOST, 'component': None}
+    resolver = resolver_with_log(component('/site/Lev7/App/PooledWorkspace',
+                                           'pooled_workspace_server',
+                                           'PooledWorkspaceServer.sh'))
+    resolver = Resolver(_adapt_for_roles(resolver.bundle, row), {})
+    components = ConfigurationData(resolver).components(HOST)
+    assert any(item['kind'] == 'pooled_workspace_server'
+               and item['root'] == '/site/Lev7/App/PooledWorkspace'
+               for item in components)
+
+
+def _adapt_for_roles(bundle_value, role):
+    """Append a valid role fact while preserving the fixture package shape."""
+    from app.platforms.sas94.evidence import consolidate
+    package = deepcopy(bundle_value)
+    package['facts'].append(role)
+    # Resolver fixtures already contain a consolidated bundle.  No further
+    # transformation is required for this focused mapping check.
+    return package
+
+
 @pytest.mark.parametrize('root', TEMPLATES)
 @pytest.mark.parametrize('change', ['other_prefix', 'missing_hash', 'unconfirmed'])
 def test_unqualified_process_link_does_not_activate_template(root, change):
@@ -170,7 +204,9 @@ def test_literal_source_content_catalina_base_remains_a_configured_instance(root
     assert configuration['source']['hash_basis'] == 'source_content'
     selected = [c for c in ConfigurationData(resolver).components(HOST) if c.get('root') == root]
     assert len(selected) == 1 and selected[0]['selection'] == 'literal_configuration'
-    assert any(r.get('configuration_root') == root for r in LogData(resolver).rows(HOST))
+    # CATALINA_BASE identifies the configured instance. It does not by itself
+    # establish an application-log destination.
+    assert not any(r.get('configuration_root') == root for r in LogData(resolver).rows(HOST))
 
 
 @pytest.mark.parametrize('root', TEMPLATES + TOMCATS)

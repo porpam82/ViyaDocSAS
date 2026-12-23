@@ -187,21 +187,50 @@ class ArchitectureData:
             scope_host = identities[0].get('scope', {}).get('host') if identities else name
             identity = DistributionData(r).hostname(scope_host)
             roles = []
-            role_rows = [f for f in local if f.get('key') in {'identity.roles', 'system.roles', 'collection.roles', 'infrastructure.roles'}
-                         and f.get('evidence_class') in {'live_system', 'supplied_linux_capture', 'file_configuration',
-                                                       'operator_assertion', 'manual_user', 'document_control'}]
-            supplied_roles = [f for f in local if f.get('key') == 'web.roles' and f.get('evidence_class') in {'manual_user','operator_assertion'}]
-            for row in supplied_roles or role_rows:
+            # The collector's identity.roles is a broad collection context.  It
+            # can mention every component reachable through a shared SASHome or
+            # SASConfig and therefore must not create physical roles in the
+            # architecture picture.  Explicit collection/system/infrastructure
+            # role records remain valid physical declarations.  Component
+            # placement evidence is retained below for configuration chapters.
+            physical_role_rows = [f for f in local if f.get('key') in {
+                'collection.roles', 'system.roles', 'infrastructure.roles'
+            } and f.get('evidence_class') in {
+                'live_system', 'supplied_linux_capture', 'file_configuration',
+                'operator_assertion', 'manual_user', 'document_control'
+            }]
+            supplied_roles = [f for f in local if f.get('key') == 'web.roles'
+                              and f.get('evidence_class') in {'manual_user','operator_assertion'}]
+            # A manual web.roles declaration is also a physical declaration when
+            # present.  Prefer it over discovery, as before, while keeping the
+            # generic collection role records available as evidence.
+            declared_rows = supplied_roles or physical_role_rows
+            for row in declared_rows:
                 value = row.get('value')
                 names = value if isinstance(value, list) else re.split('[,;]', value) if isinstance(value, str) else []
                 for key in names:
-                    if str(key).strip() in ROLE_NAMES:
-                        label = ROLE_NAMES[str(key).strip()]
+                    normalized_key = str(key).strip()
+                    if normalized_key in ROLE_NAMES:
+                        label = ROLE_NAMES[normalized_key]
                         if not any(rec['value'] == label for rec in roles):
                             rec = dict(self.record(label, [row]), evidence_state=evidence_state([row]))
                             if supplied_roles:
-                                rec['resolution'] = {'type':'explicit_manual_roles','previous':deepcopy(role_rows)}
+                                rec['resolution'] = {'type':'explicit_manual_roles','previous':deepcopy(declared_rows)}
                             roles.append(rec)
+            # A Grid Worker is a compute host by definition for the physical
+            # diagram.  Keep the literal Grid Node role and add the Compute tier
+            # label only when the declaration did not already contain it.
+            if declared_rows and any(role['value'] == 'Grid Node' for role in roles) \
+                    and not any(role['value'] == 'Compute' for role in roles):
+                source_rows = [row for row in declared_rows
+                               if any(str(value).strip() in {'grid-node', 'grid-execution'}
+                                      for value in (row.get('value') if isinstance(row.get('value'), list)
+                                                    else re.split('[,;]', row.get('value'))
+                                                    if isinstance(row.get('value'), str) else []))]
+                if source_rows:
+                    roles.append(dict(self.record('Compute', source_rows),
+                                      evidence_state=evidence_state(source_rows),
+                                      derivation='Grid Worker/Grid Node declaration identifies the Compute tier.'))
             from .component_scope import component_reference, identified_component, retained_configuration
             components = []
             for row in r.inventory.get('discovered_components', []):
@@ -225,7 +254,13 @@ class ArchitectureData:
             grouped = {}
             for row, state in components:
                 grouped.setdefault(COMPONENT_ROLES[row['type']], []).append((row, state))
-            if not supplied_roles:
+            # When a physical role declaration exists, discovered components
+            # remain placement evidence but cannot add Metadata, Database,
+            # Midtier or other local roles to the architecture picture.  This is
+            # essential on shared filesystems where every host can see the same
+            # configuration tree.  With no declaration, retain the established
+            # source-qualified component-role fallback.
+            if not declared_rows:
                 for label, observations in grouped.items():
                     existing = next((record for record in roles if record['value'] == label), None)
                     evidence = [component_reference(row) for row, _ in observations]
@@ -238,13 +273,17 @@ class ArchitectureData:
                         roles[roles.index(existing)] = record
                     else:
                         roles.append(record)
-                for label, facts in sorted(scheduler.items()):
-                    roles = [role for role in roles if role['value'] != label.split(' (')[0]]
-                    roles.append(dict(self.record(label, facts, derivation=
-                        'Unique machine match in LSF lsid master name or bhosts execution host with status ok.'),
-                        evidence_state='observed'))
-                if any(role['value'].startswith(('Grid Control', 'Grid Node')) for role in roles):
-                    roles = [role for role in roles if role['value'] != ROLE_NAMES['grid']]
+            # Scheduler probes are host-specific live evidence and may refine a
+            # declared role.  They are independent of shared configuration
+            # placement, so they remain eligible even when collection.roles is
+            # present.
+            for label, facts in sorted(scheduler.items()):
+                roles = [role for role in roles if role['value'] != label.split(' (')[0]]
+                roles.append(dict(self.record(label, facts, derivation=
+                    'Unique machine match in LSF lsid master name or bhosts execution host with status ok.'),
+                    evidence_state='observed'))
+            if any(role['value'].startswith(('Grid Control', 'Grid Node')) for role in roles):
+                roles = [role for role in roles if role['value'] != ROLE_NAMES['grid']]
             for row, _ in components:
                 level = (row.get('paths') or {}).get('level')
                 if isinstance(level, str) and level.startswith('/') and not any(rec['value'] == level for rec in levels):

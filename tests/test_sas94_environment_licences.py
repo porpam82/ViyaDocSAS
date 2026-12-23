@@ -121,6 +121,51 @@ def test_shared_commercial_site_keeps_each_host_and_each_environment_independent
         assert set(model.host_sites) == {HOST,'other.example'}
 
 
+def test_cover_licence_selection_prefers_grid_worker_over_grid_control():
+    from app.platforms.sas94.licensing import cover_license_groups
+
+    control = installation(host='control.example')
+    worker = installation(host='worker.example')
+    bundle = consolidate([control, worker])
+    for host, role in (('control.example', 'metadata,compute,grid-control'),
+                       ('worker.example', 'grid-execution')):
+        bundle['facts'].append({
+            'key': 'collection.roles', 'value': role, 'host': host,
+            'status': 'confirmed', 'evidence_class': 'manual_user',
+            'scope': {'host': host},
+            'source': {'file': 'operator_prompt', 'sha256': 'a' * 64,
+                       'locator': 'role selection'}})
+    model = LicenseData(Resolver(bundle, {}))
+    groups, selection = cover_license_groups(model)
+    assert selection['status'] == 'selected'
+    assert selection['basis'] == 'Grid Worker/Grid Node physical role'
+    assert selection['hosts'] == ['worker.example']
+    assert len(groups) == len(model.host_groups['worker.example'])
+    assert selection['source_hosts'] == ['worker.example']
+
+
+def test_cover_licence_selection_uses_compute_without_grid():
+    from app.platforms.sas94.licensing import cover_license_groups
+
+    compute = installation(host='compute.example')
+    middle = installation(host='middle.example', session=False, letter=False)
+    bundle = consolidate([compute, middle])
+    for host, role in (('compute.example', 'compute'), ('middle.example', 'middle-tier')):
+        bundle['facts'].append({
+            'key': 'collection.roles', 'value': role, 'host': host,
+            'status': 'confirmed', 'evidence_class': 'manual_user',
+            'scope': {'host': host},
+            'source': {'file': 'operator_prompt', 'sha256': 'b' * 64,
+                       'locator': 'role selection'}})
+    model = LicenseData(Resolver(bundle, {}))
+    groups, selection = cover_license_groups(model)
+    assert selection['status'] == 'selected'
+    assert selection['basis'] == 'Compute physical role'
+    assert selection['hosts'] == ['compute.example']
+    assert len(groups) == len(model.host_groups['compute.example'])
+    assert selection['source_hosts'] == ['compute.example']
+
+
 def test_order_only_and_unmatched_media_do_not_establish_a_site():
     bundle = adapt(data())
     model = LicenseData(Resolver(bundle, {}))

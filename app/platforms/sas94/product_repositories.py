@@ -323,6 +323,26 @@ class RepositoryData:
         result = []
         for (cls, key, component), observations in groups.items():
             policy = all(row.get('configuration_source') == 'metadata_backup_policy' for row in observations)
+            # A current MetadataServerBackupManifest records the effective
+            # absolute destination.  Do not reinterpret the older relative
+            # BackupLocation=Backups policy against the MetadataServer root
+            # when that manifest value is present in the same captured scope.
+            absolute_values = {r.get('path') for r in observations
+                               if repository_path(r.get('path'))}
+            if cls == 'metadatasrv' and absolute_values:
+                observations = [r for r in observations
+                                if not relative_repository_path(r.get('path'))]
+            # Metadata backup properties commonly use the literal relative
+            # directory ``Backups``.  Resolve it only against the exact
+            # captured MetadataServer component root on the same host.
+            if cls == 'metadatasrv' and component and absolute(component):
+                relative_values = {r.get('path') for r in observations
+                                   if relative_repository_path(r.get('path'))}
+                if len(relative_values) == 1:
+                    resolved = str(PurePosixPath(component) / next(iter(relative_values)))
+                    observations = [dict(r, path=resolved, resolved_from_relative=True)
+                                    for r in observations]
+                    policy = False
             def valid(row):
                 path = row.get('path')
                 return repository_path(path) or (policy and relative_repository_path(path))
@@ -345,6 +365,25 @@ class RepositoryData:
                 record['sources'] = [r['source'] for r in observations]
             result.append({'product': PRODUCTS[cls] + (' (backup policy)' if policy else ''), 'product_id': cls, 'property': key,
                            'component_id': component, 'path': record, 'evidence': observations})
+        # If an explicit absolute Metadata backup destination was collected,
+        # suppress the separate relative policy row.  The relative policy is
+        # not an additional repository and must not be resolved to the
+        # MetadataServer configuration directory.
+        metadata_absolute = (any(row.get('record_type') == 'manifest_server'
+                                and row.get('property') == 'BackupLocation'
+                                and repository_path(row.get('path'))
+                                for row in self.metadata_manifest_records)
+                           and any(row.get('product_id') == 'metadatasrv'
+                                   and row.get('property') == 'iomsrv.metadatasrv.backup.dir'
+                                   and repository_path(row.get('path', {}).get('value'))
+                                   for row in result))
+        if metadata_absolute:
+            result = [row for row in result
+                      if not (row.get('product_id') == 'metadatasrv'
+                              and row.get('property') == 'BackupLocation')]
+        confirmed_products = {row['product_id'] for row in result
+                              if row['path'].get('value') and row['path'].get('status') in self.scope.accepted}
+        result = [row for row in result if row['path'].get('value') or row['product_id'] not in confirmed_products]
         # Policy and selected Metadata properties are separate observations of
         # the backup destination. Contradictory absolute values stay explicit.
         backup = [row for row in result if row.get('product_id') == 'metadatasrv'

@@ -96,7 +96,9 @@ def apply_documented_dependencies(model, host, rows):
             # compute machine from middle-tier locator instances.
             required = (METADATA,)
         if name in NO_LISTED or (name == CACHE and local_web):
-            text = 'None listed by SAS'
+            # Absence of a documented dependency is represented by an empty
+            # report cell. Never write a synthetic "None listed by SAS" value.
+            continue
         elif required and all(target in installed for target in required):
             sources.extend(installed[target] for target in required)
             if name == 'SAS Environment Manager Configuration':

@@ -163,6 +163,86 @@ class RemainingData:
                     'port':rec(port['value'],[port,enabled],'Explicit actual web port or configured JMX port; not a listening-port check.')})
         from .port_assignments import component_ports
         rows.extend(component_ports(self,host))
+        # The portable collector also records configured port properties from
+        # local files.  These rows are source-backed evidence and must feed
+        # section 4.1.7 even when Metadata queries are unavailable.  They are
+        # deliberately kept separate from Metadata ownership logic because a
+        # property source already identifies the collecting host and exact
+        # file/line.  No listening-port or network test is inferred.
+        from .port_rules import RULES
+        rule_labels = {rule['key']: rule['product'] for rule in RULES}
+        key_labels = {
+            'sas.meta.port': 'SAS Metadata Server',
+            'iomsrv.metadatasrv.port': 'SAS Metadata Server',
+            'server.connectsrv.port': 'SAS/CONNECT Server',
+            'spawner.connectsrv.operator.port': 'SAS/CONNECT Spawner',
+            'metadatasrv.spawner.connectsrv.port': 'SAS/CONNECT Spawner',
+            'spawner.objectspawnr.operator.port': 'SAS Object Spawner',
+            'iomsrv.workspacesrv.port': 'SAS Workspace Server',
+            'metadatasrv.iomsrv.workspacesrv.port': 'SAS Workspace Server',
+            'iomsrv.storprocsrv.port': 'SAS Stored Process Server',
+            'iomsrv.webinfdsvrc.port': 'SAS Web Infrastructure Platform Data Server',
+            'webinfdsvrc.dbms.port': 'SAS Web Infrastructure Platform Data Server',
+            'server.webapp.port': 'SAS Environment Manager',
+            'server.webapp.secure.port': 'SAS Environment Manager',
+            'nio.http.port': 'SAS Web Application Server',
+            'nio.https.port': 'SAS Web Application Server',
+            'base.jmx.port': 'SAS Web Application Server',
+            'base.shutdown.port': 'SAS Web Application Server',
+        }
+        role_names = set()
+        for fact in self.r.facts:
+            if (fact.get('key') in {'collection.roles', 'system.roles', 'infrastructure.roles', 'web.roles'}
+                    and fact.get('status') in self.scope.accepted
+                    and self.scope.belongs(fact.get('scope', {}).get('host'), host)):
+                values = fact.get('value') if isinstance(fact.get('value'), list) else re.split('[,;]', str(fact.get('value') or ''))
+                role_names.update(str(value).strip().casefold() for value in values)
+        compute_scope = bool(role_names & {'compute', 'grid-execution', 'grid-node', 'grid-control', 'grid-controller', 'grid-master'})
+        for item in self.r.inventory.get('ports', []):
+            if item.get('status') not in self.scope.accepted:
+                continue
+            source_host = item.get('source_host') or item.get('scope', {}).get('host')
+            if not source_host or not self.scope.belongs(source_host, host):
+                continue
+            value = item.get('port') or item.get('value')
+            if not re.fullmatch(r'[0-9]+', str(value or '')) or not 0 < int(value) < 65536:
+                continue
+            key = item.get('key') or item.get('property') or ''
+            # The collector may retain a wider diagnostic inventory.  Only the
+            # approved port catalogue and explicit SAS server properties feed
+            # the report table.  Generic DBMS, JMX or template defaults do not
+            # become product assignments merely because they contain a number.
+            if key not in rule_labels and key not in key_labels:
+                continue
+            product = item.get('product') or rule_labels.get(key) or key_labels.get(key)
+            source_path = str((item.get('source') or {}).get('path') or '')
+            instance_match = re.search(r'/WebAppServer/(SASServer[^/]+)', source_path)
+            if key == 'webappsrv.jms.server.port' and not instance_match:
+                # Shared Utility properties do not identify a local web
+                # application instance by themselves.
+                continue
+            if key in {'nio.http.port', 'nio.https.port', 'base.jmx.port', 'base.shutdown.port'}:
+                if not instance_match:
+                    continue
+                instance = re.sub(r'_\d+$', '', instance_match.group(1))
+                product = 'SAS Web Application Server ' + instance
+            if product == 'SAS Metadata Server' and 'metadata' not in role_names:
+                continue
+            if product in {'SAS Workspace Server', 'SAS/CONNECT Server', 'SAS/CONNECT Spawner'} and not compute_scope:
+                continue
+            if product == 'SAS Foundation Services' and not (compute_scope or 'metadata' in role_names):
+                continue
+            port_record = rec(str(int(value)), [item],
+                              'Configured port property collected from the host; not a listening-port test.')
+            port_record['port_assignments'] = [{
+                'object_id': item.get('fact_id'), 'property': key,
+                'purpose': 'Configured port property', 'protocol': item.get('protocol') or 'not specified',
+                'kind': 'recorded_configuration', 'report_host': host,
+                'endpoint_host': item.get('target_host'), 'operationally_tested': False,
+            }]
+            product_record = rec(product, [item],
+                                 'Source-derived product label for the collected port property.')
+            rows.append({'product': product_record, 'port': port_record})
         return sorted(unique(rows),key=lambda r:(instance_key(r['product'].get('value')),int(r['port'].get('value') or 0)))
 
     def webapps(self,host):
@@ -226,7 +306,7 @@ class RemainingData:
             path=candidate['source_path']
             name=PurePosixPath(path).name.lower()
             if candidate['baseline'] or candidate['projected'] or name in {
-                    'sasenv_local','sasv9_local.cfg','sasv9_usermods.cfg','sasauth.conf','sasauth'}:
+                    'sasenv_local','level_env.sh','sasv9_local.cfg','sasv9_usermods.cfg','sasauth.conf','sasauth'}:
                 if not candidate['setting_lines']:
                     continue
             elif not candidate['web_heap']:
@@ -247,11 +327,56 @@ class RemainingData:
             if fact.get('key')=='inventory.collection_files' and isinstance(fact.get('value'),dict):
                 file_references.append({**fact['value'],'record_status':fact['value'].get('status'),
                     **{k:fact.get(k) for k in ('status','scope','source','evidence_class')}})
-        for category in ('configuration_instructions','jvm_options','configuration','configuration_expressions','authentication','authentication_configuration'):
+        for category in ('configuration_instructions','jvm_options','configuration','configuration_expressions','authentication','authentication_configuration','service_source_effects'):
             for row in self.r.inventory.get(category,[]):
                 source=row.get('source',{});path=source.get('path') or ''
                 if not path:continue
                 if not relevant(category,path,row):continue
+                # This is emitted as a standard Middle Tier level variable on
+                # every installation. Keep it in collected evidence, but do
+                # not publish it as a custom configuration change.
+                if (category == 'service_source_effects'
+                        and row.get('name') == 'SASWebInfrastructurePlatform_HOME'):
+                    continue
+                if category == 'service_source_effects':
+                    # The Collector's source-effect projection can omit the
+                    # right-hand side. Recover it from an observed component
+                    # root on the same host, without customer-specific paths.
+                    variable = str(row.get('name') or '')
+                    component_name = variable[:-5]
+                    roots=[]
+                    for component in components:
+                        root=(component.get('paths') or {}).get('root') or ''
+                        if PurePosixPath(root).name.casefold() == component_name.casefold():
+                            roots.append(root.rstrip('/'))
+                    if not roots:
+                        continue
+                    version = None
+                    for component in components:
+                        root=(component.get('paths') or {}).get('root') or ''
+                        if root.rstrip('/') not in roots: continue
+                        for item in component.get('files') or []:
+                            item_path=item.get('path') if isinstance(item,dict) else None
+                            if not isinstance(item_path,str): continue
+                            prefix=root.rstrip('/')+'/'
+                            if item_path.startswith(prefix):
+                                candidate=item_path[len(prefix):].split('/',1)[0]
+                                if re.fullmatch(r'\d+(?:\.\d+)+',candidate):
+                                    version=candidate; break
+                        if version: break
+                    if not version:
+                        continue
+                    row={**row, 'key':variable,
+                         'value':roots[0]+'/'+version}
+                    from .custom_configuration import baseline_setting_status
+                    baseline_status = baseline_setting_status(path, variable)
+                    if baseline_status == 'ABSENT':
+                        row['_baseline_diff'] = {
+                            'status': 'different',
+                            'reason': 'Additional active parameter absent from baseline.',
+                            'baseline_name': PurePosixPath(path).name,
+                            'baseline_key': variable,
+                        }
                 if category=='configuration_instructions' and 'reference_sha256' in row and not trusted_change(row):
                     continue
                 if row.get('status') not in self.scope.accepted or not self.scope.belongs(row.get('scope',{}).get('host'),host):continue
@@ -326,6 +451,9 @@ class RemainingData:
             projected=[row for row in observations if row.get('statement')]
             baseline = next(({k:v for k,v in row.items() if k.startswith('reference_')}
                              for row in projected if row.get('reference_sha256')),None)
+            if baseline is None:
+                baseline = next((row.get('_baseline_diff') for row in observations
+                                 if row.get('_baseline_diff')), None)
             web_heap = bool(any(r.get('option') in ('-Xms','-Xmx') for r in observations)
                             and any('/Web/WebAppServer/' in p for p in (path,*roots))
                             and re.fullmatch(r'setenv(?:\d+_\d+)?[.]sh',PurePosixPath(path).name,re.I))

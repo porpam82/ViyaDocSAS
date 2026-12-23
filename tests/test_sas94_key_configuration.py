@@ -34,15 +34,13 @@ def sample(host='node-a', kind='workspace_server', topology='Single Machine Depl
                              {'path':host+'.json','sha256':host.encode().hex().ljust(64,'0')[:64]})
 
 
-def test_single_machine_uses_all_core_tier_specs_but_does_not_invent_paths():
+def test_single_machine_uses_only_evidenced_component_specs():
     model=ConfigurationData(Resolver(sample(),{}));groups=dict(model.groups('node-a'))
-    assert set(groups)=={'SAS Application Server','SAS Foundation','SAS Intelligence Platform','SAS Web Services'}
+    assert set(groups)=={'SAS Intelligence Platform'}
     assert 'SAS/Connect Server' not in groups and 'Additional Configuration files' not in groups
     rows=[r for values in groups.values() for r in values]
     observed=[r for r in rows if r['path'].get('value') and r['path']['status'] != 'inferred']
     assert len(observed)==1 and observed[0]['path']['value']=='/custom/node-a/Payments/WorkspaceServer/sasv9.cfg'
-    assert all(r['path'].get('value') is None or
-               (r['path']['status'] == 'inferred' and r['path']['highlight']) for r in rows if r not in observed)
     assert model.mapping()['hosts'][0]['status']=='partial'
     assert all(r['path'].get('sources') for r in observed)
 
@@ -65,12 +63,11 @@ def test_one_package_does_not_implicitly_declare_all_in_one():
     assert set(dict(known_single.groups('node-a')))=={'SAS Intelligence Platform'}
 
 
-def test_explicit_case_roles_seed_expected_files_without_proving_paths():
+def test_explicit_case_roles_do_not_create_unobserved_component_specs():
     bundle = add_manual_answers(sample(all_in_one=False), {
         'collection.roles': {'value': ['metadata', 'compute', 'middle-tier'], 'host': 'node-a'}})
     model = ConfigurationData(Resolver(bundle, {}))
-    assert set(dict(model.groups('node-a'))) == {'SAS Application Server', 'SAS Foundation',
-                                              'SAS Intelligence Platform', 'SAS Web Services'}
+    assert set(dict(model.groups('node-a'))) == {'SAS Intelligence Platform'}
     assert model.mapping()['hosts'][0]['status'] == 'partial'
 
 

@@ -74,6 +74,54 @@ def test_sas_cfg_values_are_candidates_not_proof_of_modification(tmp_path):
     assert observed['current_settings']['MEMSIZE']['value']=='7G'
 
 
+@pytest.mark.parametrize('value,expected', [('pw', False), ('pam', True), ('ldap', True), ('ext', True)])
+def test_sasauth_default_pw_is_not_custom_configuration(value, expected):
+    from app.platforms.sas94.custom_configuration import relevant
+    row = {'key': 'methods', 'value': value}
+    assert relevant('configuration', '/opt/sas/SASFoundation/9.4/utilities/bin/sasauth.conf', row) is expected
+
+
+def test_sasauth_default_pw_remains_in_raw_inventory(tmp_path):
+    b = _blank_bundle('Example', 'TEST')
+    b['inventories']['configuration'] = [{'key':'methods', 'value':'pw',
+        'status':'confirmed', 'scope':{'host':'node-a'},
+        'source':{'path':'/opt/sas/SASFoundation/9.4/utilities/bin/sasauth.conf',
+                  'sha256':'a'*64}}]
+    assert any(r.get('key') == 'methods' and r.get('value') == 'pw'
+               for rows in b['inventories'].values() if isinstance(rows, list)
+               for r in rows)
+    assert not RemainingData(Resolver(b, {})).custom('node-a')
+
+
+def test_level_env_home_assignment_is_recovered_from_observed_component(tmp_path, monkeypatch):
+    from app.platforms.sas94.custom_configuration import relevant
+    b = _blank_bundle('Example', 'TEST')
+    host = 'node-a'
+    b['hosts'] = [{'hostname': host, 'roles': ['middle-tier']}]
+    b['inventories']['discovered_components'] = [{
+        'name': 'SASWebInfrastructurePlatform', 'host': host,
+        'scope': {'host': host},
+        'paths': {'root': '/opt/sas/sashome/SASWebInfrastructurePlatform'},
+        'files': [{'path': '/opt/sas/sashome/SASWebInfrastructurePlatform/9.4/Static/wars/app.xml'}],
+    }]
+    b['inventories']['service_source_effects'] = [{
+        'name': 'SASWebInfrastructurePlatform_HOME', 'expression': '',
+        'status': 'confirmed', 'scope': {'host': host},
+        'source': {'path': '/opt/sas/sasconfig/Lev1/level_env.sh', 'sha256': 'a'*64,
+                   'line': 16},
+    }]
+    baseline_file = tmp_path / 'CONTENT_BASELINE' / 'level_env.sh' / 'variant-001' / 'level_env.sh'
+    baseline_file.parent.mkdir(parents=True)
+    baseline_file.write_text('SASROOT=/opt/sas/sashome/SASFoundation/9.4\n')
+    monkeypatch.setenv('SAS94_BASELINE_ROOT', str(tmp_path))
+    assert relevant('service_source_effects', '/opt/sas/sasconfig/Lev1/level_env.sh',
+                    b['inventories']['service_source_effects'][0])
+    # This assignment is standard on a Middle Tier installation. It remains
+    # available in source evidence and is not published as a custom change.
+    rows = RemainingData(Resolver(b, {})).custom(host)
+    assert rows == []
+
+
 def test_explicit_owner_change_takes_precedence_and_remains_manual(tmp_path):
     m=model(tmp_path);b=add_manual_answers(m.r.bundle,{'report.custom_changes':{
         'value':'Modification | /customer/bin | setenv.sh | -Xmx6G | Approved application sizing','host':'node-a'}})
