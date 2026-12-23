@@ -12,6 +12,7 @@ RUN pip install --no-cache-dir -r requirements/runtime.lock \
 COPY docs/sas94/CUSTOM_CONFIGURATION.md ./docs/sas94/
 COPY scripts/render_sas94_pagination.py ./scripts/
 COPY app ./app
+RUN chmod -R a+rX ./app
 COPY resources ./resources
 RUN chmod -R a+rX ./resources
 COPY collectors/sas94 ./collectors/sas94
