@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?> 
+<Configuration status="INFO" monitorInterval="30"> 
+    <!-- Properties> 
+        <Property name="basePath">C:\SAS\Config\Lev1\Web\SASEnvironmentManager\agent-5.8.0-EE</Property> 
+    </Properties--> 
+  
+    <Appenders> 
+        <RollingFile name="fileLogger" fileName="../../log/agent.log" filePattern="../../log/agent-%i.log">
+            <PatternLayout> 
+                <pattern>%d %-5p [%t] [%c@%L] %m%n</pattern> 
+            </PatternLayout> 
+            <Policies>
+				<SizeBasedTriggeringPolicy size="5MB"/>
+		    </Policies>
+			<DefaultRolloverStrategy max="1"/>
+        </RollingFile> 
+
+        <RollingFile name="startupLogger" fileName="../../log/agent.log.startup" filePattern="../../log/agent.log.startup-%d{yyyy-MM-dd}.log"> 
+            <PatternLayout> 
+                <pattern>%d %-5p [%t] [%c@%L] %m%n</pattern> 
+            </PatternLayout> 
+            <Policies> 
+                <TimeBasedTriggeringPolicy interval="1" modulate="true" /> 
+            </Policies> 
+        </RollingFile> 
+  
+        <Console name="console" target="SYSTEM_OUT"> 
+            <PatternLayout   pattern="%d %-5p [%t] [%c@%L] %m%n" /> 
+        </Console> 
+    </Appenders> 
+    <Loggers> 
+        <Logger name="org.hyperic.hq.agent.server" level="info" additivity="false"> 
+            <appender-ref ref="fileLogger" level="info" /> 
+        </Logger>
+
+        <Logger name="org.apache.tools.ant" level="error" additivity="false"> 
+            <appender-ref ref="fileLogger" level="error" /> 
+        </Logger> 
+
+        <Logger name="SystemOut" level="info" additivity="false"> 
+            <appender-ref ref="startupLogger" level="info" /> 
+        </Logger> 
+
+        <Logger name="SystemErr" level="error" additivity="false"> 
+            <appender-ref ref="startupLogger" level="error" /> 
+        </Logger> 
+
+        <Root level="INFO" additivity="false"> 
+            <appender-ref ref="fileLogger" /> 
+        </Root> 
+    </Loggers> 
+</Configuration>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Configuration>
+    <Appenders>
+        <Console name="SAS_CONSOLE" target="SYSTEM_OUT">
+            <PatternLayout pattern="%d [%t] %-5p %c - %m%n"/>
+        </Console>
+        <File name="SAS_FILE" fileName="/opt/sas/sasconfig/Lev1/JobFlowScheduler/Execution/Logs/SASJobFlowOrchestrator.${sys:hostName}.${sys:userName}.${sys:timeStamp}.log" append="true">
+            <PatternLayout pattern="%d [%t] %-5p %c - %m%n"/>
+        </File>
+        <!-- A time/date based rolling appender
+        <RollingFile name="SAS_FILE" fileName="/opt/sas/sasconfig/Lev1/JobFlowScheduler/Execution/Logs/SASJobFlowOrchestrator" filePattern="/opt/sas/sasconfig/Lev1/JobFlowScheduler/Execution/Logs/SASJobFlowOrchestrator.%d{yyyy-MM-dd}.log" append="true">
+            <PatternLayout pattern="%d [%t] %-5p [%u] %c - %m%n"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy interval="1" modulate="true" />
+            </Policies>
+        </RollingFile>
+        -->
+    </Appenders>
+    <Loggers>
+        <Root level="WARN">
+            <AppenderRef ref="SAS_CONSOLE"/>
+            <AppenderRef ref="SAS_FILE"/>
+        </Root>
+    </Loggers>
+</Configuration>

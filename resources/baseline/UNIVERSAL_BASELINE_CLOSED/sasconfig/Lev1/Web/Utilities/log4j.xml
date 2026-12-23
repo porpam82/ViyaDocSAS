@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<Configuration>
+	<Appenders>
+	    <Console name="SAS_CONSOLE"  target="SYSTEM_OUT">
+	       <PatternLayout pattern="%-5p [%t] - %m%n"/>
+	    </Console>
+        
+        <File name="SAS_FILE" fileName="/opt/sas/sasconfig/Lev1/Web/Logs/SASWIPTools9.4.log" append="true">
+            <PatternLayout pattern="%-5p %d{ISO8601} [%t] - %m%n"/>
+        </File>
+	    
+	    <!-- A time/date based rolling appender
+	    <RollingFile name="SAS_FILE" fileName="/opt/sas/sasconfig/Lev1/Web/Logs/SASWIPTools9.4.log" filePattern="/opt/sas/sasconfig/Lev1/Web/Logs/SASWIPTools9.4.log.%d{yyyy-MM-dd}" append="true">
+	       <PatternLayout pattern="%-5p %d{ISO8601} [%t] - %m%n"/>
+	     </RollingFile>
+	     -->
+	    
+	     <Console name="SAS_PACKAGE_CLEANUP_CONSOLE" target="SYSTEM_OUT">
+	     	<PatternLayout pattern="%m%n"/>
+	     </Console>
+     </Appenders>
+     
+     <Loggers>
+	     <Logger name="com.sas" level="WARN">
+	     </Logger>
+
+	     <Logger name="com.sas.services" level="WARN">
+	     </Logger>
+
+	     <Logger name="com.sas.services.deployment" level="WARN">
+	     </Logger>
+	     
+	     <Logger name="com.sas.services.discovery" level="WARN">
+	     </Logger>
+	     
+	     <Logger name="com.sas.services.util" level="WARN">
+	     </Logger>
+
+	     <Logger name="com.sas.services.publish.tools.PackageCleanup" level="INFO">
+	         <Appender-Ref ref="SAS_PACKAGE_CLEANUP_CONSOLE" />
+ 	     </Logger>
+ 	     
+	     <Root level="ERROR">
+	             <AppenderRef ref="SAS_CONSOLE"/>
+	             <AppenderRef ref="SAS_FILE"/>
+	     </Root>
+	 </Loggers>
+</Configuration>
+

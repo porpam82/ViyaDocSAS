@@ -1,0 +1,36 @@
+<Context docBase="../sas_webapps/sas.wip.services.war" path="/SASWIPServices">  
+	<ResourceLink global="sas/mail/Session" name="mail/Session" type="jakarta.mail.Session"/>
+	<ResourceLink global="sas/jdbc/SharedServices" name="jdbc/SASAPP" type="javax.sql.DataSource"/>
+	<ResourceLink global="sas/jms/TopicConnectionFactory" name="jms/TopicConnectionFactory" type="jakarta.jms.ConnectionFactory"/>
+	<ResourceLink global="sas/jms/QueueConnectionFactory" name="jms/QueueConnectionFactory" type="jakarta.jms.ConnectionFactory"/>
+	<ResourceLink global="sas/jms/AlertQueue" name="jms/AlertQueue" type="jakarta.jms.Queue"/>
+	<ResourceLink global="sas/jms/WorkflowQueue" name="jms/WorkflowQueue" type="jakarta.jms.Queue"/>
+	<ResourceLink global="sas/jms/AuditQueue" name="jms/AuditQueue" type="jakarta.jms.Queue"/>
+	<ResourceLink global="sas/jms/WorkflowCommandQueue" name="jms/SASWorkflowCommandEventsDestination" type="jakarta.jms.Queue"/>
+	<ResourceLink global="sas/jms/NotificationEventTopic" name="jms/NotificationEventTopic" type="jakarta.jms.Topic"/>
+	<ResourceLink global="sas/jms/SASPublishedEventTopic" name="jms/SASPublishedEventTopic" type="jakarta.jms.Topic"/>
+	<ResourceLink global="sas/jms/SASAuthorizationEventTopic" name="jms/SASAuthorizationEventTopic" type="jakarta.jms.Topic"/>
+	
+	<ResourceLink global="sas/jms/scheduler.pip.resultsQueue" name="jms/scheduler.pip.resultsQueue" type="jakarta.jms.Queue"/>
+	<ResourceLink global="sas/jms/scheduler.pip.outputQueue" name="jms/scheduler.pip.outputQueue" type="jakarta.jms.Queue"/>
+	<ResourceLink global="sas/jms/scheduler.pip.jobQueue" name="jms/scheduler.pip.jobQueue" type="jakarta.jms.Queue"/>
+	<ResourceLink global="sas/jms/scheduler.pip.broadcastTopic" name="jms/scheduler.pip.broadcastTopic" type="jakarta.jms.Topic"/>
+	<ResourceLink global="sas/jms/scheduler.pip.clusterRequestQueue" name="jms/scheduler.pip.clusterRequestQueue" type="jakarta.jms.Queue"/>
+        <ResourceLink global="sas/jms/scheduler.pip.clusterResponseQueue" name="jms/scheduler.pip.clusterResponseQueue" type="jakarta.jms.Queue"/>
+        <ResourceLink global="sas/jms/scheduler.pip.clusterTopic" name="jms/scheduler.pip.clusterTopic" type="jakarta.jms.Topic"/>
+	
+    <ResourceLink global="sas/jms/JESEventTopic" name="jms/JESEventTopic" type="jakarta.jms.Topic"/>
+    <ResourceLink global="sas/jms/SASSchedulingEventTopic" name="jms/SASSchedulingEventTopic" type="jakarta.jms.Topic"/>
+    <ResourceLink global="sas/jms/SASAOPCacheTopic" name="jms/SASAOPCacheTopic" type="jakarta.jms.Topic"/>
+
+    <ResourceLink global="sas/jms/scheduler.sasjfs.bytesQueue" name="jms/scheduler.sasjfs.bytesQueue" type="jakarta.jms.Queue"/>
+    <ResourceLink global="sas/jms/scheduler.sasjfs.checkQueue" name="jms/scheduler.sasjfs.checkQueue" type="jakarta.jms.Queue"/>
+    <ResourceLink global="sas/jms/scheduler.sasjfs.stringQueue" name="jms/scheduler.sasjfs.stringQueue" type="jakarta.jms.Queue"/>
+    <ResourceLink global="sas/jms/scheduler.sasjfs.triggerQueue" name="jms/scheduler.sasjfs.triggerQueue" type="jakarta.jms.Queue"/>
+    <ResourceLink global="sas/jms/scheduler.sasjfs.instancesQueue" name="jms/scheduler.sasjfs.instancesQueue" type="jakarta.jms.Queue"/>
+    <ResourceLink global="sas/jms/scheduler.sasjfs.instanceQueue" name="jms/scheduler.sasjfs.instanceQueue" type="jakarta.jms.Queue"/>
+    <ResourceLink global="sas/jms/scheduler.sasjfs.scheduleManagementQueue" name="jms/scheduler.sasjfs.scheduleManagementQueue" type="jakarta.jms.Queue"/>
+    <ResourceLink global="sas/jms/scheduler.sasjfs.schedulerRequestQueue" name="jms/scheduler.sasjfs.schedulerRequestQueue" type="jakarta.jms.Queue"/>
+    <ResourceLink global="sas/jms/scheduler.sasjfs.schedulerResultsQueue" name="jms/scheduler.sasjfs.schedulerResultsQueue" type="jakarta.jms.Queue"/>
+
+</Context>

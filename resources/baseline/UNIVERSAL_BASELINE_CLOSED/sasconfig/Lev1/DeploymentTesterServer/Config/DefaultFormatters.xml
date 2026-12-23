@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!-- NOTE: This format is subject to change without notice! -->
+
+<!-- This file defines the format type-to-formatter mappings installed on   -->
+<!-- this DPRO server by default.                                           -->
+
+<!-- ############################################################################## 
+	 Copyright (c) 2013-2025, SAS Institute Inc., Cary, NC, USA. All Rights Reserved. 
+     ############################################################################## -->
+
+<Formatters version="1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="http://www.sas.com/xml/schema/dpro/formatters-1.5.xsd">
+
+
+   <!-- Required Parameters:                                                -->
+   <!--    junitResults: Relative path to JUnitDriver results output file.  -->
+   <ResultsFormatter>
+      <formatType>JUnitDriver</formatType>
+      <formatterClass>com.sas.dpro.formatter.standard.JUnitTestResultsFormatter</formatterClass>
+   </ResultsFormatter>
+
+
+   <!-- Required Parameters:                                                -->
+   <!--    serviceLog: Relative path to service log to format.              -->
+   <ResultsFormatter>
+      <formatType>Service</formatType>
+      <formatterClass>com.sas.dpro.formatter.standard.ServiceResultsFormatter</formatterClass>
+   </ResultsFormatter>
+
+
+   <!-- Required Parameters:                                                -->
+   <!--    serviceLog: Relative path to WorkspaceJob service log to format. -->
+   <ResultsFormatter>
+      <formatType>WorkspaceJob</formatType>
+      <formatterClass>com.sas.dpro.formatter.standard.WorkspaceJobResultsFormatter</formatterClass>
+   </ResultsFormatter>
+
+
+   <!-- Required Parameters:                                                -->
+   <!--    inputFile:  Relative path to file on which to apply transform.   -->
+   <!--    xsltFile:   Relative path to XSLT.                               -->
+   <!--    outputFile: Relative path at which to create output file.        -->
+   <ResultsFormatter>
+      <formatType>XSLT</formatType>
+      <formatterClass>com.sas.dpro.formatter.standard.XSLTResultsFormatter</formatterClass>
+   </ResultsFormatter>
+
+
+</Formatters>

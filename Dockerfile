@@ -12,6 +12,8 @@ RUN pip install --no-cache-dir -r requirements/runtime.lock \
 COPY docs/sas94/CUSTOM_CONFIGURATION.md ./docs/sas94/
 COPY scripts/render_sas94_pagination.py ./scripts/
 COPY app ./app
+COPY resources ./resources
+RUN chmod -R a+rX ./resources
 COPY collectors/sas94 ./collectors/sas94
 COPY report-templates/viya4/SAS_Viya_Platform_Installation_Report_Template_v2.docx ./report-templates/viya4/
 COPY report-templates/sas94/SAS94_Installation_Report_Template.docx ./report-templates/sas94/

@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans xmlns="http://www.springframework.org/schema/beans"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:task="http://www.springframework.org/schema/task"
+    xmlns:util="http://www.springframework.org/schema/util"
+    xsi:schemaLocation="
+        http://www.springframework.org/schema/beans
+        http://www.springframework.org/schema/beans/spring-beans.xsd
+        http://www.springframework.org/schema/task
+        http://www.springframework.org/schema/task/spring-task.xsd
+        http://www.springframework.org/schema/util
+        http://www.springframework.org/schema/util/spring-util.xsd">
+
+    <util:properties
+        id="jpsProperties"
+        location="classpath:jps-properties.xml"/>
+    <util:properties
+        id="environmentProperties"
+        location="classpath:environment.properties"/>
+    <util:properties
+        id="systemProperties"
+        location="classpath:system-properties.xml"/>
+
+    <bean id="systemPropertyProvider"
+        class="com.sas.framework.services.bootstrap.SystemPropertyProvider"
+        init-method="init">
+        <property name="systemProperties" ref="systemProperties" />
+    </bean>
+
+    <bean id="configurer"
+          class="com.sas.svcs.springframework.config.DefaultProvidedPropertyPlaceholderConfigurer">
+        <property name="placeholderPrefix" value="@{"/>
+        <property name="placeholderSuffix" value="}"/>
+        <property name="properties" ref="environmentProperties"/>
+        <property name="systemPropertiesModeName" value="SYSTEM_PROPERTIES_MODE_FALLBACK"/>
+        <property name="searchSystemEnvironment" value="true"/>
+    </bean>
+
+    <!-- SystemPropertyProvider must run first -->
+    <bean id="discoveryService" depends-on="systemPropertyProvider"
+        class="com.sas.framework.services.PlatformDiscoveryServiceFactoryBean">
+        <property name="localServiceProperties" ref="jpsProperties" />
+        <property name="isolated" value="false" />
+    </bean>
+
+    <bean id="userService"
+        class="com.sas.framework.services.PlatformServiceFactoryBean">
+        <property name="discoveryService" ref="discoveryService" />
+        <property name="serviceInterface" value="com.sas.services.user.UserServiceInterface" />
+    </bean>
+
+    <bean id="sessionService"
+        class="com.sas.framework.services.PlatformServiceFactoryBean">
+        <property name="discoveryService" ref="discoveryService" />
+        <property name="serviceInterface" value="com.sas.services.session.SessionServiceInterface" />
+    </bean>
+
+    <bean id="informationService"
+        class="com.sas.framework.services.PlatformServiceFactoryBean">
+        <property name="discoveryService" ref="discoveryService" />
+        <property name="serviceInterface" value="com.sas.services.information.InformationServiceInterface" />
+    </bean>
+
+    <bean id="user"
+        class="com.sas.svcs.authentication.helper.UserContextByNameFactoryBean">
+        <property name="name" value="@{metadata.user}" />
+        <property name="userService" ref="userService" />
+        <property name="sessionService" ref="sessionService" />
+    </bean>
+
+    <!-- moved to wip services
+    <bean id="sharedProperties"
+          class="com.sas.framework.services.metadata.PropertySetFactoryBean">
+        <property name="user" ref="metadataWriter" />
+        <property name="informationService" ref="informationService" />
+    </bean>
+    -->
+    
+    <bean id="metadataWriter"
+          class="com.sas.svcs.authentication.helper.UserContextByNameFactoryBean">
+          <property name="name" value="@{publish.user}" />
+        <property name="userService" ref="userService" />
+        <property name="sessionService" ref="sessionService" />
+    </bean>
+
+    <!-- basic scheduler with single thread -->
+    <task:scheduler id="scheduler" />
+    
+    <!-- &amp; gets us the real object, not the FactoryBean result -->
+    <!-- moved to wip services
+    <task:scheduled-tasks scheduler="scheduler">
+        <task:scheduled ref="&amp;sharedProperties" method="run"
+            fixed-delay="@{environmentUpdater.delay:60000}"/>
+    </task:scheduled-tasks>
+    -->
+    
+    <bean class="org.springframework.beans.factory.config.MethodInvokingFactoryBean">
+        <property name="staticMethod" value="com.sas.report.repository.OMRID.setInformationService"/>
+        <property name="arguments">
+            <list>
+                <ref bean="informationService"/>
+            </list>
+        </property>
+    </bean>
+
+    <bean class="org.springframework.beans.factory.config.MethodInvokingFactoryBean">
+        <property name="staticMethod" value="com.sas.report.repository.OMRID.setSecuredUser"/>
+        <property name="arguments">
+            <list>
+                <ref bean="user"/>
+            </list>
+        </property>
+    </bean>
+
+</beans>

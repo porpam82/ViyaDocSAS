@@ -1,0 +1,350 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+
+<!-- This contract runs validation tests against an OLAP server.        -->
+
+<!-- Variables to define before calling this contract:                  -->
+<!--    ${contID}    - ID for the container to work in.                 -->
+<!--    ${resultsID} - Identifier of the results to create and add to.  -->
+<!--    ${userid}    - Username to connect to the Metadata Server with. -->
+<!--    ${password}  - Password to connect to the Metadata Server with. -->
+
+<contract version="1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="http://www.sas.com/xml/schema/dpro/contract-1.6.xsd">
+
+
+<macros>
+
+   <!--
+      Ensures that a variable is defined.  Set ${varName} to the name of the
+      variable to check before calling this macro.
+   -->
+   <macro id="checkVar">
+      <!--<set name="conditional" value="$${${varName}}"/>-->
+      <varCopy fromVar="${varName}" toVar="conditional"/>
+      <unless test="${conditional}">
+         <exit errorDescription="@olapcubesrv.test.contractVarError.msg@: &quot;${varName}&quot;"/>
+      </unless>
+   </macro>
+
+   <!--
+      Checks for SAS encodings that do not return corresponding Java encodings
+      (return null instead).  If one is found, we'll set the Java encoding to
+      a hard-coded corresponding value.
+   -->
+   <macro id="handleProblematicSasSessionEncodings">
+
+      <set name="orig.from.encoding">${from.encoding}</set>
+
+      <!-- Some z/OS locales have a default encoding that Java does not      -->
+      <!-- support, and we'll get "null" back from SAS as our Java encoding  -->
+      <!-- name.  This is a hard-coded list of alternatives known to Java.   -->
+      <if test="${isZOS}">
+         <then>
+            <if test="${debug} -eq 'true'">
+               <then>
+                  <info text="DEBUG: On z/OS; Checking for problematic z/OS encodings..."/>
+                  <Sleep seconds="5"/>
+               </then>
+            </if>
+            <choose>
+               <when test="${sas.session.encoding} -eq 'open_ed-1164'"> <!-- vi_VN -->
+                  <set name="from.encoding">cp1148</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'open_ed-1160'"> <!-- th_TH -->
+                  <set name="from.encoding">cp838</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'open_ed-1158'"> <!-- uk_UA -->
+                  <set name="from.encoding">cp1123</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'open_ed-1157'"> <!-- et_ET -->
+                  <set name="from.encoding">cp1122</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'open_ed-1156'"> <!-- lt_LT, lv_LV -->
+                  <set name="from.encoding">cp1112</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'open_ed-1155'"> <!-- No SAS locale, Turkish language -->
+                  <set name="from.encoding">cp1026</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'open_ed-1154'"> <!-- mk_MK -->
+                  <set name="from.encoding">cp1025</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'open_ed-1153'"> <!-- sq_AL -->
+                  <set name="from.encoding">cp870</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'open_ed_905'"> <!-- mt_MT -->
+                  <set name="from.encoding">cp1047</set>
+               </when>
+            </choose>
+         </then>
+      </if>
+
+      <!-- Some UNIX SAS encoding names for which the Java-name is returned -->
+      <!-- as null, so we have to hard-code the Java encoding.              -->
+      <if test="${_fs} -eq '/'">
+         <then>
+            <if test="${debug} -eq 'true'">
+               <then>
+                  <info text="DEBUG: On UNIX; Checking for problematic UNIX encodings..."/>
+                  <Sleep seconds="5"/>
+               </then>
+            </if>
+            <choose>
+               <when test="${sas.session.encoding} -eq 'latin6'"> <!-- lt_LT, lv_LV, ee_ET -->
+                  <set name="from.encoding">ISO8859_4</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'ebcdic1164'"> <!-- vi_VN -->
+                  <set name="from.encoding">cp1148</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'ebcdic1160'"> <!-- th_TH -->
+                  <set name="from.encoding">cp838</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'ebcdic1158'"> <!-- uk_UA -->
+                  <set name="from.encoding">cp1123</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'ebcdic1157'"> <!-- et_ET -->
+                  <set name="from.encoding">cp1122</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'ebcdic1156'"> <!-- lt_LT, lv_LV -->
+                  <set name="from.encoding">cp1112</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'ebcdic1154'"> <!-- mk_MK -->
+                  <set name="from.encoding">cp1025</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'ebcdic1153'"> <!-- sq_AL -->
+                  <set name="from.encoding">cp870</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'ebcdic905'"> <!-- mt_MT -->
+                  <set name="from.encoding">cp1047</set>
+               </when>
+               <when test="${sas.session.encoding} -eq 'ebcdic425'"> <!-- ar_* -->
+                  <set name="from.encoding">cp1047</set>
+               </when>
+            </choose>
+         </then>
+      </if>
+
+      <!-- Encodings not used as a default for a locale SAS supports, but a  -->
+      <!-- customer can set them.                                            -->
+      <choose>
+         <when test="${sas.session.encoding} -eq 'pcoem1129'"> <!-- Vietnamese on PC -->
+            <set name="from.encoding">cp1258</set>
+         </when>
+         <when test="${sas.session.encoding} -eq 'open_ed-924'"> <!-- Western latin1 languages -->
+            <set name="from.encoding">cp1148</set>
+         </when>
+         <when test="${sas.session.encoding} -eq 'ebcdic924'">
+            <set name="from.encoding">cp1148</set>
+         </when>
+         <when test="${sas.session.encoding} -eq 'open_ed-1130'">
+            <set name="from.encoding">cp1148</set>
+         </when>
+         <when test="${sas.session.encoding} -eq 'ebcdic1130'"> <!-- Vietnamese language -->
+            <set name="from.encoding">cp1148</set>
+         </when>
+         <when test="${sas.session.encoding} -eq 'ebcdic1155'"> <!-- Turkish language -->
+            <set name="from.encoding">cp1026</set>
+         </when>
+         <when test="${sas.session.encoding} -eq 'msdos720'"> <!-- Arabic language -->
+            <set name="from.encoding">Cp437</set>
+         </when>
+      </choose>
+
+      <if test="${debug} -eq 'true' &amp;&amp; ${orig.from.encoding} -ne ${from.encoding}">
+         <then>
+            <info text="DEBUG: Replaced problematic encoding name: (${orig.from.encoding} - ${sas.session.encoding}) => ${from.encoding}'"/>
+            <Sleep seconds="5"/>
+         </then>
+      </if>
+
+   </macro>
+
+
+</macros>
+
+
+<main>
+
+
+   <info text="@olapcubesrv.test.checkParms.msg@..."/>
+   <set name="varName" value="contID"/>       <callMacro macro="checkVar"/>
+   <set name="varName" value="resultsID"/>    <callMacro macro="checkVar"/>
+   <set name="varName" value="userid"/>       <callMacro macro="checkVar"/>
+   <set name="varName" value="password"/>     <callMacro macro="checkVar"/>
+
+
+   <info text="@olapcubesrv.test.prepareTestEnv.msg@..."/>
+   <set name="isZOS"      value="true"  if="${_osName} -eq &quot;z/OS&quot;"/>
+
+   <set name="showTestSuiteCommand" value="true"/>
+   <set name="showTestSuiteCommand" value="false" if="${isZOS}"/>
+   <startResults type="tests" id="${resultsID}">
+      <reportInfo>
+         <field data="numberTests">true</field>
+         <field data="detailedInfo">true</field>
+         <field data="showTestAssocFilesOnMainPage">false</field>
+         <field data="showTestAssocFilesOnTestPages">true</field>
+         <field data="showTestCommandsOnMainPage">false</field>
+         <field data="showTestCommandsOnTestPages">false</field>
+         <field data="showTestDescsOnMainPage">false</field>
+         <field data="showTestDescsOnTestPages">false</field>
+         <field data="showTestRCsOnMainPage">true</field>
+         <field data="showTestRCsOnTestPages">true</field>
+         <field data="showTestSuiteAssocFilesOnMainPage">true</field>
+         <field data="showTestSuiteCommandOnMainPage">${showTestSuiteCommand}</field>
+         <field data="showTestSuiteDescOnMainPage">true</field>
+         <field data="showTestSuiteStdoutOnMainPage">true</field>
+         <field data="showTestSuiteStderrOnMainPage">true</field>
+         <field data="showTestSuiteTimeOnMainPage">true</field>
+         <field data="showTestTimesOnMainPage">false</field>
+         <field data="showTestTimesOnTestPages">false</field>
+      </reportInfo>
+   </startResults>
+
+   <openContainer server="server-local" id="${contID}"/>
+
+   <set name="serviceLog" value="OLAPTests.log"/>
+   <set name="everything" value="false" ifNull="true"/>
+   <set name="debug"      value="false" ifNull="true"/>
+
+   <!-- Create a sasuser directory. -->
+   <MakeDir container="${contID}">
+      <dir>sasuser</dir>
+   </MakeDir>
+   <getContainerInfo container="${contID}">
+      <property name="workingDir" variable="workingDir"/>
+   </getContainerInfo>
+
+
+   <info text="@olapcubesrv.test.runTests.msg@..."/>
+   <Service container="${contID}" name="OlapOperate" serviceLog="${serviceLog}"
+         rc="any" resultsID="olapRes">
+      <arg>-sasuser</arg>
+      <arg>.${_fs}sasuser</arg>
+      <arg>-rsasuser</arg>
+      <arg>-sysparm</arg>
+      <arg>.${_fs}sasSessionEncoding.txt</arg>
+      <arg if="${isZOS}">-log</arg>
+      <arg if="${isZOS}">.${_fs}OlapOperate.log</arg>
+      <arg if="${isZOS}">-set</arg>
+      <arg if="${isZOS}">&quot;USERID ${userid}&quot;</arg>
+      <arg if="${isZOS}">-set</arg>
+      <arg if="${isZOS}">&quot;PASSWORD ${password}&quot;</arg>
+      <arg if="${isZOS}">-nooplist</arg>
+      <environmentVars append="true">
+         <var name="USERID">${userid}</var>
+         <var name="PASSWORD">${password}</var>
+      </environmentVars>
+      <output>
+         <include name="OlapOperate.log"/>
+      </output>
+   </Service>
+
+
+   <info text="@olapcubesrv.test.formatResults.msg@..."/>
+   <Format container="${contID}" resultsCollection="${resultsID}">
+      <filesToFormat container="${contID}"/>
+      <formatType type="Service"/>
+      <params>
+         <param name="serviceLog">${serviceLog}</param>
+         <param name="passingRCs">0</param>
+         <param name="testName">Sas</param>
+      </params>
+   </Format>
+
+
+   <!-- Workaround to get the command executed into results. -->
+   <getServiceResultsInfo results="olapRes">
+      <property name="command" variable="command"/>
+   </getServiceResultsInfo>
+   <addToResults id="${resultsID}">
+      <params>
+         <param name="command">${command}</param>
+         <param name="desc">@olapcubesrv.test.results.desc@</param>
+      </params>
+   </addToResults>
+
+
+   <!-- Bring back output files. -->
+   <fileSet id="convertEncodingFS" container="${contID}">
+      <include name="*.log"/>
+      <include name="*.lst"/>
+   </fileSet>
+
+   <!-- Get the session encoding SAS used.  This may be different than -->
+   <!-- the "default" system encoding reported by Deployment Tester.   -->
+   <!-- This value will always be 7-bit ascii.                         -->
+   <Echo container="${contID}" file="sasSessionEncoding.txt" fileEncoding="utf-8"
+         dest="variable:///file.contents"/>
+   <varMatch variable="file.contents" pattern="^([^\s]+)\s+([^\s]+)">
+      <captureGroup group="1" variable="sas.session.encoding"/>
+      <captureGroup group="2" variable="from.encoding"/> <!-- Name of equivalent Java encoding. -->
+   </varMatch>
+
+   <if test="${debug} -eq 'true'">
+      <then>
+         <info text="DEBUG: original from.encoding == '${from.encoding}' ('${sas.session.encoding}')"/>
+         <Sleep seconds="5"/>
+      </then>
+   </if>
+   <trimWhitespace variable="sas.session.encoding" resultVar="sas.session.encoding"/>
+   <changeCase variable="sas.session.encoding" toCase="lower"/>
+   <trimWhitespace variable="from.encoding" resultVar="from.encoding"/>
+   <if test="${debug} -eq 'true'">
+      <then>
+         <info text="DEBUG: from.encoding == '${from.encoding}' ('${sas.session.encoding}')"/>
+         <Sleep seconds="5"/>
+      </then>
+   </if>
+
+   <callMacro macro="handleProblematicSasSessionEncodings"/>
+
+   <!-- Sometimes SAS returns a String for its session encoding that Java -->
+   <!-- doesn't understand.  In that case, we'll just assume that Java's  -->
+   <!-- "default" system encoding is the one that SAS also used.          -->
+   <getServerInfo server="server-local">
+      <property name="supportsEncoding:${from.encoding}" variable="supports.sas.session.encoding"/>
+   </getServerInfo>
+   <if test="${supports.sas.session.encoding} -ne 'true'">
+      <then>
+         <if test="${debug} -eq 'true'">
+            <then>
+               <info text="DEBUG: 'from.encoding' of ${from.encoding} not supported; will convert from 'default' instead"/>
+               <Sleep seconds="5"/>
+            </then>
+         </if>
+         <set name="from.encoding">default</set>
+      </then>
+      <else>
+         <if test="${debug} -eq 'true'">
+            <then>
+               <info text="DEBUG: 'from.encoding' supported; will transcode from ${from.encoding}"/>
+               <Sleep seconds="5"/>
+            </then>
+         </if>
+      </else>
+   </if>
+
+   <ChangeEncoding container="${contID}" from="${from.encoding}" to="UTF-8" failIfNoInput="false">
+      <fileSetRef refId="convertEncodingFS"/>
+   </ChangeEncoding>
+   <addToResults id="${resultsID}">
+      <outputFiles>
+         <fileSet container="${contID}">
+            <include name="sasSessionEncoding.txt"/>
+            <include name="OlapOperate.*"/>
+            <include name="**" if="${everything} -eq &quot;true&quot;"/>
+         </fileSet>
+      </outputFiles>
+   </addToResults>
+
+
+   <info text="@olapcubesrv.test.endResults.msg@..."/>
+   <endResults id="${resultsID}"/>
+
+
+   <!-- Leave container open; caller will grab results and close it. -->
+
+</main>
+
+</contract>

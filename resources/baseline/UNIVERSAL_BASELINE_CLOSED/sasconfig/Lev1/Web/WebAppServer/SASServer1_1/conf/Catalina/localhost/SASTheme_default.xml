@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Context docBase="${catalina.base}/sas_webapps/sas.theme.default.war" path="/SASTheme_default">
+     <ResourceLink global="sas/jdbc/SharedServices" name="jdbc/SASAPP" type="javax.sql.DataSource"/>
+</Context>

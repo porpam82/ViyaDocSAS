@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--   
+      Default metadata server connection profile for 
+      /opt/sas/sasconfig/Lev1
+      on sasserver01.engage.sas.com
+--><Redirect>
+   <LogicalServer ClassIdentifier="0217e202-b560-11db-ad91-001083ff6836" Name="SASMeta">
+      <UsingComponents>
+         <ServerComponent ClassIdentifier="0217e202-b560-11db-ad91-001083ff6836"
+                          Name="SAS Metadata Server">
+            <SourceConnections>
+               <TCPIPConnection ApplicationProtocol="Bridge" CommunicationProtocol="TCP"
+                                HostName="sasserver01.engage.sas.com"
+                                Name="SAS Metadata Server"
+                                Port="8561"/>
+            </SourceConnections>
+         </ServerComponent>
+      </UsingComponents>
+   </LogicalServer>
+</Redirect>

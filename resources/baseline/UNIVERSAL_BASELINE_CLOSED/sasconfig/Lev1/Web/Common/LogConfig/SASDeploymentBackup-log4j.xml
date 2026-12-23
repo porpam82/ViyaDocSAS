@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Configuration>
+	<Appenders>
+		<File name="SAS_FILE" fileName="${sys:config.lev.web.appserver.logs.dir}/SASDeploymentBackup9.4.log" append="true">
+			<PatternLayout pattern="%d [%t] %-5p [%u] %c - %m%n"/>
+		</File>
+	</Appenders>
+	<Loggers>
+		<Logger additivity="false" name="com.sas" level="WARN">
+			<AppenderRef ref="SAS_FILE"/>
+		</Logger>
+		<Logger additivity="false" name="com.sas.services" level="WARN">
+			<AppenderRef ref="SAS_FILE"/>
+		</Logger>
+		<Logger additivity="false" name="com.sas.services.deployment" level="WARN">
+			<AppenderRef ref="SAS_FILE"/>
+		</Logger>
+		<Logger additivity="false" name="com.sas.services.discovery" level="WARN">
+			<AppenderRef ref="SAS_FILE"/>
+		</Logger>
+		<Logger additivity="false" name="com.sas.services.util" level="WARN">
+			<AppenderRef ref="SAS_FILE"/>
+		</Logger>
+		<Logger additivity="false" name="com.sas.svcs.backup" level="WARN">
+			<AppenderRef ref="SAS_FILE"/>
+		</Logger>
+		<Logger additivity="false" name="com.sas.svcs.deployment" level="WARN">
+			<AppenderRef ref="SAS_FILE"/>
+		</Logger>
+		<Logger additivity="false" name="com.sas.svcs.metadata.mgmt" level="WARN">
+			<AppenderRef ref="SAS_FILE"/>
+		</Logger>
+		<Logger additivity="false" name="org.springframework.security" level="ERROR">
+			<AppenderRef ref="SAS_FILE"/>
+		</Logger>
+		<Logger additivity="false" name="org.jasig.cas" level="ERROR">
+			<AppenderRef ref="SAS_FILE"/>
+		</Logger>
+		<Logger additivity="false" name="org.springframework.remoting.support.RemoteInvocationTraceInterceptor" level="WARN">
+			<AppenderRef ref="SAS_FILE"/>
+		</Logger>
+		<Root level="ERROR">
+			<AppenderRef ref="SAS_FILE"/>
+		</Root>
+	</Loggers>
+</Configuration>   

@@ -1,0 +1,323 @@
+<AlertDefinitionsResponse>
+    <Status>Success</Status>
+    
+<!-- Platform AVAILABILITY ALERTS -->
+
+    <AlertDefinition name="Linux Platform - Availability" description="" parent="0" priority="3" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="true" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Availability"/>
+		<Escalation name="High"/>
+    </AlertDefinition>
+    <AlertDefinition name="Windows Platform - Availability" description="" parent="0" priority="3" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="true" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Win32"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Availability"/>
+		<Escalation name="High"/>
+    </AlertDefinition>
+     <AlertDefinition name="AIX Platform - Availability" description="" parent="0" priority="3" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="true" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="AIX"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Availability"/>
+		<Escalation name="High"/>
+    </AlertDefinition>   
+     <AlertDefinition name="Solaris Platform - Availability" description="" parent="0" priority="3" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="true" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Solaris"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Availability"/>
+		<Escalation name="High"/>
+    </AlertDefinition>   
+    <AlertDefinition name="HPUX Platform - Availability" description="" parent="0" priority="3" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="true" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="HPUX"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Availability"/>
+		<Escalation name="High"/>
+    </AlertDefinition>    
+
+
+<!-- Agent and SAS System Info -->
+    <AlertDefinition name="HQ Agent Memory" description="Alert definition for SAS EV JVM Memory Usage"
+                     priority="2" active="true" enabled="true" frequency="2" count="5" range="3600"
+                     willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+         <ResourcePrototype name="HQ Agent"/>
+         <AlertCondition required="true" type="1" thresholdMetric="JVM Free Memory" thresholdComparator="&lt;" thresholdValue="1.5E7"/>
+    </AlertDefinition>
+    <AlertDefinition name="HQ Agent ERROR message in log" description="HQ Agent ERROR message in log" parent="0" priority="2" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+         <ResourcePrototype name="HQ Agent"/>
+         <AlertCondition required="true" type="7" logMatches="" logLevel="ERR"/>
+         <Escalation name="High"/>
+     </AlertDefinition>     
+     <AlertDefinition name="HQ Time Agent Spends Fetching Metrics" description="Time Fetching Metrics per Minute. Values > 3 or 4 seconds can indicate overloaded agent or problem with scheduling thread."
+                     priority="2" active="true" enabled="true" frequency="2" count="3" range="3600"
+                     willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+         <ResourcePrototype name="HQ Agent"/>
+         <AlertCondition required="true" type="1" thresholdMetric="Total Time Spent Fetching Metrics per Minute" thresholdComparator="&gt;" thresholdValue="5000"/>
+    </AlertDefinition>
+    
+<!-- Service ETL Alerts -->    
+    <AlertDefinition name="Data Mart ACM ETL" description="Data Mart ACM ETL Availability" parent="0" priority="3" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="true" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="SAS Environment Manager Data Mart 9.4 ACM ETL Processing"/>
+            <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Availability"/>
+    		<Escalation name="High"/>
+    </AlertDefinition>
+        <AlertDefinition name="Data Mart APM ETL" description="Data Mart APM ETL Availability" parent="0" priority="3" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="true" notifyFiltered="false" controlFiltered="false">
+                <ResourcePrototype name="SAS Environment Manager Data Mart 9.4 APM ETL Processing"/>
+                <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Availability"/>
+        		<Escalation name="High"/>
+    </AlertDefinition>
+    
+<!-- HTTP Response Code -->
+     <AlertDefinition name="HTTP Response Server Error Code =&gt; 500"
+                     description="HTTP Service Ping received server response code in the 500 range. 500-Unexpected Error, 501-Does Not Support, 502-Overload, 503-Gateway Timeout" 
+                     priority="2" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="HTTP"/>
+        <AlertCondition required="true" type="1" thresholdValue="499" thresholdComparator="&gt;" thresholdMetric="Response Code"/>
+    </AlertDefinition>       
+    
+<!-- Network Interface FileServer Mount -->   
+
+    <AlertDefinition name="NetIF Rcv Dropped" description="Network Receive Packet Dropped &gt; 20% of Baseline" parent="0" 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="NetworkServer Interface"/>
+            <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Receive Packets Dropped"/>
+    </AlertDefinition>
+    <AlertDefinition name="NetIF Rcv Errors" description="Network Interface Rcv Errors &gt; 20% of Baseline." parent="0" 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="NetworkServer Interface"/>
+            <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Receive Errors"/>
+        </AlertDefinition>
+    <AlertDefinition name="NetIF Tx Collisions" description="Network Interface Transmit Collisions. 20% of baseline." parent="0" 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="NetworkServer Interface"/>
+            <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Transmit Collisions"/>
+    </AlertDefinition>    
+    <AlertDefinition name="File Mount Use Pct" description="File Mount Use Pct &gt; 95% Used" parent="0" 
+                     priority="2" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="FileServer Mount"/>
+            <AlertCondition required="true" type="1" thresholdValue="0.95" thresholdComparator="&gt;" thresholdMetric="Use Percent"/>
+    </AlertDefinition>   
+      
+ <!-- Linux -->   
+    
+    <AlertDefinition name="Pct Free Memory" description="Percent Free Memory &lt; 10% of Max Free Memory" parent="0" 
+                     priority="2" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="Linux"/>
+            <AlertCondition required="true" type="2" baselineType="max" baselinePercentage="0.1" baselineComparator="&lt;" baselineMetric="Percent Free Memory"/>
+    </AlertDefinition>
+    <AlertDefinition name="Pct Free Swap" description="Percent Free Swap &lt; 10% of Max Swap" parent="0" 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="Linux"/>
+            <AlertCondition required="true" type="2" baselineType="max" baselinePercentage="0.1" baselineComparator="&lt;" baselineMetric="Percent Free Swap"/>
+    </AlertDefinition>
+     <AlertDefinition name="CPU Usage &gt;70" description="Overall System CPU Usage &gt; 70%" 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.7" thresholdComparator="&gt;" thresholdMetric="Cpu Usage"/>
+    </AlertDefinition>
+    <AlertDefinition name="CPU Usage &gt;95" description="Overall System CPU Usage &gt; 95%" 
+                     priority="3" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.95" thresholdComparator="&gt;" thresholdMetric="Cpu Usage"/>
+    </AlertDefinition>
+    <AlertDefinition name="CPU Stolen &gt;20" description="CPU Stolen &gt; 20%. Indication of a virtual machine (VM) on a CPU constrained virtual machine" 
+                     priority="2" enabled="true" active="true" frequency="2" count="5" range="3600" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.20" thresholdComparator="&gt;" thresholdMetric="Cpu Stolen"/>
+    </AlertDefinition>
+    <AlertDefinition name="CPU Wait &gt;20" description="CPU Wait &gt; 20%. CPU waiting on IO. IO constrained system" 
+                     priority="2" enabled="true" active="true" frequency="2" count="5" range="3600" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.20" thresholdComparator="&gt;" thresholdMetric="Cpu Wait"/>
+    </AlertDefinition>    
+    <AlertDefinition name="TCP In Errors" description="TCP Interface Errors &gt; 20% of Baseline Should be at or near zero." 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Tcp In Errs per Minute"/>
+    </AlertDefinition>
+    <AlertDefinition name="TCP Attempt Fails" description="Attempts to Establish Connections to a TCP service. Should be close to zero." 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Tcp Attempt Fails per Minute"/>
+    </AlertDefinition> 
+     <AlertDefinition name="CPU Count" description="Alert if value changes. Possible Hardware problem." 
+                     priority="3" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="4" metricChange="Number of CPUs"/>
+    </AlertDefinition>
+     <AlertDefinition name="Zombie Processes" description="Zombies Processes are leftover bits of dead processes that haven't been cleaned up. Indication of a application problem." 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="10.0" baselineComparator="&gt;" baselineMetric="Zombie Processes"/>
+    </AlertDefinition>
+    <AlertDefinition name="Swap Out Rate" 
+    description="Pages Swapped Out per minute. Indication of a memory constrained system. Swapping occurs when the system requires more memory than is physically available" 
+                     priority="2" enabled="true" active="true" frequency="2" count="5" range="3600" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Swap Pages Out per Minute"/>
+    </AlertDefinition>        
+    <AlertDefinition name="Pct Free Memory" description="Percent Free Memory &lt; 10% of Max Free Memory" parent="0" 
+                     priority="2" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="Linux"/>
+            <AlertCondition required="true" type="2" baselineType="max" baselinePercentage="0.1" baselineComparator="&lt;" baselineMetric="Percent Free Memory"/>
+    </AlertDefinition>
+    <AlertDefinition name="Pct Free Swap" description="Percent Free Swap &lt; 10% of Max Swap" parent="0" 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="Linux"/>
+            <AlertCondition required="true" type="2" baselineType="max" baselinePercentage="0.1" baselineComparator="&lt;" baselineMetric="Percent Free Swap"/>
+    </AlertDefinition>
+    <AlertDefinition name="TCP In Errors" description="TCP Interface Errors &gt; 20% of Baseline Should be at or near zero." 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Tcp In Errs per Minute"/>
+    </AlertDefinition>
+    <AlertDefinition name="TCP Attempt Fails" description="Attempts to Establish Connections to a TCP service. Should be close to zero." 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Tcp Attempt Fails per Minute"/>
+    </AlertDefinition> 
+     <AlertDefinition name="CPU Count" description="Alert if value changes. Possible Hardware problem." 
+                     priority="3" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="4" metricChange="Number of CPUs"/>
+    </AlertDefinition>
+     <AlertDefinition name="Zombie Processes" description="Zombies Processes are leftover bits of dead processes that haven't been cleaned up. Indication of a application problem." 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="10.0" baselineComparator="&gt;" baselineMetric="Zombie Processes"/>
+    </AlertDefinition>
+    <AlertDefinition name="Swap Out Rate" 
+    description="Pages Swapped Out per minute. Indication of a memory constrained system. Swapping occurs when the system requires more memory than is physically available" 
+                     priority="2" enabled="true" active="true" frequency="2" count="5" range="3600" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Linux"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Swap Pages Out per Minute"/>
+    </AlertDefinition>       
+   
+  <!-- AIX -->      
+    
+    <AlertDefinition name="Pct Free Memory" description="Percent Free Memory &lt; 20% of Max Free Memory" parent="0" 
+                     priority="2" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="AIX"/>
+            <AlertCondition required="true" type="2" baselineType="max" baselinePercentage="0.2" baselineComparator="&lt;" baselineMetric="Percent Free Memory"/>
+    </AlertDefinition>    
+    <AlertDefinition name="Pct Free Swap" description="Percent Free Swap &lt; 20% of Max Swap" parent="0" 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="AIX"/>
+            <AlertCondition required="true" type="2" baselineType="max" baselinePercentage="0.2" baselineComparator="&lt;" baselineMetric="Percent Free Swap"/>
+    </AlertDefinition>
+    <AlertDefinition name="CPU Usage &gt;70" description="Overall System CPU Usage &gt; 70%" 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="AIX"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.7" thresholdComparator="&gt;" thresholdMetric="Cpu Usage"/>
+    </AlertDefinition>      
+    <AlertDefinition name="CPU Usage &gt;95" description="Overall System CPU Usage &gt; 95%" 
+                     priority="3" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="AIX"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.95" thresholdComparator="&gt;" thresholdMetric="Cpu Usage"/>
+    </AlertDefinition> 
+    <AlertDefinition name="CPU Wait &gt;20" description="CPU Wait &gt; 20%. CPU waiting on IO. IO constrained system" 
+                     priority="2" enabled="true" active="true" frequency="2" count="5" range="3600" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="AIX"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.20" thresholdComparator="&gt;" thresholdMetric="Cpu Wait"/>
+    </AlertDefinition>     
+     <AlertDefinition name="TCP In Errors" description="TCP Interface Errors &gt; 20% of Baseline Should be at or near zero." 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="AIX"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Tcp In Errs per Minute"/>
+    </AlertDefinition>
+    <AlertDefinition name="TCP Attempt Fails" description="Attempts to Establish Connections to a TCP service. Should be close to zero." 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="AIX"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Tcp Attempt Fails per Minute"/>
+    </AlertDefinition>
+    <AlertDefinition name="CPU Count" description="Alert if value changes. Possible Hardware problem." 
+                         priority="3" enabled="true" active="true" frequency="0" count="0" range="0" 
+                         willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="AIX"/>
+            <AlertCondition required="true" type="4" metricChange="Number of CPUs"/>
+    </AlertDefinition>
+    <AlertDefinition name="Zombie Processes" description="Zombies Processes are leftover bits of dead processes that haven't been cleaned up. Indication of a application problem." 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="AIX"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Zombie Processes"/>
+    </AlertDefinition>    
+    <AlertDefinition name="Swap Out Rate" 
+    description="Pages Swapped Out per minute. Indication of a memory constrained system. Swapping occurs when the system requires more memory than is physically available" 
+                     priority="1" enabled="true" active="true" frequency="2" count="5" range="3600" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="AIX"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Swap Pages Out per Minute"/>
+    </AlertDefinition>   
+   
+  <!-- Win32 -->      
+    
+    <AlertDefinition name="Pct Free Memory" description="Percent Free Memory &lt; 20% of Max Free Memory" parent="0" 
+                     priority="2" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="Win32"/>
+            <AlertCondition required="true" type="2" baselineType="max" baselinePercentage="0.2" baselineComparator="&lt;" baselineMetric="Percent Free Memory"/>
+    </AlertDefinition>    
+    <AlertDefinition name="Pct Free Swap" description="Percent Free Swap &lt; 20% of Max Swap" parent="0" 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="Win32"/>
+            <AlertCondition required="true" type="2" baselineType="max" baselinePercentage="0.2" baselineComparator="&lt;" baselineMetric="Percent Free Swap"/>
+    </AlertDefinition>
+    <AlertDefinition name="CPU Usage &gt;70" description="Overall System CPU Usage &gt; 70%" 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Win32"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.7" thresholdComparator="&gt;" thresholdMetric="Cpu Usage"/>
+    </AlertDefinition>      
+    <AlertDefinition name="CPU Usage &gt;95" description="Overall System CPU Usage &gt; 95%" 
+                     priority="3" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Win32"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.95" thresholdComparator="&gt;" thresholdMetric="Cpu Usage"/>
+    </AlertDefinition>  
+     <AlertDefinition name="TCP In Errors" description="TCP Interface Errors &gt; 20% of Baseline Should be at or near zero." 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Win32"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Tcp In Errs per Minute"/>
+    </AlertDefinition>
+    <AlertDefinition name="TCP Attempt Fails" description="Attempts to Establish Connections to a TCP service. Should be close to zero." 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Win32"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Tcp Attempt Fails per Minute"/>
+    </AlertDefinition>
+    <AlertDefinition name="CPU Count" description="Alert if value changes. Possible Hardware problem." 
+                         priority="3" enabled="true" active="true" frequency="0" count="0" range="0" 
+                         willRecover="false" notifyFiltered="false" controlFiltered="false">
+            <ResourcePrototype name="Win32"/>
+            <AlertCondition required="true" type="4" metricChange="Number of CPUs"/>
+    </AlertDefinition>
+    <AlertDefinition name="Zombie Processes" description="Zombies Processes are leftover bits of dead processes that haven't been cleaned up. Indication of a application problem." 
+                     priority="1" enabled="true" active="true" frequency="0" count="0" range="0" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Win32"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Zombie Processes"/>
+    </AlertDefinition>    
+    <AlertDefinition name="Swap Out Rate" 
+    description="Pages Swapped Out per minute. Indication of a memory constrained system. Swapping occurs when the system requires more memory than is physically available" 
+                     priority="1" enabled="true" active="true" frequency="2" count="5" range="3600" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="Win32"/>
+        <AlertCondition required="true" type="2" baselineType="mean" baselinePercentage="20.0" baselineComparator="&gt;" baselineMetric="Swap Pages Out per Minute"/>
+    </AlertDefinition>  
+
+</AlertDefinitionsResponse>

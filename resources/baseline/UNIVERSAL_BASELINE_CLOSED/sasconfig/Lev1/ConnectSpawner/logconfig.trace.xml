@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<logging:configuration xmlns:logging="http://www.sas.com/xml/logging/1.0/" debug="true">
+
+   <!-- Rolling log file with default rollover of midnight -->
+   <appender class="RollingFileAppender" name="TimeBasedRollingFile">
+      <param name="Append" value="false"/>
+      <param name="Unique" value="true"/>
+      <param name="ImmediateFlush" value="true"/>
+      <rollingPolicy class="TimeBasedRollingPolicy">
+         <param name="FileNamePattern" value="/opt/sas/sasconfig/Lev1/ConnectSpawner/Logs/ConnectSpawner_%d_%S{hostname}_%S{pid}.log"/>
+      </rollingPolicy>
+      <layout>
+         <param name="HeaderPattern" value="Host: '%S{hostname}', OS: '%S{os_family}', Release: '%S{os_release}', Command: '%S{startup_cmd}'"/>
+         <param name="ConversionPattern" value="TRACE"/>
+      </layout>
+   </appender>
+
+   <!-- Unix System Facility Appender, writes to unix system log -->
+   <appender class="UNXFacilityAppender" name="UnixSysLog">
+      <filter class="RepeatMatchFilter">
+      <param name="AcceptOnMatch" value="false"/>
+      </filter>
+      <layout>
+         <param name="ConversionPattern" value="%-5p [%t] :%u - %m"/>
+      </layout>
+   </appender>
+
+   <!-- Administration message logger -->
+   <logger name="Admin">
+      <level value="Info"/>
+      <appender-ref ref="UnixSysLog"/>
+   </logger>
+
+   <!-- Application message logger -->
+   <logger name="App">
+      <level value="Trace"/>
+   </logger>
+
+   <!-- Audit message logger -->
+   <logger name="Audit">
+      <level value="Info"/>
+   </logger>
+
+   <!-- IOM protocol message logger -->
+   <logger name="IOM">
+      <level value="Debug"/>
+   </logger>
+
+   <!-- Logging Facility logger -->
+   <logger name="Logging">
+       <level value="Error"/>
+       <appender-ref ref="UnixSysLog"/>
+   </logger>
+
+   <!-- Root logger -->
+   <root>
+      <level value="Error"/>
+      <appender-ref ref="TimeBasedRollingFile"/>
+      <!-- Caution: Do NOT edit, modify or remove the following statement.                        -->
+      <appender-ref ref="IOMServer"/>
+   </root>
+
+   <!-- Caution: Do NOT edit or modify the configuration information below. -->
+   <!-- Settings are enabled for the internal server execution environment. -->
+   <!-- IOM Server Appender -->
+   <appender class="IOMServerAppender" name="IOMServer">
+      <param name="MaxEntries" value="10000"/>
+      <layout>
+         <param name="ConversionPattern" value="TRACE"/>
+      </layout>
+   </appender>
+
+   <!-- Event Appender -->
+   <appender class="IOMEventAppender" name="Events">
+      <param name="Scope" value="server"/>
+         <param name="Threshold" value="Debug"/>
+      <layout>
+         <param name="ConversionPattern" value="TRACE"/>
+      </layout>
+   </appender>
+
+   <!-- Server Administration Message Logger -->
+   <logger name="Perf.ARM.IOM.ConnectSpawner.ServerAdministration">
+      <level value="Debug"/>
+      <appender-ref ref="Events"/>
+   </logger>
+
+</logging:configuration>

@@ -1,0 +1,16 @@
+@echo off
+::************************************************************
+::
+:: Windows command file to invoke PowerShell to run PS script
+:: since SAS Workload Orchestrator does not run PS1 files
+:: directly and because if it did, the PowerShell security
+:: would need to be set up to run the OSTriggerService script.
+::
+::************************************************************
+
+set CMDPATH=%~dp0
+
+echo "Windows operating system not supported at this time."
+
+REM powershell %CMDPATH%ostriggerservice.ps1 %1
+

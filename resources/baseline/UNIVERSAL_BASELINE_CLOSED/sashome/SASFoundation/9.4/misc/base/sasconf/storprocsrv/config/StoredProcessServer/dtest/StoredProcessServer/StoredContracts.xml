@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+
+<!-- NOTE: This format is subject to change without notice! -->
+
+<!-- Describes stored contracts used to test this product. -->
+
+<StoredContracts version="1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="http://www.sas.com/xml/schema/dpro/stored-contracts-1.5.xsd">
+
+	<StoredContract load="false">
+		<dir>@storprocsrv.config.dir@/dtest/StoredProcessServer</dir>
+		<file>STPDemosTest_contract.xml</file>
+		<displayName>@storprocsrv.jps.test.name@</displayName>
+		<keywords>
+			<keyword>SAS Test Suite</keyword>
+			<keyword>UserAndPasswordNeeded</keyword>
+		</keywords>
+		<description>@storprocsrv.jps.test.desc@</description>
+	</StoredContract>
+
+	<StoredContract>
+		<dir>@storprocsrv.config.dir@/dtest/StoredProcessServer</dir>
+		<file>STPTest_2_contract.xml</file>
+		<displayName>@storprocsrv.test.name@</displayName>
+		<keywords>
+			<keyword>SAS Test Suite</keyword>
+			<keyword>UserAndPasswordNeeded</keyword>
+		</keywords>
+		<description>@storprocsrv.test.desc@</description>
+	</StoredContract>
+
+</StoredContracts>

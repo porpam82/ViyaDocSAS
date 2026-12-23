@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<InformationService xmlns="urn:sas:InformationService"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xsi:schemaLocation="urn:sas:InformationService com_sas_services_information_InformationService_9_2_0_0.xsd">
+    <ReposDef 
+        auto="true" 
+        base="Foundation" 
+        description="" 
+        domain="DefaultAuth" 
+        hibdialect="" 
+        host="sasserver01.engage.sas.com" 
+        issecure="false" 
+        name="Foundation" 
+        port="8561" 
+        protocol="omi" 
+        proxy=""/>
+</InformationService>

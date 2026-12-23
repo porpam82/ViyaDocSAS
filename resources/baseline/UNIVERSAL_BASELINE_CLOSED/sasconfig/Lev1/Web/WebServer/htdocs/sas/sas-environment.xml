@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<environments xmlns="http://www.sas.com/xml/schema/sas-environments-9.4"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="
+        http://www.sas.com/xml/schema/sas-environments-9.4
+        http://www.sas.com/xml/schema/sas-environments-9.4/sas-environments-9.4.xsd"
+    version="2.0">
+
+    <environment name="default" default="true" platform-version="9.4">
+        <desc>Default SAS Environment</desc>
+        <service-registry>http://sasserver02.engage.sas.com:7980/SASWIPClientAccess/remote/ServiceRegistry</service-registry>
+        <service-registry interface-type="soap">http://sasserver02.engage.sas.com:7980/SASWIPSoapServices/services/ServiceRegistry</service-registry>
+        <service-registry interface-type="rest">http://sasserver02.engage.sas.com:7980/SASWIPClientAccess/rest/</service-registry>
+    </environment>
+
+</environments>

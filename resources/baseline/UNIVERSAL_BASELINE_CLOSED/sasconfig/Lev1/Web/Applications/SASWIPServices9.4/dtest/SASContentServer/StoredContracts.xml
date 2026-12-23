@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+
+<!-- NOTE: This format is subject to change without notice! -->
+
+<!-- Describes stored contracts used to test this product. -->
+
+<StoredContracts version="1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="http://www.sas.com/xml/schema/dpro/stored-contracts-1.6.xsd">
+
+        <StoredContract>
+                <dir>.</dir>
+                <file>ContentServerTest_contract.xml</file>
+                <displayName>Content Server Tests</displayName>
+                <keywords>
+                        <keyword>SAS Test Suite</keyword>
+                        <keyword>UserAndPasswordNeeded</keyword>
+                </keywords>
+                <description>Content Server Validation Tests</description>
+        </StoredContract>
+
+</StoredContracts>

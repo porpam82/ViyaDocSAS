@@ -1,0 +1,8 @@
+# Prerequisite Servers
+# timeouts are in seconds.  cluster members have identical descriptions.
+# host                          port timeout description
+sasserver02.engage.sas.com      7980      60 SAS Web Server
+sasserver01.engage.sas.com     41415      60 SAS Cache Locator
+sasserver01.engage.sas.com      9432      60 The database server for SharedServices
+sasserver02.engage.sas.com     61616      60 SAS JMS Broker
+sasserver02.engage.sas.com     41415      60 SAS Cache Locator

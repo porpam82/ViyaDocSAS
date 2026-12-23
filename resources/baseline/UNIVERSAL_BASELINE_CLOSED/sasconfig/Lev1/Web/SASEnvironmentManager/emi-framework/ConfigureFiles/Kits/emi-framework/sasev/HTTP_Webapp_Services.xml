@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<ResourcesResponse>
+    <Status>Success</Status>
+    
+    <Resource name="HTTP Check SAS Help Viewer for Midtier Applications" description="[Auto-Generated] HTTP Check Monitoring URL: /SASWebDoc"
+    location="" typeId="3" resourceId=10316 >
+        <ResourceConfig key="ssl" value=""/>
+        <ResourceConfig key="hostname" value=""/>
+        <ResourceConfig key="port" value="7980"/>
+        <ResourceConfig key="sotimeout" value="30"/>
+        <ResourceConfig key="path" value="/SASWebDoc"/>
+        <ResourceConfig key="user" value=""/>
+        <ResourceConfig key="pass" value=""/>
+        <ResourceConfig key="realm" value=""/>
+        <ResourceConfig key="method" value="GET"/>
+        <ResourceConfig key="hostheader" value=""/>
+        <ResourceConfig key="follow" value="true"/>
+        <ResourceConfig key="pattern" value="SASWebDoc"/>
+        <ResourceConfig key="proxy" value=""/>
+        <ResourceConfig key="service.log_track.enable" value="false"/>
+        <ResourceConfig key="service.log_track.level" value=""/>
+        <ResourceConfig key="service.log_track.include" value=""/>
+        <ResourceConfig key="service.log_track.exclude" value=""/>
+        <ResourcePrototype resourceTypeId="3" instanceId="10047" name="HTTP"/>
+        <ResourceInfo resourceID= key="autoIdentifier" value="HTTP Check SAS Help Viewer for Midtier Applications"/>
+    </Resource>
+    <Resource name="HTTP Check SAS Stored Process Server Web Application" description="[Auto-Generated] HTTP Check Monitoring URL: /SASStoredProcess"
+    location="" typeId="3" resourceId=10316 >
+        <ResourceConfig key="ssl" value=""/>
+        <ResourceConfig key="hostname" value=""/>
+        <ResourceConfig key="port" value="7980"/>
+        <ResourceConfig key="sotimeout" value="30"/>
+        <ResourceConfig key="path" value="/SASStoredProcess"/>
+        <ResourceConfig key="user" value=""/>
+        <ResourceConfig key="pass" value=""/>
+        <ResourceConfig key="realm" value=""/>
+        <ResourceConfig key="method" value="GET"/>
+        <ResourceConfig key="hostheader" value=""/>
+        <ResourceConfig key="follow" value="true"/>
+        <ResourceConfig key="pattern" value="SASStoredProcess"/>
+        <ResourceConfig key="proxy" value=""/>
+        <ResourceConfig key="service.log_track.enable" value="false"/>
+        <ResourceConfig key="service.log_track.level" value=""/>
+        <ResourceConfig key="service.log_track.include" value=""/>
+        <ResourceConfig key="service.log_track.exclude" value=""/>
+        <ResourcePrototype resourceTypeId="3" instanceId="10047" name="HTTP"/>
+        <ResourceInfo key="autoIdentifier" value="HTTP Check SAS Stored Process Server Web Application"/>
+    </Resource>
+    <Resource name="HTTP Check SAS Web Administration Console" description="[Auto-Generated] HTTP Check Monitoring RL: /SASAdmin" 
+    location=""  typeId="3" resourceId=10316 >
+        <ResourceConfig key="ssl" value=""/>
+        <ResourceConfig key="hostname" value=""/>
+        <ResourceConfig key="port" value="7980"/>
+        <ResourceConfig key="sotimeout" value="30"/>
+        <ResourceConfig key="path" value="/SASAdmin"/>
+        <ResourceConfig key="user" value=""/>
+        <ResourceConfig key="pass" value=""/>
+        <ResourceConfig key="realm" value=""/>
+        <ResourceConfig key="method" value="GET"/>
+        <ResourceConfig key="hostheader" value=""/>
+        <ResourceConfig key="follow" value="true"/>
+        <ResourceConfig key="pattern" value="SASAdmin"/>
+        <ResourceConfig key="proxy" value=""/>
+        <ResourceConfig key="service.log_track.enable" value="false"/>
+        <ResourceConfig key="service.log_track.level" value=""/>
+        <ResourceConfig key="service.log_track.include" value=""/>
+        <ResourceConfig key="service.log_track.exclude" value=""/>
+        <ResourcePrototype resourceTypeId="3" instanceId="10047" name="HTTP"/>
+        <ResourceInfo key="autoIdentifier" value="HTTP Check SAS Web Administration Console"/>
+    </Resource>
+</ResourcesResponse>

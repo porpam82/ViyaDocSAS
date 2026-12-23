@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Configuration packages="com.sas.bicommon.shared.logging">
+    <Appenders>
+        <Console name="SAS_CONSOLE" target="SYSTEM_OUT">
+            <PatternLayout charset="UTF-8" pattern="%d [%t] %-5p [%user] %c - %m%n"/>
+        </Console>
+
+		<!-- Uncomment this section to enable logging of the results of SAS Job submission -->
+		<!--
+        <File name="SASLog" fileName="${sys:config.lev.web.appserver.logs.dir}/SASVisualDataBuilder7.5.log" append="true">
+            <PatternLayout charset="UTF-8" pattern="%d [%user] %m%n"/>
+        </File>
+		-->
+
+        <!-- Uncomment this section to enable automatic storage of generated SAS source code -->
+		<!--
+        <File name="SASSource" fileName="${sys:config.lev.web.appserver.logs.dir}/SASVisualDataBuilder7.5.log" append="true">
+            <PatternLayout charset="UTF-8" pattern="%m%n"/>
+        </File>
+		-->
+
+        <RollingFile name="SAS_FILE" fileName="${sys:config.lev.web.appserver.logs.dir}/SASEnvironmentMgrMidTier2.6.log" filePattern="${sys:config.lev.web.appserver.logs.dir}/SASEnvironmentMgrMidTier2.6.log.%d{yyyy-MM-dd}" append="true">
+            <PatternLayout charset="UTF-8" pattern="%d [%t] %-5p [%user] %c - %m%n"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy interval="1" modulate="true" />
+            </Policies>
+        </RollingFile>
+    </Appenders>
+
+    <Loggers>
+        <Logger additivity="false" name="com.sas" level="WARN">
+            <AppenderRef ref="SAS_CONSOLE"/>
+            <AppenderRef ref="SAS_FILE"/>
+        </Logger>
+        <Logger additivity="false" name="com.sas.ev" level="WARN">
+            <AppenderRef ref="SAS_CONSOLE"/>
+            <AppenderRef ref="SAS_FILE"/>
+        </Logger>
+        <Logger additivity="false" name="com.sas.services" level="WARN">
+            <AppenderRef ref="SAS_CONSOLE"/>
+            <AppenderRef ref="SAS_FILE"/>
+        </Logger>
+        <Logger additivity="false" name="com.sas.services.deployment" level="WARN">
+            <AppenderRef ref="SAS_CONSOLE"/>
+            <AppenderRef ref="SAS_FILE"/>
+        </Logger>
+        <Logger additivity="false" name="com.sas.services.discovery" level="WARN">
+            <AppenderRef ref="SAS_CONSOLE"/>
+            <AppenderRef ref="SAS_FILE"/>
+        </Logger>
+        <Logger additivity="false" name="com.sas.services.util" level="WARN">
+            <AppenderRef ref="SAS_CONSOLE"/>
+            <AppenderRef ref="SAS_FILE"/>
+        </Logger>
+
+        <!-- Uncomment this section to enable logging of the results of SAS Job submission -->
+		<!--
+		<Logger additivity="false" name="com.sas.vadp.sasjob.log" level="DEBUG">
+            <AppenderRef ref="SASLog"/>
+        </Logger>
+		-->
+
+		<!-- Uncomment this section to enable automatic storage of generated SAS source code -->
+		<!--
+		<Logger additivity="false" name="com.sas.vadp.sasjob.source" level="DEBUG">
+            <AppenderRef ref="SASSource"/>
+        </Logger>
+		-->
+
+        <Root level="ERROR">
+            <AppenderRef ref="SAS_CONSOLE"/>
+            <AppenderRef ref="SAS_FILE"/>
+        </Root>
+    </Loggers>
+</Configuration>

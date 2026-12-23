@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!-- NOTE: This format is subject to change without notice! -->
+
+<!-- This file defines stored contracts available on this Provider. -->
+
+<!-- ############################################################################## 
+	 Copyright (c) 2013-2025, SAS Institute Inc., Cary, NC, USA. All Rights Reserved. 
+     ############################################################################## -->
+
+<StoredContracts version="1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="http://www.sas.com/xml/schema/dpro/stored-contracts-1.5.xsd">
+
+</StoredContracts>

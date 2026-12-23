@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<logging:configuration xmlns:logging="http://www.sas.com/xml/logging/1.0/">
+
+   <!-- GridServer batch sessions are enabled with the -log value, therefore, enable   -->
+   <!-- LOG4SAS with the SASGRIDWORKDIR and SASGRIDBATCHPGM environment variables.     -->
+   <appender class="FileAppender" name="BatchFileAppender">
+   <param name="Append" value="true"/>
+   <param name="Unique" value="false"/>
+   <param name="FileNamePattern" value="%S{OSENV.SASGRIDWORKDIR}/%S{OSENV.SASGRIDBATCHPGM}.log"/>
+   <layout>
+      <param name="ConversionPattern" value="%m"/>
+   </layout>
+   </appender>
+
+
+   <!-- Console Appender used for STDIO Redirection
+        Set up console appenders so that DEBUG and TRACE
+        messages get prepended with their level whereas
+        NOTE, WARNING, and ERROR do not since they have
+        the level in the message.
+
+        cons1 is for INFO, WARNING, ERROR messages
+        cons2 is for DEBUG and TRACE messages
+    -->
+   <appender name="cons1" class="ConsoleAppender">
+     <param name="ImmediateFlush" value="true"/>
+     <layout>
+       <param name="ConversionPattern" value="%m"/>
+     </layout>
+     <filter class="LevelMatchFilter">
+       <param name="LevelToMatch" value="debug"/>
+       <param name="AcceptOnMatch" value="false"/>
+     </filter>
+     <filter class="LevelMatchFilter">
+       <param name="LevelToMatch" value="trace"/>
+       <param name="AcceptOnMatch" value="false"/>
+     </filter>
+   </appender>
+
+   <appender name="cons2" class="ConsoleAppender">
+     <param name="ImmediateFlush" value="true"/>
+     <layout>
+       <param name="ConversionPattern" value="%6p:%m"/>
+     </layout>
+     <filter class="LevelMatchFilter">
+       <param name="LevelToMatch" value="debug"/>
+       <param name="AcceptOnMatch" value="true"/>
+     </filter>
+     <filter class="LevelMatchFilter">
+       <param name="LevelToMatch" value="trace"/>
+       <param name="AcceptOnMatch" value="true"/>
+     </filter>
+     <filter class="DenyAllFilter"/>
+   </appender>
+
+
+   <!-- Caution: Do NOT edit or change this logger configuration          -->
+   <!-- SAS Log and listing messages go out STDOUT
+        for redirection to SASGSUB client -->
+   <logger name="App.Program" additivity="false">
+       <level value="info"/>
+       <appender-ref ref="cons1"/>
+       <appender-ref ref="cons2"/>
+       <appender-ref ref="BatchFileAppender"/>
+   </logger>
+
+
+   <!-- Unix System Facility Appender, emits events to the Unix system log -->
+   <appender name="UnixSysLog" class="UNXFacilityAppender">
+      <param name="facility" value="syslog"/>
+      <param name="facilitycode" value="log_user"/>
+      <filter class="RepeatMatchFilter">
+      <param name="AcceptOnMatch" value="false"/>
+      </filter>
+      <layout>
+         <param name="ConversionPattern" value="%-5p [%t] %X{Client.ID}:%u - %m"/>
+      </layout>
+   </appender>
+
+   <!-- Administration message logger -->
+   <logger name="Admin" additivity="false">
+      <level value="Error"/>
+      <appender-ref ref="UnixSysLog"/>
+   </logger>
+
+   <!-- Logging Facility logger -->
+   <logger name="Logging">
+       <level value="Error"/>
+       <appender-ref ref="UnixSysLog"/>
+   </logger>
+
+
+   <!-- App message logger -->
+   <logger name="App">
+      <level value="Trace"/>
+   </logger>
+
+   <!-- Root logger -->
+   <root>
+      <level value="info"/>
+      <appender-ref ref="BatchFileAppender"/>
+   </root>
+
+</logging:configuration>

@@ -4,6 +4,7 @@
 !requirements/runtime.lock
 !docs/sas94/CUSTOM_CONFIGURATION.md
 !app/**
+!resources/**
 !collectors/sas94/*.awk
 !collectors/sas94/*.sh
 !collectors/sas94/*.py

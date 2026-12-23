@@ -1,0 +1,6 @@
+<Context docBase="../sas_webapps/sas.wip.admin.war" path="/SASAdmin">
+    <ResourceLink global='sas/jdbc/SharedServices' name='jdbc/SASAPP' type='javax.sql.DataSource'/>
+	<ResourceLink global="sas/jms/scheduler.pip.clusterRequestQueue" name="jms/scheduler.pip.clusterRequestQueue" type="jakarta.jms.Queue"/>
+    <ResourceLink global="sas/jms/scheduler.pip.clusterResponseQueue" name="jms/scheduler.pip.clusterResponseQueue" type="jakarta.jms.Queue"/>
+</Context>
+

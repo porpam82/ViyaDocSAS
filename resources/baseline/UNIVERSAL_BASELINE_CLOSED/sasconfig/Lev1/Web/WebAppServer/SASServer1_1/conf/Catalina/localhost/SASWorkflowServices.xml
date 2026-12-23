@@ -1,0 +1,12 @@
+<Context docBase="../sas_webapps/sas.workflow.war" path="/SASWorkflowServices">
+    <!-- Custom transaction factory to support transactions in gemfire. See S1019752 -->
+    <Transaction factory="com.sas.vfabrictcsvr.atomikos.J2eeTransactionManagerFactory"/>
+	<ResourceLink global="sas/jms/WorkflowCommandQueue" name="jms/SASWorkflowCommandEventsDestination" type="org.apache.activemq.command.ActiveMQQueue"/>
+	<ResourceLink global="sas/jms/app/WorkflowEventsQueue" name="jms/SASWorkflowEventsDestination" type="org.apache.activemq.command.ActiveMQQueue"/>
+	<ResourceLink global="sas/jms/WorkflowQueue" name="jms/SASWorkflowDestination" type="org.apache.activemq.command.ActiveMQQueue"/>
+	<ResourceLink global="sas/jms/QueueConnectionFactory" name="jms/QueueConnectionFactory" type="jakarta.jms.ConnectionFactory"/>
+	<ResourceLink global="sas/jdbc/SharedServices" name="jdbc/SASAPP" type="javax.sql.DataSource"/>
+    <ResourceLink global="sas/jms/WorkflowEventTopic" name="jms/SASWorkflowEventTopic" type="jakarta.jms.Topic"/>
+    <ResourceLink global="sas/jms/SASSchedulingEventTopic" name="jms/SASSchedulingEventTopic" type="jakarta.jms.Topic"/>
+	<ResourceLink global="sas/jms/TopicConnectionFactory" name="jms/TopicConnectionFactory" type="jakarta.jms.ConnectionFactory"/>
+</Context>

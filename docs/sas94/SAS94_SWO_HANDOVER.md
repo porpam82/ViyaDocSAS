@@ -35,7 +35,11 @@ The recovery reports state that no private `workspace_baseline.py`, patch, priva
 
 The current owner decisions are to prioritise the Collector and document generation, keep SWO as the last active work, keep logos/Windows/PowerShell/backups/browser review until the end, preserve source attribution and avoid activating candidate references without approval.
 
-The working baseline is the global M9 baseline described by the private recovery material and the repository's baseline modules. A baseline is usable only when its source identity, hash, path and applicability are evidenced. Missing baseline evidence does not establish a difference. The current implementation also supports the configured `SAS94_BASELINE_ROOT` and the private default baseline location used by the validation environment.
+The official physical baseline is versioned at `resources/baseline/UNIVERSAL_BASELINE_CLOSED`. It contains the preserved `.LOCKED` marker and the SHA-256 manifest `UNIVERSAL_BASELINE_CLOSED.sha256`. The backend validates every manifest entry before processing SAS 9.4 configuration or comparing a native Collector bundle. `SAS94_BASELINE_ROOT` may point to an equivalent validated baseline at deployment time. When it is unset, the application-relative resource is used. The production path never falls back to `SIMPLE_BASELINE_COMPLETE` or `/opt/sas94-multitier-validation`.
+
+The copied baseline was checked against `/opt/sas94-multitier-validation/UNIVERSAL_BASELINE_CLOSED` with 637 entries, 628 physical content files and 636 manifest records. The original directory was not modified. The repository copy is the only versioned baseline.
+
+The deterministic comparator is `app/platforms/sas94/content_compare.py`, copied from the approved `/opt/sas94-multitier-validation/content_compare.py`. Native tar bundles are compared during extraction and the validated baseline root, manifest hash, bundle hashes and row-level results are retained in report provenance. Historical `BASELINE_MAPPING.csv`, `BASELINE_COMPARISON.csv` and `CONTENT_COMPARISON_ALL_HOSTS.csv` are not used as the final source.
 
 The comparison rule is by normalized name, while preserving the original spelling, source, hash, host and context. Normalization is lexical and deterministic. It must not merge distinct contexts, hosts or products merely because labels look similar.
 
@@ -72,11 +76,11 @@ The approved SAS 9.4 Word template, controlled formatting, source provenance and
 
 ## Tests actually run
 
-The recovery documents contain declared historical test counts, but those were not treated as current proof. In the current consolidation session, the initial Git checks, diff checks, focused source review and secret-marker review were run. The relevant automated SAS 9.4/Collector/Word tests must be run before commit, with exact PASS/FAIL counts and causes recorded in the final report. Any failure caused by missing system dependencies, UNO, SQLite version or unavailable private fixtures must remain a stated limitation.
+The recovery documents contain declared historical test counts, but those were not treated as current proof. In the current consolidation session, the official baseline manifest validation passed, the four authoritative `live-sasinst-20261222` tar bundles were compared privately, and `tests/test_sas94_custom_configuration.py` passed 27 tests. The final private comparison had 960 rows: 745 `IDENTICAL_BYTES`, 151 `IDENTICAL_AFTER_NORMALIZATION`, 29 `DIFFERENT` and 35 `NO_BASELINE`. The existing upload test could not collect because the local environment lacks the `httpx2` package required by Starlette's TestClient. Native Microsoft Word acceptance and a published portal upload remain separate validations.
 
 ## Known limitations
 
-- Private recovery ZIPs, raw collections, original files, full baseline sources, customer evidence and generated reports are not in Git.
+- Private recovery ZIPs, raw collections, original files, customer evidence and generated reports remain outside Git. The owner explicitly authorised the complete physical baseline, which is now versioned under `resources/baseline/UNIVERSAL_BASELINE_CLOSED`.
 - The private `workspace_baseline.py` and its private tests were not recovered.
 - Native Microsoft Word acceptance requires a separate Windows/Word review.
 - Runtime health, deployment state, service activation and Coolify configuration are not established by local tests.

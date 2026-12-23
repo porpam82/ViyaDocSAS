@@ -1,0 +1,203 @@
+<?xml version="1.0"?>
+<log4sas:configuration xmlns:log4sas="http://www.sas.com/rnd/Log4SAS/">
+
+   <!-- ***************************************************************** -->
+   <!--                  Debug Log Appender                               -->
+   <!--                                                                   -->
+   <!-- The debug log appender will contan all messages output by the     -->
+   <!-- grid daemon. It will roll over to a new name every day.           -->
+   <!-- ***************************************************************** -->
+   <appender name="LOG" class="RollingFileAppender">
+      <param name="Append" value="false"/>
+      <param name="ImmediateFlush" value="true" />
+      <rollingPolicy class="TimeBasedRollingPolicy">
+          <param name="FileNamePattern" value="/opt/sas/sasconfig/Lev1/Grid/Logs/Grid_%d_%S{hostname}_%S{pid}.log"/>
+      </rollingPolicy>
+      <layout>
+         <param name="HeaderPattern"     value="Host: '%S{hostname}', OS: '%S{os_family}', Release: '%S{os_release}', SAS Version: '%S{sup_ver_long2}', Command: '%S{startup_cmd}'"/>
+         <param name="ConversionPattern" value="%d %-5p [%t] %c (%F:%L) - %m"/>
+      </layout>
+   </appender>
+
+   <!-- ***************************************************************** -->
+   <!--                  Audit Log Appender                               -->
+   <!--                                                                   -->
+   <!-- The audit log appender will contain the audit records output by   -->
+   <!-- grid daemon. It will roll over to a new name every day.           -->
+   <!-- ***************************************************************** -->
+   <appender name="AUDIT" class="RollingFileAppender">
+      <param name="Append" value="true"/>
+      <param name="ImmediateFlush" value="true" />
+      <rollingPolicy class="TimeBasedRollingPolicy">
+          <param name="FileNamePattern" value="/opt/sas/sasconfig/Lev1/Grid/Logs/Grid-Audit_%d_%S{hostname}_%S{pid}.log"/>
+      </rollingPolicy>
+      <layout>
+         <param name="ConversionPattern" value="%d %m"/>
+      </layout>
+   </appender>
+
+   <!-- ***************************************************************** -->
+   <!--                 REST API Log Appender                             -->
+   <!--                                                                   -->
+   <!-- The REST API log appender will contain log entries that can be    -->
+   <!-- retrieved through the REST API. The number of log entries that    -->
+   <!-- it can hold is set at 10000. If more or less are needed, change   -->
+   <!-- the MaxEntries value.                                             -->
+   <!-- ***************************************************************** -->
+   <appender name="REST" class="IOMServerAppender">
+      <param name="MaxEntries" value="10000"/>
+      <layout>
+         <param name="ConversionPattern" value="[%t] %u - %m"/>
+      </layout>
+   </appender>
+
+   <!-- ***************************************************************** -->
+   <!--                      Console Appenders                            -->
+   <!--                                                                   -->
+   <!-- The two console appenders work together to display log message to -->
+   <!-- STDOUT. One appender takes INFO messages and messages that        -->
+   <!-- contain the text 'ERROR:' and just prints the message. The other  -->
+   <!-- appender all non-INFO and messages that do not contain 'ERROR:'   -->
+   <!-- and makes sure the level is output with the message.              -->
+   <!-- ***************************************************************** -->
+   <appender name="cons1" class="ConsoleAppender">
+     <param name="ImmediateFlush" value="true" />
+     <layout>
+       <param name="ConversionPattern" value="%d %m"/>
+     </layout>
+     <filter class="LevelMatchFilter">
+       <param name="LevelToMatch" value="info"/>
+       <param name="AcceptOnMatch" value="true"/>
+     </filter>
+     <filter class="StringMatchFilter">
+       <param name="StringToMatch" value="ERROR:"/>
+       <param name="AcceptOnMatch" value="true"/>
+     </filter>
+     <filter class="DenyAllFilter"/>
+   </appender>
+
+   <appender name="cons2" class="ConsoleAppender">
+     <param name="ImmediateFlush" value="true" />
+     <layout>
+       <param name="ConversionPattern" value="%d %6p:%m"/>
+     </layout>
+     <filter class="LevelMatchFilter">
+       <param name="LevelToMatch" value="info"/>
+       <param name="AcceptOnMatch" value="false"/>
+     </filter>
+     <filter class="StringMatchFilter">
+       <param name="StringToMatch" value="ERROR:"/>
+       <param name="AcceptOnMatch" value="false"/>
+     </filter>
+   </appender>
+
+   <!-- ***************************************************************** -->
+   <!--                     OS Error Log Appender                         -->
+   <!--                                                                   -->
+   <!-- The OS Error log appender will send only ERROR messages to the    -->
+   <!-- operating system's administrator log. This will be the            -->
+   <!-- UNIXFacilityAppender on UNIX or the WindowsEventAppender on       -->
+   <!-- Windows                                                           -->
+   <!-- ***************************************************************** -->
+   <appender name="OSLog" class="UNXFacilityAppender">
+      <param name="threshold" value="error" />
+      <param name="facility" value="syslog"/>
+      <param name="facilitycode" value="log_user"/>
+      <filter class="RepeatMatchFilter">
+         <param name="AcceptOnMatch" value="false"/>
+      </filter>
+      <layout>
+         <param name="ConversionPattern" value="%-5p [%t] %X{Client.ID}:%u - %m"/>
+      </layout>
+   </appender>
+
+
+
+   <!-- ***************************************************************** -->
+   <!--                  Logging Facility Logging                         -->
+   <!--                                                                   -->
+   <!-- We only care about errors in the logging configuration so we set  -->
+   <!-- the level to ERROR and send output to OS Error log and let them   -->
+   <!-- also go to the root logger for inclusion in console output, log   -->
+   <!-- file, and REST API log retrieval                                  -->
+   <!-- ***************************************************************** -->
+   <logger name="Logging">
+       <level value="Error"/>
+       <appender-ref ref="OSLog"/>
+   </logger>
+
+   <!-- ***************************************************************** -->
+   <!--                  Daemon HTTP Client Logging                       -->
+   <!--                                                                   -->
+   <!-- There may be hosts defined that do not exist which causes errors  -->
+   <!-- reported by the HTTP client and the grid daemon. To eliminate     -->
+   <!-- duplicate error messages showing up in the console and REST API   -->
+   <!-- log, we route all HTTP client output to the debug log             -->
+   <!-- ***************************************************************** -->
+   <logger name="App.tk.HTTPC" additivity="false">
+       <appender-ref ref="LOG"/>
+   </logger>
+
+   <!-- ***************************************************************** -->
+   <!--              HTTP Server Access Audit Logging                     -->
+   <!--                                                                   -->
+   <!-- App.Grid.SGMG.Audit logs access to REST API                       -->
+   <!--    at INFO level it will log just POST & PUTs (default)           -->
+   <!--    at DEBUG level it will log all REST API accesses               -->
+   <!--                                                                   -->
+   <!-- App.tk.http.server.access logs all access to web server including -->
+   <!--    GUI static pages at INFO level. Off by default                 -->
+   <!-- ***************************************************************** -->
+   <logger name="App.Grid.SGMG.Audit" additivity="false">
+       <level value="info" />
+       <appender-ref ref="AUDIT"/>
+       <appender-ref ref="REST"/>
+   </logger>
+
+   <logger name="App.tk.http.server.access" additivity="false">
+       <level value="error"/>
+       <appender-ref ref="AUDIT"/>
+   </logger>
+
+   <!-- ***************************************************************** -->
+   <!--              HTTP Server Authentication Logging                   -->
+   <!--                                                                   -->
+   <!-- App.tk.http.server will output a lot of information at INFO level -->
+   <!--    when doing Kerberos authentication so we set it to WARN level  -->
+   <!--                                                                   -->
+   <!-- Similarly, Audit.Authentication outputs information at INFO level -->
+   <!--    when doing Kerberos authentication so set it to WARN level too -->
+   <!-- ***************************************************************** -->
+   <logger name="App.tk.http.server">
+       <level value="warn"/>
+   </logger>
+
+   <logger name="Audit.Authentication">
+       <level value="warn"/>
+   </logger>
+
+   <!-- ***************************************************************** -->
+   <!--                    Grid Message Logger                            -->
+   <!--                                                                   -->
+   <!-- Route grid daemon message to OS Error log and let them also go    -->
+   <!-- to the root logger for inclusion in console output, log file,     -->
+   <!-- and REST API log retrieval                                        -->
+   <!-- ***************************************************************** -->
+   <logger name="App.Grid.SGMG">
+       <appender-ref ref="OSLog"/>
+   </logger>
+
+   <!-- ***************************************************************** -->
+   <!--                       Root Logger                                 -->
+   <!--                                                                   -->
+   <!-- Sends INFO output to console, log file, & REST API log retrieval  -->
+   <!-- ***************************************************************** -->
+   <root>
+      <level value="info" />
+      <appender-ref ref="cons1"/>
+      <appender-ref ref="cons2"/>
+      <appender-ref ref="REST"/>
+      <appender-ref ref="LOG"/>
+   </root>
+
+</log4sas:configuration>

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!--                                                     -->
+<!-- The format for this file is thoroughly documented   -->
+<!-- in the SAS Intelligence Platform: Security          -->
+<!-- Administration Guide. Please refer to the guide for -->
+<!-- details on the syntax and usage of this file.       -->
+<!--                                                     -->
+
+   <TrustedSASPeers>
+
+      <!--                                               -->
+      <!-- By default, trusted peer connections are      -->
+      <!-- allowed only for SAS clients of the metadata  -->
+      <!-- server.  By default, java clients are not     -->
+      <!-- allowed to make such connections. An empty    -->
+      <!-- list prevents all connections. To allow       -->
+      <!-- connections from java clients, insert this    -->
+      <!-- additional line.                              -->
+      <!--                                               -->
+      <!--           <client name="java"/>               -->
+      <!--                                               -->
+      <TrustedSASPeerClients>
+         <client name="SAS"/>
+      </TrustedSASPeerClients>
+
+      <!--                                               -->
+      <!-- The following list allows the control of who  -->
+      <!-- can make a trusted peer connection. An empty  -->
+      <!-- list prevents all connections. The following  -->
+      <!-- line allows all users to connect:             -->
+      <!--                                               -->
+      <!--            <user name="*"/>                   -->
+      <!--                                               -->
+      <!-- User names on Windows should be domain        -->
+      <!-- qualified.                                    -->
+      <!--                                               -->
+      <TrustedSASPeerUsers>
+         <user name="*"/>
+      </TrustedSASPeerUsers>
+
+      <!--                                               -->
+      <!-- The following list allows the control of from -->
+      <!-- where trusted peer connections can be made.   -->
+      <!-- An empty list prevents all connections. The   -->
+      <!-- following line allows all IP addresses to     -->
+      <!-- connect:                                      -->
+      <!--                                               -->
+      <!--            <machine ip="*"/>                  -->
+      <!--                                               -->
+      <!-- Both IPv4 and IPv6 formats are allowed.       -->
+      <!--                                               -->
+      <TrustedSASPeerMachines>
+         <machine ip="*"/>
+      </TrustedSASPeerMachines>
+
+   </TrustedSASPeers>

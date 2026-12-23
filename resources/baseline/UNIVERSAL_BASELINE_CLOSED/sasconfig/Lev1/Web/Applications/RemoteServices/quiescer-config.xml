@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans xmlns="http://www.springframework.org/schema/beans"
+       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+       xmlns:util="http://www.springframework.org/schema/util"
+       xsi:schemaLocation="
+http://www.springframework.org/schema/beans http://www.springframework.org/schema/beans/spring-beans-2.0.xsd
+http://www.springframework.org/schema/util http://www.springframework.org/schema/util/spring-util-2.0.xsd">
+
+    <util:properties 
+        id="remoteJpsProperties"
+        location="classpath:jps.properties"/>
+    <util:properties 
+        id="environmentProperties"
+        location="classpath:environment.properties"/>
+
+	<import resource="classpath:/META-INF/remote-jps.xml" />
+
+	<bean id="quiesceController"
+		class="com.sas.framework.services.bootstrap.QuiesceController">
+		<property name="sessionService" ref="remoteSessionService" />
+		<property name="user" ref="user" />
+	</bean>
+
+    <bean id="configurer"
+          class="com.sas.svcs.springframework.config.DefaultProvidedPropertyPlaceholderConfigurer">
+        <property name="placeholderPrefix" value="@{"/>
+        <property name="placeholderSuffix" value="}"/>
+        <property name="properties" ref="environmentProperties"/>
+        <property name="systemPropertiesModeName" value="SYSTEM_PROPERTIES_MODE_FALLBACK"/>
+        <property name="searchSystemEnvironment" value="true"/>
+    </bean>	
+
+	<bean id="user"
+		class="com.sas.svcs.authentication.helper.UserContextByNameFactoryBean">
+		<property name="name" value="@{metadata.user}" />
+		<property name="userService" ref="remoteUserService" />
+		<property name="sessionService" ref="remoteSessionService" />
+	</bean>
+</beans>
+

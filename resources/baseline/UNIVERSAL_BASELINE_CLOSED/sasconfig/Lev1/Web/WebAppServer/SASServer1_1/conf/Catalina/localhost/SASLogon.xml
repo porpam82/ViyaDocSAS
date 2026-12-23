@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<Context docBase="../sas_webapps/sas.svcs.logon.war" path="/SASLogon">
+    <ResourceLink global='sas/jdbc/SharedServices' name='jdbc/SharedServices' 
+    	type='javax.sql.DataSource'/>
+    <ResourceLink global="sas/jms/QueueConnectionFactory" name="jms/QueueConnectionFactory"
+        type="jakarta.jms.ConnectionFactory"/>
+    <ResourceLink global="sas/jms/AuditQueue" name="jms/AuditQueue" type="jakarta.jms.Queue"/>	
+</Context>
+

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Context docBase="${catalina.base}/sas_webapps/sas.htmlthemedesigner.war" path="/SASThemeDesigner">
+     <ResourceLink global="sas/jdbc/SharedServices" name="jdbc/SASAPP" type="javax.sql.DataSource"/>
+     <ResourceLink global="sas/jdbc/themes" name="jdbc/themes" type="javax.sql.DataSource" />
+</Context>

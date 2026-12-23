@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<beans
+   xmlns="http://www.springframework.org/schema/beans"
+   xmlns:gfe="http://www.springframework.org/schema/gemfire"
+   xmlns:sas-svcs="http://www.sas.com/xml/schema/svcs"
+   xmlns:util="http://www.springframework.org/schema/util"
+   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+   xmlns:sas-aop="http://www.sas.com/xml/schema/aop"
+   xsi:schemaLocation="
+   http://www.sas.com/xml/schema/svcs
+   http://www.sas.com/xml/schema/svcs/sas-svcs.xsd
+   http://www.springframework.org/schema/gemfire
+   http://www.springframework.org/schema/gemfire/spring-gemfire.xsd
+   http://www.springframework.org/schema/util
+   http://www.springframework.org/schema/util/spring-util.xsd
+   http://www.springframework.org/schema/beans
+   http://www.springframework.org/schema/beans/spring-beans.xsd
+   http://www.springframework.org/schema/aop
+   http://www.springframework.org/schema/aop/spring-aop-2.0.xsd
+   http://www.sas.com/xml/schema/aop
+   http://www.sas.com/xml/schema/aop/sas-aop.xsd">
+
+   <!-- 9.4 Based Client Services ...  -->
+   <import resource="classpath*:/META-INF/wip-services-client-registry-config.xml"/>
+
+   <bean id="propertyConfigurer"
+         class="org.springframework.context.support.PropertySourcesPlaceholderConfigurer">
+       <property name="placeholderPrefix" value="@{"/>
+       <property name="placeholderSuffix" value="}"/>
+       <property name="properties" ref="environmentProperties"/>
+   </bean> 
+
+   <sas-svcs:registry id="sas.svcs.registry" 
+              serviceUrl="@{registry.url}" />
+
+   <bean id="logonManagerApplication" class="java.lang.String">
+        <constructor-arg type="java.lang.String" value="Logon Manager 9.4" />
+   </bean>
+
+   <bean id="securedUserid" class="java.lang.String">
+        <constructor-arg type="java.lang.String" value="@{secure.user}" />
+   </bean>
+
+   <bean id="securedPassword" class="java.lang.String">
+        <constructor-arg type="java.lang.String" value="@{secure.password}" />
+   </bean>
+   
+   <sas-aop:client-context-propagation />
+</beans>

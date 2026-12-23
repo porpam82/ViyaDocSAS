@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<Context docBase="../sas_webapps/sas.svcs.scs.war" path="/SASContentServer">
+	<ResourceLink global="sas/jdbc/SharedServices" name="sas/jdbc/SharedServices" type="javax.sql.DataSource"/>
+</Context>

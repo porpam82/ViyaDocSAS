@@ -1,0 +1,317 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<Metadata>
+    <SoftwareComponent SpecVendor="" ChangeState="" Platform="Java" ClassIdentifier="ABC1234567890" PublicType="" Minor="0" SpecVersion="" ProductIdentifier="" VendorIdentifier="SAS" UsageVersion="0.0" SoftwareVersion="" Desc="Service deployment that contains all local platform services." Major="1" Name="Default Local Services - Name Should Be Changed by Consumer" ProductName="" LockedBy="" Vendor="SAS" Id="$A5DZYRT8.$AJ000X6H">
+        <SoftwareTrees>
+            <Tree ObjRef="$A5DZYRT8.$AK0011T5"/>
+            <Tree ObjRef="$A5DZYRT8.$AK0011T6"/>
+        </SoftwareTrees>
+    </SoftwareComponent>
+    <Tree ChangeState="" PublicType="" UsageVersion="0.0" Desc="Service deployment configuration." Name="Core" LockedBy="" TreeType="" Id="$A5DZYRT8.$AK0011T5">
+        <Members>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109L"/>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109N"/>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109O"/>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109P"/>
+        </Members>
+        <SoftwareComponents>
+            <SoftwareComponent ObjRef="$A5DZYRT8.$AJ000X6H"/>
+        </SoftwareComponents>
+    </Tree>
+    <ServiceComponent SpecVendor="" ChangeState="" IsLicensed="1" Platform="Java" FactoryClassName="com.sas.services.security.AuthenticationServiceFactory" ClassIdentifier="ABC1212121212" PublicType="" Minor="0" SpecVersion="" ProductIdentifier="" VendorIdentifier="SAS" UsageVersion="0.0" SoftwareVersion="" Desc="The business intelligence platform authentication service. The Authentication Service returns an Authenticator object that can be used to authenticate a user's credentials." Major="1" Name="Authentication Service" InstallationLocation="" ProductName="" LockedBy="" Vendor="SAS" IsRemotelyAccessible="0" Id="$A5DZYRT8.$AQ00109L">
+        <Trees>
+            <Tree ObjRef="$A5DZYRT8.$AK0011T5"/>
+        </Trees>
+        <Properties>
+            <Property ObjRef="$A5DZYRT8.$AI001WO9"/>
+            <Property ObjRef="$A5DZYRT8.$AI001WOA"/>
+        </Properties>
+        <ServiceTypes>
+            <ServiceType ObjRef="$A5DZYRT8.$AR00111D"/>
+            <ServiceType ObjRef="$A5DZYRT8.$AR00111E"/>
+        </ServiceTypes>
+        <UsedByComponents>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109N"/>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109P"/>
+        </UsedByComponents>
+    </ServiceComponent>
+    <ServiceType ChangeState="" ClassIdentifier="ABC111" UsageVersion="0.0" Desc="Base service interface implemented by all platform services." InterfaceName="com.sas.services.RemoteServiceInterface" Name="Remote Service" LockedBy="" Id="$A5DZYRT8.$AR00111D">
+        <DeployedComponents>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109L"/>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109N"/>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109P"/>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109O"/>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109Q"/>
+        </DeployedComponents>
+    </ServiceType>
+    <ServiceType ChangeState="" ClassIdentifier="ABC111" UsageVersion="0.0" Desc="Platform authentication service." InterfaceName="com.sas.services.security.AuthenticationServiceInterface" Name="Authentication Service" LockedBy="" Id="$A5DZYRT8.$AR00111E">
+        <DeployedComponents>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109L"/>
+        </DeployedComponents>
+    </ServiceType>
+    <Property IsExpert="1" Delimiter="" ChangeState="" SQLType="12" IsLinked="0" DefaultValue="" PropertyRole="" UsageVersion="0.0" Desc="Service's initialization data" IsUpdateable="0" IsRequired="0" IsVisible="0" Name="Initialization Data" PropertyName="INIT_DATA" LockedBy="" UseValueOnly="0" Id="$A5DZYRT8.$AI001WO9">
+        <AssociatedObject>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109L"/>
+        </AssociatedObject>
+        <OwningType>
+            <PropertyType ObjRef="$A5DZYRT8.$AA001V4R"/>
+        </OwningType>
+        <StoredConfiguration>
+            <TextStore ObjRef="$A5DZYRT8.$A300177M"/>
+        </StoredConfiguration>
+    </Property>
+    <PropertyType ChangeState="" SQLType="12" UsageVersion="0.0" Desc="" Name="String" LockedBy="" Id="$A5DZYRT8.$AA001V4R">
+        <TypedProperties>
+            <Property ObjRef="$A5DZYRT8.$AI001WO9"/>
+        </TypedProperties>
+    </PropertyType>
+    <TextStore ChangeState="" StoredText="&lt;?xml version=&quot;1.0&quot; encoding=&quot;utf-8&quot;?&gt; &#10;&lt;AuthenticationService xmlns=&quot;urn:sas:AuthenticationService&quot; xmlns:xsi=&quot;http://www.w3.org/2001/XMLSchema-instance&quot; loginConfigAppName=&quot;PFS&quot; xsi:schemaLocation=&quot;urn:sas:AuthenticationService com_sas_services_security_AuthenticationService_9_2_0_0.xsd&quot;/&gt; &#10;" PublicType="" TextType="" TextRole="initialization" UsageVersion="0.0" Desc="" Name="Initialization Data" LockedBy="" Id="$A5DZYRT8.$A300177M">
+        <AssociatedProperty>
+            <Property ObjRef="$A5DZYRT8.$AI001WO9"/>
+        </AssociatedProperty>
+    </TextStore>
+    <Property IsExpert="1" Delimiter="" ChangeState="" SQLType="12" IsLinked="0" DefaultValue="com.sas.console.plugins.services.DefaultBIPServiceInitDataView" PropertyRole="" UsageVersion="0.0" Desc="Fully qualified Java classname designating a service initialization data editing user interface." IsUpdateable="0" IsRequired="1" IsVisible="0" Name="Initialization Data User Interface" PropertyName="ServiceInitializationDataView" LockedBy="" UseValueOnly="0" Id="$A5DZYRT8.$AI001WOA">
+        <AssociatedObject>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109L"/>
+        </AssociatedObject>
+        <OwningType>
+            <PropertyType ObjRef="$A5DZYRT8.$AA001V4S"/>
+        </OwningType>
+    </Property>
+    <PropertyType ChangeState="" SQLType="12" UsageVersion="0.0" Desc="" Name="String" LockedBy="" Id="$A5DZYRT8.$AA001V4S">
+        <TypedProperties>
+            <Property ObjRef="$A5DZYRT8.$AI001WOA"/>
+        </TypedProperties>
+    </PropertyType>
+    <ServiceComponent SpecVendor="" ChangeState="" IsLicensed="1" Platform="Java" FactoryClassName="com.sas.services.information.InformationServiceFactory" ClassIdentifier="ABC1212121212" PublicType="" Minor="0" SpecVersion="" ProductIdentifier="" VendorIdentifier="SAS" UsageVersion="0.0" SoftwareVersion="" Desc="The business intelligence platform information service. The information service facades various information repositories." Major="1" Name="Information Service" InstallationLocation="" ProductName="" LockedBy="" Vendor="SAS" IsRemotelyAccessible="0" Id="$A5DZYRT8.$AQ00109N">
+        <Trees>
+            <Tree ObjRef="$A5DZYRT8.$AK0011T5"/>
+        </Trees>
+        <Properties>
+            <Property ObjRef="$A5DZYRT8.$AI001WOD"/>
+            <Property ObjRef="$A5DZYRT8.$AI001WOE"/>
+        </Properties>
+        <UsingComponents>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109L"/>
+        </UsingComponents>
+        <ServiceTypes>
+            <ServiceType ObjRef="$A5DZYRT8.$AR00111D"/>
+            <ServiceType ObjRef="$A5DZYRT8.$AR00111G"/>
+        </ServiceTypes>
+        <UsedByComponents>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109P"/>
+        </UsedByComponents>
+    </ServiceComponent>
+    <ServiceType ChangeState="" ClassIdentifier="ABC111" UsageVersion="0.0" Desc="Platform information service." InterfaceName="com.sas.services.information.InformationServiceInterface" Name="Information Service" LockedBy="" Id="$A5DZYRT8.$AR00111G">
+        <DeployedComponents>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109N"/>
+        </DeployedComponents>
+    </ServiceType>
+    <Property IsExpert="1" Delimiter="" ChangeState="" SQLType="12" IsLinked="0" DefaultValue="" PropertyRole="" UsageVersion="0.0" Desc="Service's initialization data" IsUpdateable="1" IsRequired="1" IsVisible="1" Name="Initialization Data" PropertyName="INIT_DATA" LockedBy="" UseValueOnly="0" Id="$A5DZYRT8.$AI001WOD">
+        <AssociatedObject>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109N"/>
+        </AssociatedObject>
+        <OwningType>
+            <PropertyType ObjRef="$A5DZYRT8.$AA001V4T"/>
+        </OwningType>
+        <StoredConfiguration>
+            <TextStore ObjRef="$A5DZYRT8.$A300177N"/>
+        </StoredConfiguration>
+    </Property>
+    <PropertyType ChangeState="" SQLType="12" UsageVersion="0.0" Desc="" Name="String" LockedBy="" Id="$A5DZYRT8.$AA001V4T">
+        <TypedProperties>
+            <Property ObjRef="$A5DZYRT8.$AI001WOD"/>
+        </TypedProperties>
+    </PropertyType>
+    <TextStore ChangeState="" StoredText="&lt;?xml version=&quot;1.0&quot; encoding=&quot;utf-8&quot;?&gt; &#10;&lt;InformationService xmlns=&quot;urn:sas:InformationService&quot; xmlns:xsi=&quot;http://www.w3.org/2001/XMLSchema-instance&quot; xsi:schemaLocation=&quot;urn:sas:InformationService com_sas_services_information_InformationService_9_2_0_0.xsd&quot;/&gt; &#10;" PublicType="" TextType="" TextRole="initialization" UsageVersion="0.0" Desc="" Name="Initialization Data" LockedBy="" Id="$A5DZYRT8.$A300177N">
+        <AssociatedProperty>
+            <Property ObjRef="$A5DZYRT8.$AI001WOD"/>
+        </AssociatedProperty>
+    </TextStore>
+    <Property IsExpert="1" Delimiter="" ChangeState="" SQLType="12" IsLinked="0" DefaultValue="com.sas.console.plugins.services.information.ServiceInitializationDataView" PropertyRole="" UsageVersion="0.0" Desc="Fully qualified Java classname designating a service initialization data editing user interface." IsUpdateable="0" IsRequired="1" IsVisible="0" Name="Initialization Data User Interface" PropertyName="ServiceInitializationDataView" LockedBy="" UseValueOnly="0" Id="$A5DZYRT8.$AI001WOE">
+        <AssociatedObject>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109N"/>
+        </AssociatedObject>
+        <OwningType>
+            <PropertyType ObjRef="$A5DZYRT8.$AA001V4U"/>
+        </OwningType>
+    </Property>
+    <PropertyType ChangeState="" SQLType="12" UsageVersion="0.0" Desc="" Name="String" LockedBy="" Id="$A5DZYRT8.$AA001V4U">
+        <TypedProperties>
+            <Property ObjRef="$A5DZYRT8.$AI001WOE"/>
+        </TypedProperties>
+    </PropertyType>
+    <ServiceComponent SpecVendor="" ChangeState="" IsLicensed="1" Platform="Java" FactoryClassName="com.sas.services.session.SessionServiceFactory" ClassIdentifier="ABC1212121212" PublicType="" Minor="0" SpecVersion="" ProductIdentifier="" VendorIdentifier="SAS" UsageVersion="0.0" SoftwareVersion="" Desc="The business intelligence platform session service. Session services provide a control structure for maintaining state within a bounded session and facilitate resource management and context passing." Major="1" Name="Session Service" InstallationLocation="" ProductName="" LockedBy="" Vendor="SAS" IsRemotelyAccessible="0" Id="$A5DZYRT8.$AQ00109O">
+        <Trees>
+            <Tree ObjRef="$A5DZYRT8.$AK0011T5"/>
+        </Trees>
+        <Properties>
+            <Property ObjRef="$A5DZYRT8.$AI001WOF"/>
+            <Property ObjRef="$A5DZYRT8.$AI001WOG"/>
+        </Properties>
+        <UsingComponents>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109P"/>
+        </UsingComponents>
+        <ServiceTypes>
+            <ServiceType ObjRef="$A5DZYRT8.$AR00111D"/>
+            <ServiceType ObjRef="$A5DZYRT8.$AR00111H"/>
+        </ServiceTypes>
+    </ServiceComponent>
+    <ServiceType ChangeState="" ClassIdentifier="ABC111" UsageVersion="0.0" Desc="Platform session service." InterfaceName="com.sas.services.session.SessionServiceInterface" Name="Session Service" LockedBy="" Id="$A5DZYRT8.$AR00111H">
+        <DeployedComponents>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109O"/>
+        </DeployedComponents>
+    </ServiceType>
+    <ServiceComponent SpecVendor="" ChangeState="" IsLicensed="1" Platform="Java" FactoryClassName="com.sas.services.user.UserServiceFactory" ClassIdentifier="ABC1212121212" PublicType="" Minor="0" SpecVersion="" ProductIdentifier="" VendorIdentifier="SAS" UsageVersion="0.0" SoftwareVersion="" Desc="The business intelligence platform user service. The User Service is designed to assist in creating, locating, maintaining, and aggregating information about users of the platform services." Major="1" Name="User Service" InstallationLocation="" ProductName="" LockedBy="" Vendor="SAS" IsRemotelyAccessible="0" Id="$A5DZYRT8.$AQ00109P">
+        <Trees>
+            <Tree ObjRef="$A5DZYRT8.$AK0011T5"/>
+        </Trees>
+        <Properties>
+            <Property ObjRef="$A5DZYRT8.$AI001WOH"/>
+            <Property ObjRef="$A5DZYRT8.$AI001WOI"/>
+        </Properties>
+        <UsingComponents>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109L"/>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109N"/>
+        </UsingComponents>
+        <ServiceTypes>
+            <ServiceType ObjRef="$A5DZYRT8.$AR00111D"/>
+            <ServiceType ObjRef="$A5DZYRT8.$AR00111I"/>
+        </ServiceTypes>
+        <UsedByComponents>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109O"/>
+        </UsedByComponents>
+    </ServiceComponent>
+    <ServiceType ChangeState="" ClassIdentifier="ABC111" UsageVersion="0.0" Desc="Platform user service." InterfaceName="com.sas.services.user.UserServiceInterface" Name="User Service" LockedBy="" Id="$A5DZYRT8.$AR00111I">
+        <DeployedComponents>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109P"/>
+        </DeployedComponents>
+    </ServiceType>
+    <Property IsExpert="1" Delimiter="" ChangeState="" SQLType="12" IsLinked="0" DefaultValue="" PropertyRole="" UsageVersion="0.0" Desc="Service's initialization data" IsUpdateable="1" IsRequired="1" IsVisible="1" Name="Initialization Data" PropertyName="INIT_DATA" LockedBy="" UseValueOnly="0" Id="$A5DZYRT8.$AI001WOH">
+        <AssociatedObject>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109P"/>
+        </AssociatedObject>
+        <OwningType>
+            <PropertyType ObjRef="$A5DZYRT8.$AA001V4V"/>
+        </OwningType>
+        <StoredConfiguration>
+            <TextStore ObjRef="$A5DZYRT8.$A300177O"/>
+        </StoredConfiguration>
+    </Property>
+    <PropertyType ChangeState="" SQLType="12" UsageVersion="0.0" Desc="" Name="String" LockedBy="" Id="$A5DZYRT8.$AA001V4V">
+        <TypedProperties>
+            <Property ObjRef="$A5DZYRT8.$AI001WOH"/>
+        </TypedProperties>
+    </PropertyType>
+    <TextStore ChangeState="" StoredText="&lt;?xml version=&quot;1.0&quot; encoding=&quot;utf-8&quot;?&gt; &#10;&lt;UserService credentialbase=&quot;&quot; domain=&quot;&quot; groupbase=&quot;&quot; personbase=&quot;&quot; xmlns=&quot;urn:sas:UserService&quot; xmlns:xsi=&quot;http://www.w3.org/2001/XMLSchema-instance&quot; xsi:schemaLocation=&quot;urn:sas:UserService com_sas_services_user_UserService_9_2_0_0.xsd&quot;/&gt; &#10;" PublicType="" TextType="" TextRole="initialization" UsageVersion="0.0" Desc="" Name="Initialization Data" LockedBy="" Id="$A5DZYRT8.$A300177O">
+        <AssociatedProperty>
+            <Property ObjRef="$A5DZYRT8.$AI001WOH"/>
+        </AssociatedProperty>
+    </TextStore>
+    <Property IsExpert="1" Delimiter="" ChangeState="" SQLType="12" IsLinked="0" DefaultValue="com.sas.console.plugins.services.user.ServiceConfigurationView" PropertyRole="" UsageVersion="0.0" Desc="Fully qualified Java classname designating a service initialization data editing user interface." IsUpdateable="0" IsRequired="1" IsVisible="0" Name="Initialization Data User Interface" PropertyName="ServiceInitializationDataView" LockedBy="" UseValueOnly="0" Id="$A5DZYRT8.$AI001WOI">
+        <AssociatedObject>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109P"/>
+        </AssociatedObject>
+        <OwningType>
+            <PropertyType ObjRef="$A5DZYRT8.$AA001V4W"/>
+        </OwningType>
+    </Property>
+    <PropertyType ChangeState="" SQLType="12" UsageVersion="0.0" Desc="" Name="String" LockedBy="" Id="$A5DZYRT8.$AA001V4W">
+        <TypedProperties>
+            <Property ObjRef="$A5DZYRT8.$AI001WOI"/>
+        </TypedProperties>
+    </PropertyType>
+    <Property IsExpert="1" Delimiter="" ChangeState="" SQLType="12" IsLinked="0" DefaultValue="" PropertyRole="" UsageVersion="0.0" Desc="Service's initialization data" IsUpdateable="1" IsRequired="1" IsVisible="1" Name="Initialization Data" PropertyName="INIT_DATA" LockedBy="" UseValueOnly="0" Id="$A5DZYRT8.$AI001WOF">
+        <AssociatedObject>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109O"/>
+        </AssociatedObject>
+        <OwningType>
+            <PropertyType ObjRef="$A5DZYRT8.$AA001V4X"/>
+        </OwningType>
+        <StoredConfiguration>
+            <TextStore ObjRef="$A5DZYRT8.$A300177P"/>
+        </StoredConfiguration>
+    </Property>
+    <PropertyType ChangeState="" SQLType="12" UsageVersion="0.0" Desc="" Name="String" LockedBy="" Id="$A5DZYRT8.$AA001V4X">
+        <TypedProperties>
+            <Property ObjRef="$A5DZYRT8.$AI001WOF"/>
+        </TypedProperties>
+    </PropertyType>
+    <TextStore ChangeState="" StoredText="&lt;?xml version=&quot;1.0&quot; encoding=&quot;utf-8&quot;?&gt; &#10;&lt;SessionService xmlns=&quot;urn:sas:SessionService&quot; xmlns:xsi=&quot;http://www.w3.org/2001/XMLSchema-instance&quot; userContextName=&quot;&quot; xsi:schemaLocation=&quot;urn:sas:SessionService com_sas_services_session_SessionService_9_2_0_0.xsd&quot;/&gt; &#10;" PublicType="" TextType="" TextRole="initialization" UsageVersion="0.0" Desc="" Name="Initialization Data" LockedBy="" Id="$A5DZYRT8.$A300177P">
+        <AssociatedProperty>
+            <Property ObjRef="$A5DZYRT8.$AI001WOF"/>
+        </AssociatedProperty>
+    </TextStore>
+    <Property IsExpert="1" Delimiter="" ChangeState="" SQLType="12" IsLinked="0" DefaultValue="com.sas.console.plugins.services.session.ServiceConfigurationView" PropertyRole="" UsageVersion="0.0" Desc="Fully qualified Java classname designating a service initialization data editing user interface." IsUpdateable="0" IsRequired="1" IsVisible="0" Name="Initialization Data User Interface" PropertyName="ServiceInitializationDataView" LockedBy="" UseValueOnly="0" Id="$A5DZYRT8.$AI001WOG">
+        <AssociatedObject>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109O"/>
+        </AssociatedObject>
+        <OwningType>
+            <PropertyType ObjRef="$A5DZYRT8.$AA001V4Y"/>
+        </OwningType>
+    </Property>
+    <PropertyType ChangeState="" SQLType="12" UsageVersion="0.0" Desc="" Name="String" LockedBy="" Id="$A5DZYRT8.$AA001V4Y">
+        <TypedProperties>
+            <Property ObjRef="$A5DZYRT8.$AI001WOG"/>
+        </TypedProperties>
+    </PropertyType>
+    <Tree ChangeState="" PublicType="" UsageVersion="0.0" Desc="Stored Process Service deployment configuration." Name="Stored Process" LockedBy="" TreeType="" Id="$A5DZYRT8.$AK0011T6">
+        <Members>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109Q"/>
+        </Members>
+        <SoftwareComponents>
+            <SoftwareComponent ObjRef="$A5DZYRT8.$AJ000X6H"/>
+        </SoftwareComponents>
+    </Tree>
+    <ServiceComponent SpecVendor="" ChangeState="" IsLicensed="1" Platform="Java" FactoryClassName="com.sas.services.storedprocess.StoredProcessServiceFactory" ClassIdentifier="ABC1212121212" PublicType="" Minor="0" SpecVersion="" ProductIdentifier="" VendorIdentifier="SAS" UsageVersion="0.0" SoftwareVersion="" Desc="Platform Stored Process service. This service depends upon the core platform services." Major="1" Name="Stored Process Service" InstallationLocation="" ProductName="" LockedBy="" Vendor="SAS" IsRemotelyAccessible="0" Id="$A5DZYRT8.$AQ00109Q">
+        <Trees>
+            <Tree ObjRef="$A5DZYRT8.$AK0011T6"/>
+        </Trees>
+        <Properties>
+            <Property ObjRef="$A5DZYRT8.$AI001WOJ"/>
+            <Property ObjRef="$A5DZYRT8.$AI001WOK"/>
+        </Properties>
+        <ServiceTypes>
+            <ServiceType ObjRef="$A5DZYRT8.$AR00111D"/>
+            <ServiceType ObjRef="$A5DZYRT8.$AR00111J"/>
+        </ServiceTypes>
+    </ServiceComponent>
+    <ServiceType ChangeState="" ClassIdentifier="ABC111" UsageVersion="0.0" Desc="Platform Stored Process service." InterfaceName="com.sas.services.storedprocess.StoredProcessServiceInterface" Name="Stored Process Service" LockedBy="" Id="$A5DZYRT8.$AR00111J">
+        <DeployedComponents>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109Q"/>
+        </DeployedComponents>
+    </ServiceType>
+    <Property IsExpert="1" Delimiter="" ChangeState="" SQLType="12" IsLinked="0" DefaultValue="" PropertyRole="" UsageVersion="0.0" Desc="Service's initialization data" IsUpdateable="0" IsRequired="0" IsVisible="0" Name="Initialization Data" PropertyName="INIT_DATA" LockedBy="" UseValueOnly="0" Id="$A5DZYRT8.$AI001WOJ">
+        <AssociatedObject>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109Q"/>
+        </AssociatedObject>
+        <OwningType>
+            <PropertyType ObjRef="$A5DZYRT8.$AA001V4Z"/>
+        </OwningType>
+        <StoredConfiguration>
+            <TextStore ObjRef="$A5DZYRT8.$A300177Q"/>
+        </StoredConfiguration>
+    </Property>
+    <PropertyType ChangeState="" SQLType="12" UsageVersion="0.0" Desc="" Name="String" LockedBy="" Id="$A5DZYRT8.$AA001V4Z">
+        <TypedProperties>
+            <Property ObjRef="$A5DZYRT8.$AI001WOJ"/>
+        </TypedProperties>
+    </PropertyType>
+    <TextStore ChangeState="" StoredText="" PublicType="" TextType="" TextRole="initialization" UsageVersion="0.0" Desc="" Name="Initialization Data" LockedBy="" Id="$A5DZYRT8.$A300177Q">
+        <AssociatedProperty>
+            <Property ObjRef="$A5DZYRT8.$AI001WOJ"/>
+        </AssociatedProperty>
+    </TextStore>
+    <Property IsExpert="1" Delimiter="" ChangeState="" SQLType="12" IsLinked="0" DefaultValue="com.sas.console.plugins.services.DefaultBIPServiceInitDataView" PropertyRole="" UsageVersion="0.0" Desc="Fully qualified Java classname designating a service initialization data editing user interface." IsUpdateable="0" IsRequired="1" IsVisible="0" Name="Initialization Data User Interface" PropertyName="ServiceInitializationDataView" LockedBy="" UseValueOnly="0" Id="$A5DZYRT8.$AI001WOK">
+        <AssociatedObject>
+            <ServiceComponent ObjRef="$A5DZYRT8.$AQ00109Q"/>
+        </AssociatedObject>
+        <OwningType>
+            <PropertyType ObjRef="$A5DZYRT8.$AA001V50"/>
+        </OwningType>
+    </Property>
+    <PropertyType ChangeState="" SQLType="12" UsageVersion="0.0" Desc="" Name="String" LockedBy="" Id="$A5DZYRT8.$AA001V50">
+        <TypedProperties>
+            <Property ObjRef="$A5DZYRT8.$AI001WOK"/>
+        </TypedProperties>
+    </PropertyType>
+</Metadata>

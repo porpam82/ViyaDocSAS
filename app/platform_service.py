@@ -79,6 +79,11 @@ def extract_installation(job, folder):
     # Keep temporary 7Z expansion inside the worker's existing disk budget.
     attempt = contained(Path(folder) / 'attempts', job['job_token']) if job.get('job_token') else None
     bundle = load_collections(paths, temp_parent=attempt)
+    # Attach a validated, deterministic comparison record to report
+    # provenance. Unsupported upload formats remain valid evidence and carry
+    # an explicit non-comparable status.
+    from .platforms.sas94.processing import baseline_comparison
+    bundle['_baseline_comparison'] = baseline_comparison(paths)
     # Operator labels organize the web catalogue; they must not override
     # contradictory source customer/environment identities.
     if automatic_catalogue(job):
@@ -489,7 +494,7 @@ def render_installation(job, extracted, target, number, *, source_folder=None, c
     artifacts = {key: rendered[key] for key in
         ('coverage', 'provenance', 'validation', 'architecture_mapping', 'toc_mapping', 'architecture_artifacts',
          'product_folders_mapping', 'key_configuration_mapping', 'product_repositories_mapping',
-         'log_locations_mapping', 'remaining_sections_mapping') if key in rendered}
+         'log_locations_mapping', 'remaining_sections_mapping', 'baseline_comparison') if key in rendered}
     return {'unresolved': unresolved, 'extracted': extracted,
             'validation': rendered.get('validation', {}), 'artifacts': artifacts}
 

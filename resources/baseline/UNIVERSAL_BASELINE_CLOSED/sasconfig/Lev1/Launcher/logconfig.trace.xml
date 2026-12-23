@@ -1,0 +1,105 @@
+<?xml version="1.0"?>
+<log4sas:configuration xmlns:log4sas="http://www.sas.com/rnd/Log4SAS/" debug="true">
+
+   <appender name="Log" class="RollingFileAppender">
+      <param name="Append" value="false"/>
+      <param name="Unique" value="true"/>
+      <param name="ImmediateFlush" value="true" />
+       <rollingPolicy class="TimeBasedRollingPolicy">
+         <param name="FileNamePattern" value="/opt/sas/sasconfig/Lev1/Launcher/Logs/Launcher_%d_%S{hostname}_%S{pid}.log"/>
+       </rollingPolicy>
+      <layout>
+         <param name="HeaderPattern"     value="Host: '%S{hostname}', OS: '%S{os_family}', Release: '%S{os_release}', SAS Version: '%S{sup_ver_long2}', Command: '%S{startup_cmd}'"/>
+         <param name="ConversionPattern" value="%d %-5p [%t] %c (%F:%L) - %m"/>
+      </layout>
+   </appender>
+
+   <appender name="AuditLog" class="RollingFileAppender">
+      <param name="Append" value="false"/>
+      <param name="Unique" value="true"/>
+      <param name="ImmediateFlush" value="true" />
+      <rollingPolicy class="TimeBasedRollingPolicy">
+        <param name="FileNamePattern" value="/opt/sas/sasconfig/Lev1/Launcher/Logs/Launcher-Audit_%d_%S{hostname}_%S{pid}.log"/>
+      </rollingPolicy>
+      <layout>
+         <param name="ConversionPattern" value="%d %m"/>
+      </layout>
+   </appender>
+
+   <appender name="Console1" class="ConsoleAppender">
+     <layout>
+       <param name="ConversionPattern" value="%d %m"/>
+     </layout>
+     <filter class="LevelMatchFilter">
+       <param name="LevelToMatch" value="debug"/>
+       <param name="AcceptOnMatch" value="false"/>
+     </filter>
+     <filter class="LevelMatchFilter">
+       <param name="LevelToMatch" value="trace"/>
+       <param name="AcceptOnMatch" value="false"/>
+     </filter>
+   </appender>
+
+   <appender name="Console2" class="ConsoleAppender">
+     <layout>
+       <param name="ConversionPattern" value="%d %6p:%m"/>
+     </layout>
+     <filter class="LevelMatchFilter">
+       <param name="LevelToMatch" value="debug"/>
+       <param name="AcceptOnMatch" value="true"/>
+     </filter>
+     <filter class="LevelMatchFilter">
+       <param name="LevelToMatch" value="trace"/>
+       <param name="AcceptOnMatch" value="true"/>
+     </filter>
+     <filter class="DenyAllFilter"/>
+   </appender>
+
+   <!-- Unix System Facility Appender, emits events to the Unix system log -->
+   <appender name="OSLog" class="UNXFacilityAppender">
+      <param name="threshold" value="ERROR"/>
+      <param name="facility" value="syslog"/>
+      <param name="facilitycode" value="log_user"/>
+      <filter class="RepeatMatchFilter">
+      <param name="AcceptOnMatch" value="false"/>
+      </filter>
+      <layout>
+         <param name="ConversionPattern" value="%-5p [%t] %X{Client.ID}:%u - %m"/>
+      </layout>
+   </appender>
+
+
+
+   <logger name="App.tk.launcher.audit" additivity="false">
+       <level value="INFO" />
+       <appender-ref ref="AuditLog"/>
+   </logger>
+
+   <!-- Administration message logger -->
+   <logger name="App.tk.launcher">
+       <level value="INFO"/>
+       <appender-ref ref="OSLog"/>
+   </logger>
+
+   <!-- Logging Facility logger -->
+   <logger name="Logging">
+       <level value="ERROR"/>
+       <appender-ref ref="OSLog"/>
+   </logger>
+
+   <!-- Trace logging of most everything -->
+   <logger name="App.tk.launcher"        additivity="false"> <level value="TRACE"/> <appender-ref ref="Log"/></logger>
+   <logger name="Audit.Authentication"   additivity="false"> <level value="TRACE"/> <appender-ref ref="Log"/></logger>
+   <logger name="App.tk.tkels"           additivity="false"> <level value="TRACE"/> <appender-ref ref="Log"/></logger>
+   <logger name="App.tk.tkegrid"         additivity="false"> <level value="TRACE"/> <appender-ref ref="Log"/></logger>
+   <logger name="App.tk.eam"             additivity="false"> <level value="TRACE"/> <appender-ref ref="Log"/></logger>
+   <logger name="App.tk.tcp"             additivity="false"> <level value="TRACE"/> <appender-ref ref="Log"/></logger>
+
+   <root>
+      <level value="INFO" />
+      <appender-ref ref="Console1"/>
+      <appender-ref ref="Console2"/>
+      <appender-ref ref="Log"/>
+   </root>
+
+</log4sas:configuration>

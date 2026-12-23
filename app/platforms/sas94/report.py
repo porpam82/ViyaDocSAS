@@ -998,6 +998,7 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     if hashlib.sha256(template.read_bytes()).hexdigest() != contract['neutral_template_sha256']:
         raise ValueError('The Word resource does not match the supported SAS 9.4 template contract.')
     resolver = Resolver(bundle, manual_answers, index_facts=True)
+    baseline_record = bundle.get('_baseline_comparison')
     document_key = None
     if private_soi is not None:
         from .private_order import resolve_private_soi
@@ -1650,6 +1651,9 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                       'final_content_provenance_checked': len(emitted_paragraphs),
                       'formatting': format_audit, 'populated_source_references_checked': source_checks,
                       'generic_paragraphs_or_mixed_fragments_preserved': generic_count,
+                      'baseline_comparison': ({key: baseline_record.get(key) for key in
+                          ('status', 'root', 'manifest', 'manifest_sha256', 'files_checked', 'baseline_sha256')}
+                          if baseline_record else {'status': 'NOT_AVAILABLE'}),
                       'private_example_fallbacks': 0, 'master_saved_by_libreoffice': False,
                       'limits': ['Exact desktop pagination depends on the Word layout engine and installed fonts.',
                                  'Verify the single-page cover in native Word after local pagination.',
@@ -1673,8 +1677,12 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                 'provenance': {'schema': 'sas94-report-provenance-v1', 'created_at': resolver.now,
                                'template_sha256': contract['neutral_template_sha256'], 'substitutions': emitted,
                                'block_instances': instances, 'table_expansions': expansions,
+                               'baseline_comparison': ({key: baseline_record.get(key) for key in
+                                   ('status', 'root', 'manifest', 'manifest_sha256', 'files_checked', 'baseline_sha256')}
+                                   if baseline_record else {'status': 'NOT_AVAILABLE'}),
                                'policy': 'Only explicit evidence/manual responses populate installation facts; generic template guidance is not observed configuration.'},
                 'validation': validation, 'remaining_sections_mapping':{'sections':remaining_mappings,'issues':remaining_model.issues},
+                'baseline_comparison': baseline_record or {'status': 'NOT_AVAILABLE'},
                 'cover_diagnostics': cover_model.diagnostics(),
                 'page_mapping': cover_model.page_mapping(),
                 'software_order_mapping': SoftwareOrderData(resolver).page_mapping(),

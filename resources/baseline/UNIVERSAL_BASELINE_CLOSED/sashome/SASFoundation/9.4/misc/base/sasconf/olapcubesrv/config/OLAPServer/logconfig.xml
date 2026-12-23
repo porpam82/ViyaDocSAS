@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<logging:configuration xmlns:logging="http://www.sas.com/xml/logging/1.0/">
+
+   <!-- Rolling log file with default rollover of midnight -->
+   <appender class="RollingFileAppender" name="TimeBasedRollingFile">
+      <param name="Append" value="false"/>
+      <param name="Unique" value="true"/>
+      <param name="ImmediateFlush" value="true"/>      
+      <rollingPolicy class="TimeBasedRollingPolicy">
+         <param name="FileNamePattern" value="@olapcubesrv.logs.dir@/@iomsrv.olapserver.log.file.name@"/>
+      </rollingPolicy>
+      <layout>
+         <param name="HeaderPattern" value="Host: '%S{hostname}', OS: '%S{os_family}', Release: '%S{os_release}', SAS Version: '%S{sup_ver_long2}', Command: '%S{startup_cmd}'"/>
+         <param name="ConversionPattern" value="%d %-5p [%t] %X{Client.ID}:%u - %m"/>
+      </layout>
+   </appender>
+
+   <!-- Unix System Facility Appender, writes to unix system log -->
+   <appender class="UNXFacilityAppender" name="UnixSysLog">
+      <filter class="RepeatMatchFilter">
+      <param name="AcceptOnMatch" value="false"/>
+      </filter>    
+      <layout>
+         <param name="ConversionPattern" value="%-5p [%t] %X{Client.ID}:%u - %m"/>
+      </layout>
+   </appender>
+
+   <!-- Administration message logger -->
+   <logger name="Admin">
+      <level value="Info"/>
+      <appender-ref ref="UnixSysLog"/>
+   </logger>
+
+   <!-- Application message logger -->
+   <logger name="App">
+      <level value="Info"/>
+   </logger>
+   
+   <!-- Logger for OLAP Server debug flags -->
+   <logger name="App.OLAP.DEBUG">
+      <level value="Debug"/>
+   </logger>
+
+   <!-- Audit message logger -->
+   <logger name="Audit">
+      <level value="Info"/>
+   </logger>
+
+   <!-- IOM protocol message logger -->
+   <logger name="IOM">
+      <level value="Info"/>
+   </logger>
+
+   <!-- ARM logging framework setup -->
+   <appender name="ARM2LOG" class="FileAppender">
+      <param name="FileNamePattern" value="@olapcubesrv.logs.dir@/performance_%d_%S{pid}.arm"/>
+      <param name="Encoding" value="UTF-8"/>
+      <param name="ImmediateFlush" value="True"/>
+      <param name="Append" value="False"/>
+      <layout>
+         <param name="ConversionPattern" value="%X{ARM2.Record}"/>
+      </layout>
+   </appender>
+                   
+   <appender name="ARM" class="ARMAppender">
+      <param name="ARM2Only" value="TRUE"/>
+      <param name="ManageCorrelators" value="FALSE"/> 
+      <appender-ref ref="ARM2LOG"/> 
+   </appender> 
+
+   <logger name="Perf.ARM.OLAP_SERVER" additivity="false">
+      <level value="Warn"/>
+      <appender-ref ref="ARM"/>
+   </logger>
+
+   <!-- Logging Facility logger -->
+   <logger name="Logging">
+       <level value="Error"/>
+       <appender-ref ref="UnixSysLog"/>
+   </logger>
+
+   <!-- Root logger -->
+   <root>
+      <level value="Error"/>
+      <appender-ref ref="TimeBasedRollingFile"/>
+      <!-- Caution: Do NOT edit, modify or remove the following statement.                        -->   
+      <appender-ref ref="IOMServer"/>
+   </root>
+
+   <!-- Caution: Do NOT edit or modify the configuration information below. Settings are enabled  -->
+   <!--          for the internal server execution environment.                                   -->
+   <!-- IOM Server Appender -->
+   <appender class="IOMServerAppender" name="IOMServer">
+      <param name="MaxEntries" value="10000"/>
+      <layout>
+         <param name="ConversionPattern" value="%d %-5p [%t] %X{Client.ID}:%u - %m"/>
+      </layout>
+   </appender>
+   
+   <!-- Event Appender -->
+   <appender class="IOMEventAppender" name="Events">
+      <param name="Scope" value="server"/>
+         <param name="Threshold" value="Debug"/>
+      <layout>
+         <param name="ConversionPattern" value="%d %-5p [%t] %X{Client.ID}:%u - %m"/>
+      </layout>
+   </appender>
+
+   <!-- Server Administration Message Logger -->
+   <logger name="Perf.ARM.IOM.Server.ServerAdministration">
+      <level value="Debug"/>
+      <appender-ref ref="Events"/>
+   </logger>
+
+</logging:configuration>

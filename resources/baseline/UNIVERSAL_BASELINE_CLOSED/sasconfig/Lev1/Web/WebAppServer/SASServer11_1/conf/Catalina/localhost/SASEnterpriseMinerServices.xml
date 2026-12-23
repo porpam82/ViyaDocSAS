@@ -1,0 +1,8 @@
+<Context
+  docBase='../sas_webapps/sas.enterpriseminer.svcs.war'
+  path='/SASEnterpriseMinerServices'>
+  <ResourceLink
+    global="sas/jdbc/SharedServices"
+    name="jdbc/SASAPP"
+    type="javax.sql.DataSource"/>
+</Context>

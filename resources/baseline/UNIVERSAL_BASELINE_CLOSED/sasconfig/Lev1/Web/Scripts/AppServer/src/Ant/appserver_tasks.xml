@@ -1,0 +1,122 @@
+<?xml version="1.0"?>
+
+<!-- ############################################################################## 
+	 Copyright (c) 2013-2025, SAS Institute Inc., Cary, NC, USA. All Rights Reserved. 
+     ############################################################################## -->
+
+<project name="AppServer Tasks">
+	<taskdef resource="net/sf/antcontrib/antlib.xml" />
+
+	<if>
+		<and><isset property="config.target.name"/><not><isset property="appserver.tasks.initialized"/></not></and>
+		<then>	
+			<echo>Initializing AppServer Tasks...</echo>
+			<var name="install.appserver.dir" value="${install.cfgwizard.utilities.dir}/AppServer"/>
+			<var name="config.appserver.dir" value="${basedir}/Web/Scripts/AppServer"/>
+			<var name="appserver.dir" value="${install.cfgwizard.utilities.dir}/AppServer"/>
+			<var name="appserver.srcdir" value="Source"/>
+		    <loadproperties srcFile="${configuration.properties.file}" encoding="UTF-8">
+		      <filterchain>
+ 		        <linecontains>
+		           <contains value="plan.selected.config.list"/>
+			    </linecontains>
+			  </filterchain>
+			</loadproperties>
+		    <loadproperties srcFile="${configuration.properties.file}" encoding="UTF-8">
+		      <filterchain>
+			    <linecontains>
+			       <contains value="vfabrictcsvr.updateConfigure.target.is_called"/>
+				</linecontains>
+			  </filterchain>
+			</loadproperties>
+	        <loadproperties srcFile="${configuration.properties.file}" encoding="UTF-8">
+			  <filterchain>
+				<linecontains>
+				   <contains value="tcsclusterc.updateConfigure.target.is_called"/>
+		        </linecontains>
+		      </filterchain>
+		    </loadproperties>
+			<loadproperties srcFile="${configuration.properties.file}" encoding="UTF-8">
+			  <filterchain>
+				<linecontains>
+				   <contains value="wipschedsvcs.updateConfigure.target.is_called"/>
+		        </linecontains>
+		      </filterchain>
+		    </loadproperties>
+
+			<echo>target=${config.target.name} 12byte=${config.currprod.12byte} plan.selected.config.list=${plan.selected.config.list}</echo>
+			<echo>appserverdir=${config.appserver.dir} target.is_called=${wipschedsvcs.updateConfigure.target.is_called}</echo>
+			<if> <and>
+				   <available file="${config.appserver.dir}/src" />
+				   <or>
+	                    <equals arg1="cfgwizard" arg2="${config.currprod.12byte}"/>
+	                    <equals arg1="wipschedsvcs" arg2="${config.currprod.12byte}"/>
+				   </or>
+				   <or>
+	               		<equals arg1="configure" arg2="${config.target.name}"/>
+               			<equals arg1="updateConfigure" arg2="${config.target.name}"/>
+               			<equals arg1="initializeConfigDir" arg2="${config.target.name}"/>
+				   </or>
+				   <or>
+	    	       	    <contains string="${plan.selected.config.list}" substring="vfabrictcsvr" casesensitive="false"/>
+    	       	        <contains string="${plan.selected.config.list}" substring="tcsclusterc" casesensitive="false"/>
+				   		<contains string="${plan.selected.config.list}" substring="wipschedsvcs" casesensitive="false"/>
+       				    <equals arg1="${vfabrictcsvr.updateConfigure.target.is_called}" arg2="TRUE" casesensitive="false"/>
+       				    <equals arg1="${tcsclusterc.updateConfigure.target.is_called}" arg2="TRUE" casesensitive="false"/>
+				   		<equals arg1="${wipschedsvcs.updateConfigure.target.is_called}" arg2="TRUE" casesensitive="false"/>
+				   </or>
+			    </and>
+				<then>
+                	<tstamp>
+                	    <format property="webappsrv.update.tstamp" pattern="yyyy-MM-dd-HH.mm.ss" unit="hour" offset="-5" />
+                    </tstamp>
+					<echo>Moving file ${config.appserver.dir}/src to ${basedir}/Web/Scripts/AppServer/src.${webappsrv.update.tstamp}</echo>
+					<move file="${config.appserver.dir}/src" tofile="${basedir}/Web/Scripts/AppServer/src.${webappsrv.update.tstamp}">
+					</move>
+					<mkdir dir="${basedir}/Web/Scripts/AppServer/src"/>
+					<copy todir="${basedir}/Web/Scripts/AppServer/src">
+						<fileset dir="${install.cfgwizard.utilities.dir}/AppServer/Source">
+						     <include name="**/*" />
+						</fileset>
+					</copy>
+					
+					<move file="${config.appserver.dir}/lib" tofile="${basedir}/Web/Scripts/AppServer/lib.${webappsrv.update.tstamp}" />
+					<mkdir dir="${basedir}/Web/Scripts/AppServer/lib"/>
+					<copy todir="${basedir}/Web/Scripts/AppServer/lib">
+						<fileset dir="${install.cfgwizard.utilities.dir}/AppServer/lib">
+						     <include name="**/*" />
+						</fileset>
+					</copy>					
+
+				</then>
+				<else>
+					<echo>Skipping reconfiguration of Web/Scripts directory...</echo>
+				</else>
+			</if>
+			
+			<if>
+				<available file="${config.appserver.dir}/src" />
+				<then>
+					<var name="appserver.dir" value="${config.appserver.dir}"/>
+					<var name="appserver.srcdir" value="src"/>
+				</then>
+			</if>
+
+			<path id="appserver.task.classpath">		
+				<fileset dir="${appserver.dir}/lib" includes="*.jar"/>
+				<pathelement location="${appserver.dir}/${appserver.srcdir}/Ant"/>
+				<pathelement location="${appserver.dir}/${appserver.srcdir}/Config/${webappsrv.container.type}"/>
+				<pathelement location="${default.groovy.path}/../appserver/sas.appserver.config.jar"/>
+			</path>
+			
+			<property name="appserver.task.classpath.property" refid="appserver.task.classpath"/>
+			<echo>appserver.task.classpath=${appserver.task.classpath.property}</echo>
+			<var name="appserver.task.classpath.property" unset="true"/>
+			
+			<taskdef resource="appserver_tasks.properties" classpathref="appserver.task.classpath"/>
+
+			<echo>Successfully initialized AppServer Tasks!</echo>
+			<var name="appserver.tasks.initialized" value="true"/>
+		</then>
+	</if>	
+</project>

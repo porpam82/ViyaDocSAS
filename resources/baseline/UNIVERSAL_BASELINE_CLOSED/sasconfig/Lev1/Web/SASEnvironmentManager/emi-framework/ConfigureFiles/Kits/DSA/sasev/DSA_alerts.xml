@@ -1,0 +1,8 @@
+<AlertDefinitionsResponse>
+    <AlertDefinition name="EMI Event Log Alert" description="Alert definition for SAS EV EMI Events Log file"
+                     priority="2" active="true" enabled="true" frequency="0" count="0" range="0"
+                     willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="SAS System Info"/>
+        <AlertCondition required="true" type="7" logLevel="ANY" logMatches="match this text"/>
+    </AlertDefinition>
+</AlertDefinitionsResponse>

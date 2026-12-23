@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Context docBase="../sas_webapps/sas.environmentmanager.war" path="/SASEnvironmentMgrMidTier">
+    <ResourceLink global="sas/jdbc/SharedServices" name="jdbc/SASAPP" type="javax.sql.DataSource"/>
+    <ResourceLink global="sas/jdbc/VDBService" name="jdbc/VDBService" type="javax.sql.DataSource"/>
+    <ResourceLink global="sas/jms/QueueConnectionFactory" name="jms/QueueConnectionFactory" type="jakarta.jms.ConnectionFactory"/>
+    <ResourceLink global="sas/jms/AlertQueue" name="jms/AlertQueue" type="jakarta.jms.Queue"/>
+</Context>

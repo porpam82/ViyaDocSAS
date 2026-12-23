@@ -1,0 +1,11 @@
+<Context docBase="../sas_webapps/sas.wip.soapservices.war" path="/SASWIPSoapServices">
+    <ResourceLink global="sas/jdbc/SharedServices" name="jdbc/SASAPP" type="javax.sql.DataSource"/>
+	<ResourceLink global="sas/jms/TopicConnectionFactory" name="jms/TopicConnectionFactory" type="jakarta.jms.ConnectionFactory"/>
+	<ResourceLink global="sas/jms/SASPublishedEventTopic" name="jms/SASPublishedEventTopic" type="jakarta.jms.Topic"/>
+	
+	<ResourceLink global="sas/jms/scheduler.pip.resultsQueue" name="sas/jms/scheduler.pip.resultsQueue" type="jakarta.jms.Queue"/>
+	<ResourceLink global="sas/jms/scheduler.pip.outputQueue" name="sas/jms/scheduler.pip.outputQueue" type="jakarta.jms.Queue"/>
+	<ResourceLink global="sas/jms/scheduler.pip.jobQueue" name="sas/jms/scheduler.pip.jobQueue" type="jakarta.jms.Queue"/>
+	<ResourceLink global="sas/jms/scheduler.pip.broadcastTopic" name="sas/jms/scheduler.pip.broadcastTopic" type="jakarta.jms.Topic"/>	
+</Context>
+

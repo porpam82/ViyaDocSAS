@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserService 
+    xmlns="urn:sas:UserService" 
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" 
+    credentialbase="" 
+    domain="" 
+    groupbase="" 
+    personbase="" 
+    xsi:schemaLocation="urn:sas:UserService com_sas_services_user_UserService_9_2_0_0.xsd">
+
+    <Profile 
+        Application="SAS" 
+        class="com.sas.preferences.SASProfile" 
+        filter="" 
+        type="" 
+        url="omi://sasserver01.engage.sas.com:8561"/>
+        
+</UserService>
+

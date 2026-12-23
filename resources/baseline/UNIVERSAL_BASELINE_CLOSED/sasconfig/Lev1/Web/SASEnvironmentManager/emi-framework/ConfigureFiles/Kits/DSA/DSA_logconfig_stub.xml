@@ -1,0 +1,19 @@
+   <logger name="Audit.Data.Dataset" additivity="false">
+    <appender-ref ref="AuditLibraryFile"/>
+    <level value="Trace"/>
+   </logger>
+
+   <appender name="AuditLibraryFile" class="FileAppender">
+    <param name="Append" value="true"/>
+    <param name="ImmediateFlush" value="true"/>
+    <param name="FileNamePattern" value="<levelroot>/SASApp/WorkspaceServer/Logs/Audit.Library_server_%d_%S{hostname}_%S{pid}.log"/>
+    <layout>
+       <param name="ConversionPattern"
+          value="Datetime=%d{yyyyMMdd'T'HHmmssZ} Userid=%u Action=%E{Audit.Dataset.Action}
+          Status=%E{Audit.Dataset.Status} Libref=%E{Audit.Dataset.Libref}
+          Engine=%E{Audit.Dataset.Engine} Member=%E{Audit.Dataset.Member}
+          NewMember=%E{Audit.Dataset.NewMember} MemberType=%E{Audit.Dataset.Memtype}
+          OpenMode=%E{Audit.Dataset.Openmode} Path=%E{Audit.Dataset.Path}
+          Sysrc=%E{Audit.Dataset.Sysrc} Sysmsg=  %E{Audit.Dataset.Sysmsg}"/>
+    </layout>
+   </appender>

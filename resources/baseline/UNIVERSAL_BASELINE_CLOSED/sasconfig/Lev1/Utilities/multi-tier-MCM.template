@@ -1,0 +1,61 @@
+# SAS CONFIGURATION DIRECTORY (E.G. /opt/SAS/94/production/config/Lev1)
+# if you have unique SAS CONFIGURATION directories in your TIERED deployment, you 
+#   can remove the SASCONFIG variable definition and then provide the absolute
+#   path to your SAS CONFIGURATION directory on a TIER by TIER basis 
+SASCONFIG=<SAS CONFIGURATION DIRECTORY>
+
+# SAS INSTALLER USERID
+# if you have unique SAS INSTALLER userids in your TIERED deployment, you 
+#   can remove the SASINST variable definition and then provide the unique
+#   SAS INSTALLER userids on a TIER by TIER basis 
+SASINST=<SAS INSTALLER USERID>
+    
+# START IDENTIFY TIER DETAILS IN THEIR STARTUP ORDER (METADATA, COMPUTE, MIDTIER)
+TIERNAME[1]='Metadata'
+TIERINST[1]="${SASINST}"
+TIERHOST[1]="<hostname for tier>"
+TIERSTAR[1]="${SASCONFIG}/sas.servers start"
+TIERSTOP[1]="${SASCONFIG}/sas.servers stop"
+TIERREST[1]="${SASCONFIG}/sas.servers restart"
+TIERSTAT[1]="${SASCONFIG}/sas.servers status"
+TIERSTAS[1]='is NOT up'
+TIERSTOS[1]='is UP'
+
+TIERNAME[2]='Compute'
+TIERINST[2]="${SASINST}"
+TIERHOST[2]="<hostname for tier>"
+TIERSTAR[2]="${SASCONFIG}/sas.servers start"
+TIERSTOP[2]="${SASCONFIG}/sas.servers stop"
+TIERREST[2]="${SASCONFIG}/sas.servers restart"
+TIERSTAT[2]="${SASCONFIG}/sas.servers status"
+TIERSTAS[2]='is NOT up'
+TIERSTOS[2]='is UP'
+    
+TIERNAME[3]='Midtier'
+TIERINST[3]="${SASINST}"
+TIERHOST[3]="<hostname for tier>"
+TIERSTAR[3]="${SASCONFIG}/sas.servers start"
+TIERSTOP[3]="${SASCONFIG}/sas.servers stop"
+TIERREST[3]="${SASCONFIG}/sas.servers restart"
+TIERSTAT[3]="${SASCONFIG}/sas.servers status"
+TIERSTAS[3]='is NOT up'
+TIERSTOS[3]='is UP'
+# END IDENTIFY TIER DETAILS IN THEIR STARTUP ORDER (METADATA, COMPUTE, MIDTIER)
+
+# NUMBER OF TIERS 
+MAXTIERS=3
+
+# NUMBER OF RETRIES
+MAXRETRY=60
+
+# SLEEP INTERVAL IN SECONDS PER RETRY
+SLEEP=5
+ 
+# STATUS REPORT ROOT DIRECTORY (default is /tmp unless otherwise specified)
+STATUSROOT=/tmp
+
+# offset in hours that is used to trim centralized log files 
+TRIMOFFSET=1
+
+# SAS ADMINISTRATOR EMAIL ADDRESSES
+SASADMIN="<ADDRESS1 ADDRESS2 ADDRESSN>"  

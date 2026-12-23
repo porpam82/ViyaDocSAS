@@ -1,0 +1,6 @@
+#Properties file updated on: Tue Apr 01 15:42:00 EST 2003  !!!!! DO NOT EDIT !!!!!!!
+#Tue Apr 01 15:42:00 EST 2003
+Name=SASAdmin
+port=@iomsrv.metadatasrv.port@
+host=@iomsrv.metadatasrv.host@
+authenticationdomain=@sasmc.metadatasrv.authdomain@

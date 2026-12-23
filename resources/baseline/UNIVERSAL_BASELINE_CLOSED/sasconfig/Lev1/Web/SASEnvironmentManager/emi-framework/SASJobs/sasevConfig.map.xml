@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="windows-1252"?>                                   
+<!-- ############################################################ -->           
+<!-- Build Version: 2014-04-28T09:00                              -->           
+<!-- ############################################################ -->           
+<SXLEMAP name="Environment Manager Config Settings" version="2.1">              
+                                                                                
+    <NAMESPACES count="0"/>                                                     
+                                                                                
+    <!-- ############################################################ -->       
+    <TABLE description="setting" name="setting">                                
+        <TABLE-PATH syntax="XPath">/application/setting</TABLE-PATH>            
+                                                                                
+        <COLUMN class="ORDINAL" name="application_ORDINAL">                     
+            <INCREMENT-PATH beginend="BEGIN" syntax="XPath">/application</INCREMENT-PATH>                                                                       
+            <TYPE>numeric</TYPE>                                                                                                                                
+            <DATATYPE>integer</DATATYPE>                                                                                                                        
+        </COLUMN>                                                                                                                                               
+                                                                                                                                                                
+        <COLUMN class="ORDINAL" name="setting_ORDINAL">                                                                                                         
+            <INCREMENT-PATH beginend="BEGIN" syntax="XPath">/application/setting</INCREMENT-PATH>                                                               
+            <TYPE>numeric</TYPE>                                                                                                                                
+            <DATATYPE>integer</DATATYPE>                                                                                                                        
+        </COLUMN>                                                                                                                                               
+                                                                                                                                                                
+        <COLUMN name="key">                                                                                                                                     
+            <PATH syntax="XPath">/application/setting/key</PATH>                                                                                                
+            <TYPE>character</TYPE>                                                                                                                              
+            <DATATYPE>string</DATATYPE>                                                                                                                         
+            <LENGTH>50</LENGTH>                                                                                                                                 
+        </COLUMN>                                                                                                                                               
+                                                                                                                                                                
+        <COLUMN name="value">                                                                                                                                   
+            <PATH syntax="XPath">/application/setting/value</PATH>                                                                                              
+            <TYPE>character</TYPE>                                                                                                                              
+            <DATATYPE>string</DATATYPE>                                                                                                                         
+            <LENGTH>200</LENGTH>                                                                                                                                
+        </COLUMN>                                                                                                                                               
+                                                                                                                                                                
+    </TABLE>                                                                                                                                                    
+                                                                                                                                                                
+</SXLEMAP>                                                                                                                                                      

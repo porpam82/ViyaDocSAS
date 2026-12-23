@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+
+<!-- ############################################################################## 
+	 Copyright (c) 2013-2025, SAS Institute Inc., Cary, NC, USA. All Rights Reserved. 
+     ############################################################################## -->
+
+<project name="AppServer Tasks">
+	<taskdef resource="net/sf/antcontrib/antlib.xml" />
+	
+	<if>
+		<not><isset property="appserver.tasks.initialized"/></not>
+		<then>	
+			<echo>Initializing AppServer Tasks...</echo>			
+			<var name="install.appserver.dir" value="${install.cfgwizard.utilities.dir}/AppServer"/>
+			<echo>install.appserver.dir=${install.appserver.dir}</echo>
+				
+			<path id="appserver.task.classpath">		
+				<fileset dir="${install.appserver.dir}/lib" includes="*.jar"/>
+				<pathelement location="${install.appserver.dir}/Source/Groovy"/>
+				<pathelement location="${install.appserver.dir}/Source/Ant"/>
+				<pathelement location="${install.appserver.dir}/Source/Config/${webappsrv.container.type}"/>
+			</path>
+			
+			<property name="appserver.task.classpath.property" refid="appserver.task.classpath"/>
+			<echo>appserver.task.classpath=${appserver.task.classpath.property}</echo>
+			<var name="appserver.task.classpath.property" unset="true"/>
+			
+			<taskdef resource="webserver_tasks.properties" classpathref="appserver.task.classpath"/>			
+			<echo>Successfully initialized WebServer Tasks!</echo>
+			<var name="webserver.tasks.initialized" value="true"/>
+		</then>
+	</if>	
+</project>

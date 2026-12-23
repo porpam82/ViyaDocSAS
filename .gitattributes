@@ -1,0 +1,2 @@
+# The approved physical baseline must retain exact bytes, including CRLF files.
+resources/baseline/** -diff

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Configuration>
+    <Appenders>
+        <Console name="SAS_CONSOLE" target="SYSTEM_OUT">
+            <PatternLayout pattern="%d [%t] %-5p [%u] %c - %m%n"/>
+        </Console>
+        <File name="SAS_FILE" fileName="${sys:config.lev.web.appserver.logs.dir}/SASThemeContentService5.4.log" append="true">
+            <PatternLayout pattern="%d [%t] %-5p [%u] %c - %m%n"/>
+        </File>
+    </Appenders>
+    <Loggers>
+	    <Logger additivity="false" name="com.sas.themecontent" level="INFO">
+	        <AppenderRef ref="SAS_CONSOLE"/>
+	        <AppenderRef ref="SAS_FILE"/>
+	    </Logger>
+	    <Logger additivity="false" name="com.sas.themecontent.model" level="INFO">
+	        <AppenderRef ref="SAS_CONSOLE"/>
+	        <AppenderRef ref="SAS_FILE"/>
+	    </Logger>
+        <Root level="ERROR">
+            <AppenderRef ref="SAS_CONSOLE"/>
+            <AppenderRef ref="SAS_FILE"/>
+        </Root>
+    </Loggers>
+</Configuration>

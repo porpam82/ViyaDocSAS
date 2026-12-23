@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE log4j:configuration SYSTEM "log4j.dtd">
+<log4j:configuration xmlns:log4j='http://jakarta.apache.org/log4j/'>
+
+    <appender class="org.apache.log4j.ConsoleAppender" name="CONSOLE">
+    	<param name="encoding" value="UTF-8" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value=" [DESIGNER   ] %-5p [%t] %d{ISO8601} [%s:%u] %c{4} - %m%n" />
+        </layout>
+    </appender>
+
+
+    <appender class="org.apache.log4j.FileAppender" name="FILE">
+    	<param name="encoding" value="UTF-8" />
+        <param name="append" value="true" />
+        <param name="file" value="/opt/mis/sas/sasconfig/Lev1/Web/Logs/SASVisualAnalyticsDesigner6.1.log" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value=" [DESIGNER   ] %-5p [%t] %d{ISO8601} [%s:%u] %c - %m%n" />
+        </layout>
+    </appender>
+
+
+    <!-- DVL changed to rolling file appender -->
+    <appender class="org.apache.log4j.DailyRollingFileAppender" name="SAS_LASR_COMMANDS_FILE">
+    	<param name="encoding" value="UTF-8" />    
+    	<param name="datePattern" value="'.'yyyy-MM-dd" />
+        <param name="append" value="true" />
+        <param name="file" value="/opt/mis/sas/sasconfig/Lev1/Web/Logs/SASVisualAnalyticsDesigner6.1_LASRActions.log" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value="%d SASVisualAnalyticsDesigner [%u] %m%n"/>
+        </layout>
+    </appender>
+
+    <!-- logging contexts -->
+
+    <!-- com.sas and com.sas.* go to SAS_FILE and SAS_CONSOLE at WARN -->
+    
+    <!-- Uncomment to log lar commands; use a unique file name in the related appender to better isolate commands -->
+    <category additivity="false" name="com.sas.lasr.command"> 
+        <level value="DEBUG"/> 
+        <appender-ref ref="SAS_LASR_COMMANDS_FILE"/> 
+    </category>
+    <!-- --> 
+    
+    <category additivity="false" name="com.sas">
+        <priority value="WARN" />
+        <appender-ref ref="FILE" />
+        <appender-ref ref="CONSOLE" />
+    </category>
+
+    <root>
+        <priority value="WARN" />
+        <appender-ref ref="CONSOLE" />
+        <appender-ref ref="FILE" />
+    </root>
+
+</log4j:configuration>

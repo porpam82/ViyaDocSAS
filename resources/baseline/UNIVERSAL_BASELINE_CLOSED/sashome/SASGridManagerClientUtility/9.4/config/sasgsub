@@ -1,0 +1,24 @@
+#!/bin/sh -p
+#***************************************************************************/
+#*                                                                         */
+#*                   SASGSUB Execution Script                              */
+#*                                                                         */
+#***************************************************************************/
+
+if [ -f `dirname $0`/../../../level_env.sh ]; then
+   . `dirname $0`/../../../level_env.sh
+fi
+
+JAVA_HOME=@grdcsasgsub.jre.dir@
+export JAVA_HOME
+
+LD_LIBRARY_PATH=$JAVA_HOME/lib/i386/server:$JAVA_HOME/lib/i386:@tkgrid.install.dir@/sasexe:$LD_LIBRARY_PATH
+export LD_LIBRARY_PATH
+
+if [  "@securestrong.module.path@" != "" ] ; then
+  LD_LIBRARY_PATH=@securestrong.module.path@:$LD_LIBRARY_PATH
+  export LD_LIBRARY_PATH
+fi
+
+
+@tkgrid.install.dir@/utilities/bin/sasgsub -GRIDCONFIG @grdcsasgsub.config.dir@/sasgsub.cfg "$@"

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Configuration>
+	<Appenders>
+	    <Console name="SAS_CONSOLE"  target="SYSTEM_OUT">
+	       <PatternLayout pattern="%-5p [%t] - %m%n"/>
+	    </Console>
+      <File name="SAS_FILE" fileName="${sys:config.lev.web.appserver.logs.dir}/SASContentServer9.4.log" append="true">
+          <PatternLayout pattern="%d [%t] %-5p %c - %m%n"/>
+      </File>
+	    <!-- A time/date based rolling appender
+	    <RollingFile name="SAS_FILE" fileName="${sys:config.lev.web.appserver.logs.dir}/SASContentServer9.4.log" filePattern="${sys:config.lev.web.appserver.logs.dir}/SASContentServer9.4.log.%d{yyyy-MM-dd}" append="true">
+	       <PatternLayout pattern="%-5p %d{ISO8601} [%t] - %m%n"/>
+	     </RollingFile>
+	     -->
+     </Appenders>
+     <Loggers>
+	     <Logger additivity="false" name="com.sas" level="WARN">
+	             <AppenderRef ref="SAS_CONSOLE"/>
+	             <AppenderRef ref="SAS_FILE"/>
+	     </Logger>
+	     <Logger additivity="false" name="com.sas.contentserver" level="INFO">
+	             <AppenderRef ref="SAS_CONSOLE"/>
+	             <AppenderRef ref="SAS_FILE"/>
+	     </Logger>
+	     <Logger additivity="false" name="org.apache.jackrabbit" level="INFO">
+	             <AppenderRef ref="SAS_CONSOLE"/>
+	             <AppenderRef ref="SAS_FILE"/>
+	     </Logger>
+	     <Logger additivity="false" name="org.springframework" level="INFO">
+	             <AppenderRef ref="SAS_CONSOLE"/>
+	             <AppenderRef ref="SAS_FILE"/>
+	     </Logger>
+	     <Root level="ERROR">
+	             <AppenderRef ref="SAS_CONSOLE"/>
+	             <AppenderRef ref="SAS_FILE"/>
+	     </Root>
+	 </Loggers>
+</Configuration>

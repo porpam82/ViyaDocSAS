@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+
+<AlertDefinitionsResponse>
+    <Status>Success</Status>
+	
+<!-- LOG TRACKING ALERTS -->
+		
+<!-- AVAILABILITY ALERTS -->
+    
+    <AlertDefinition name="SAS Grid Manager - Availability" description="Availability: SAS Grid Manager Plugin" parent="0" priority="3" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="true" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Grid Manager"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Availability"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+
+<!-- GRID MANAGER ALERTS -->
+
+    <AlertDefinition name="SASGrid CPU Utilization (ut) &gt;95" description="SASGrid CPU Utilization (ut) &gt; 95%. Indication of a CPU constrained machine or excessive workload" 
+                     priority="2" enabled="true" active="true" frequency="2" count="12" range="3600" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Grid Manager"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.95" thresholdComparator="&gt;" thresholdMetric="CPU Utilization (ut)"/>
+    </AlertDefinition>
+    
+     <AlertDefinition name="SASGrid CPU Utilization (ut) &gt;95" description="SASGrid CPU Utilization (ut) &gt; 95%. Indication of a CPU constrained machine or excessive workload" 
+                     priority="2" enabled="true" active="true" frequency="2" count="12" range="3600" 
+                     willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Grid Manager Host"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.95" thresholdComparator="&gt;" thresholdMetric="CPU Utilization (ut)"/>
+    </AlertDefinition>   
+</AlertDefinitionsResponse>

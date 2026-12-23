@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+
+<!-- NOTE: This format is subject to change without notice! -->
+
+<!-- This file defines the services installed on this server by default. -->
+
+<!-- ############################################################################## 
+	 Copyright (c) 2013-2025, SAS Institute Inc., Cary, NC, USA. All Rights Reserved. 
+     ############################################################################## -->
+
+<Services version="1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="http://www.sas.com/xml/schema/dpro/services-1.5.xsd">
+
+   <ExternalProcessService name="Java">
+      <command><![CDATA[@java.jre.command@]]></command>
+   </ExternalProcessService>
+
+</Services>

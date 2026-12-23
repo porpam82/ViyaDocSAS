@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ############################################################################## 
+	 Copyright (c) 2013-2026, SAS Institute Inc., Cary, NC, USA. All Rights Reserved. 
+     ############################################################################## -->
+<Configuration status="WARN">
+  <Appenders>
+    <RollingFile 
+				name="FILE" 
+				fileName="${sys:catalina.base}/logs/server.log"
+				filePattern="${sys:catalina.base}/logs/$${date:yyyy-MM}/app-%d{MM-dd-yyyy}-%i.log.gz"
+				append="true"
+				immediateFlush="true">
+        <PatternLayout>
+            <Pattern>%d %-5p (%t) [%c] %m%n</Pattern>
+        </PatternLayout>
+        <Policies>
+            <SizeBasedTriggeringPolicy size="10 MB"/>
+        </Policies>
+    </RollingFile>
+    <Console name="CONSOLE" target="SYSTEM_OUT">
+      <PatternLayout pattern="%d{ABSOLUTE} | %-5p | [%c{1}] | %m%n"/>
+    </Console>
+  </Appenders>
+  <Loggers>
+    <Logger name="com.atomikos" level="error" additivity="false">
+	  <AppenderRef ref="FILE"/>
+      <AppenderRef ref="CONSOLE"/>
+    </Logger>
+	<Logger name="org.apache.catalina" level="info" additivity="false">
+	  <AppenderRef ref="FILE"/>
+      <AppenderRef ref="CONSOLE"/>
+    </Logger>
+	<Logger name="org.apache.commons.digester" level="info" additivity="false">
+	  <AppenderRef ref="FILE"/>
+      <AppenderRef ref="CONSOLE"/>
+    </Logger>
+	<Logger name="org.apache.jackrabbit.core" level="info" additivity="false">
+	  <AppenderRef ref="FILE"/>
+      <AppenderRef ref="CONSOLE"/>
+    </Logger>
+	<Logger name="org.apache.tomcat.util" level="info" additivity="false">
+	  <AppenderRef ref="FILE"/>
+      <AppenderRef ref="CONSOLE"/>
+    </Logger>
+	<Logger name="org.jasig.cas.services.DefaultServicesManagerImpl" level="warn" additivity="false">
+	  <AppenderRef ref="FILE"/>
+      <AppenderRef ref="CONSOLE"/>
+    </Logger>
+	<Logger name="org.jasig.cas.ticket.registry.support.DefaultTicketRegistryCleaner" level="warn" additivity="false">
+	  <AppenderRef ref="FILE"/>
+      <AppenderRef ref="CONSOLE"/>
+    </Logger>
+	<Logger name="org.jgroups" level="error" additivity="false">
+	  <AppenderRef ref="FILE"/>
+      <AppenderRef ref="CONSOLE"/>
+    </Logger>
+	<Logger additivity="false" name="org.springframework.context.support.PostProcessorRegistrationDelegate$BeanPostProcessorChecker" level="ERROR">
+      <AppenderRef ref="FILE"/>
+      <AppenderRef ref="CONSOLE"/>
+	</Logger> 
+	<Logger name="org.apache.tomcat.util.scan" level="error" additivity="false">
+	  <AppenderRef ref="FILE"/>
+	  <AppenderRef ref="CONSOLE"/>
+	</Logger> 
+    <Root level="warn">
+      <AppenderRef ref="FILE"/>
+	  <AppenderRef ref="CONSOLE"/>
+    </Root>
+  </Loggers>
+</Configuration>

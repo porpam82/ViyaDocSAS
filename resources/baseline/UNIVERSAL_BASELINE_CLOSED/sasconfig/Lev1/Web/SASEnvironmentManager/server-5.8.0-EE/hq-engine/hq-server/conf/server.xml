@@ -1,0 +1,47 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Server port="${base.shutdown.port}" shutdown="SHUTDOWN">
+
+  <Listener className="org.apache.catalina.core.ThreadLocalLeakPreventionListener" />
+  <Listener className="org.apache.catalina.core.JreMemoryLeakPreventionListener" />
+  <Listener className="org.apache.catalina.mbeans.GlobalResourcesLifecycleListener" />
+
+  <GlobalNamingResources>
+  </GlobalNamingResources>
+
+  <Service name="Catalina">
+  
+    <Executor name="tomcatThreadPool" namePrefix="tomcat-http--"
+            maxThreads="${tomcat.maxthreads}" minSpareThreads="${tomcat.minsparethreads}"/>
+            
+	<Connector port="${server.webapp.port}" executor="tomcatThreadPool" maxHttpHeaderSize="8192"
+         protocol="org.apache.coyote.http11.Http11NioProtocol"
+         enableLookups="false" redirectPort="${server.webapp.secure.port}" acceptCount="100"
+         connectionTimeout="20000" disableUploadTimeout="true" compression="on"
+         compressableMimeType="text/html,text/xml,text/plain,text/css,text/javascript"
+         URIEncoding="UTF-8"/>
+         
+    <Connector port="${server.webapp.secure.port}" 
+          executor="tomcatThreadPool" maxHttpHeaderSize="8192"
+         protocol="org.hyperic.bootstrap.Http11NioProtocolExt" SSLEnabled="true"
+         scheme="https" secure="true"  
+         URIEncoding="UTF-8">
+     <SSLHostConfig  sslProtocol="TLS" protocols="TLSv1.2,TLSv1.3"
+         certificateVerification="none"
+         ciphers="TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_AES_128_CCM_SHA256,TLS_AES_128_CCM_8_SHA256,TLS_AES_128_GCM_SHA256,TLS_CHACHA20_POLY1305_SHA256,TLS_AES_256_GCM_SHA384">
+     <Certificate
+      certificateKeystoreFile="${server.keystore.path}"
+      
+      type="RSA"
+      />
+    </SSLHostConfig>
+    </Connector>
+
+    <Engine name="Catalina" defaultHost="localhost">
+    
+      <Host name="localhost"  appBase="webapps"
+            unpackWARs="true" autoDeploy="true" deployOnStartup="true" deployXML="true">
+        <Valve className="org.apache.catalina.valves.ErrorReportValve" showReport="false" showServerInfo="false" />
+      </Host>
+    </Engine>
+  </Service>
+</Server>

@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<project name="New Theme Generator"  basedir="." >
+
+   <!-- We aren't going to be building a full scale UI tool for managing theme extensions in 9.x.
+        This is a quick-n-dirty script that I've been using locally which at least helps take some
+		of the burden off of creating a base new theme.
+	-->
+   
+
+   <target name="_init">
+ 	<property name="themeExtensions.dir" value="${themeextension.home}"/>
+ 	<property name="themeResources.dir" value="${sas.home}/SASWebApplicationThemes/9.49/Static/tars/sas.themeresources"/>
+	<property name="noPalette.dir" value="${themeExtensions.dir}/support/NoPalette"/>
+
+   	<!-- Only create keepColorPalette property if useColorPalette is true -->
+	<condition property="keepColorPalette">
+	  <matches pattern="true" string="${useColorPalette}"/>
+	</condition>
+   	
+   </target>
+   
+   
+   <target name="CreateNewTheme" depends="_init">
+	<available file="${themeExtensions.dir}/themes/${themeName}" type="dir" property="theme.exists"/>
+
+	<!-- could realy use ant-contrib conditionals here -->
+	<antcall target="_ThemeAlreadyExists"/>
+	<antcall target="_SeedThemeContent"/>
+  </target>
+
+   <target name="_ThemeAlreadyExists" if="theme.exists">
+	<echo/>
+	<echo>** A custom theme by the name of ${themeName}  **</echo>
+	<echo>** already exists.  Cancelling.                **</echo>
+	<echo/>
+   </target>
+   
+   <target name="_SeedThemeContent" unless="theme.exists" depends="_init">
+
+ 	<property name="new.theme.dir" value="${themeExtensions.dir}/themes/${themeName}"/> 	
+
+  	<echo> ** Creating ${themeName}...  **</echo>
+
+	<mkdir dir="${new.theme.dir}"/>
+
+	<!-- copy images and templates from default theme into new theme -->
+	<copy todir="${new.theme.dir}\themes\${themeName}">
+	    <fileset dir="${themeResources.dir}\themes\default"/>
+     </copy>
+
+   	<!-- Create an empty custom.stylesheet for any css overrides to live in -->
+	<mkdir dir="${new.theme.dir}/themes/${themeName}/styles"/>
+   	<echo file="${new.theme.dir}/themes/${themeName}/styles/custom.css" message=""/>   	
+
+   	<!-- create stylesheet context files for new theme (based on default) -->
+	<copy todir="${new.theme.dir}\Velocity\Stylesheets">
+	    <fileset dir="${themeResources.dir}\Velocity\Stylesheets">
+	       <include name="**/*default*.v*"/>
+	    </fileset>
+	    <filtermapper>
+  		<replacestring from="default" to="${themeName}"/>
+	    </filtermapper>	    
+	</copy>
+   	
+   	<antcall target="_RemoveColorPaletteReferences"/>
+   	
+	<!-- create theme descriptor context files for new theme (based on default) -->
+	<copy todir="${new.theme.dir}\Velocity\ThemeDescriptors">
+	    <fileset dir="${themeResources.dir}\Velocity\ThemeDescriptors">
+	       <include name="**/*default*.v*"/>
+	    </fileset>
+	    <filtermapper>
+  		<replacestring from="default" to="${themeName}"/>
+	    </filtermapper>	    
+	</copy>
+	<antcall target="_ReplaceThemeDescriptorProperties"/>
+	
+	<!-- Copy theme descriptor templates over to theme extension to allow adding of stylesheets, altering
+	     images, etc... -->
+    <copy todir="${new.theme.dir}\Velocity\ThemeDescriptors\custom\${themeName}">
+       <fileset dir="${themeResources.dir}\Velocity\ThemeDescriptors">
+          <include name="*.vtl"/>
+          <exclude name="jboss-web.vtl"/>
+       </fileset>
+    </copy>	     
+	
+	<antcall target="_CreateMetadataTools"/>
+	
+	<echo/>
+	<echo/>
+	<echo>** A baseline ${themeName} theme has been created **</echo>
+	<echo>** You may now proceed to altering the theme to  **</echo>
+	<echo>** fit the desired look.                         **</echo>	
+	<echo/>
+	<echo/>
+
+  </target>
+
+	<!-- The internal default theme uses a color palette(good or bad?). 
+	     We've decided that this is probably not the easiest thing to 
+	     generate a custom theme from so we are now going to munge
+	     the newly created theme to remove the palette bits, unless
+	     instructed not to by exec arg.
+	     
+	     This is done by using the files in SASThemeExtensions/support/NoPalette
+	     which get created during config and contain the intermediate
+	     files which have resolved all the palette tokens.
+	 -->
+	<target name="_RemoveColorPaletteReferences" unless="keepColorPalette">
+		<!-- If we had access to ant-contrib and/or BSF or javax ant scripting
+		     engines this would be easier to automate rather than using
+		     hardcoded copies which are fragile when it comes to new context
+		     files getting added to the system.
+		     At 9.2 we are already almost at expedite so have to minize risk
+		     which means not trying to get those added to NewTheme.
+		     
+		     So for now we'll hardcode the context files to copy and where to.
+		     Post 9.2 we really should try and address this by scanning the 
+		     context files in the newly created theme and looking for matches
+		     in the support/NoPalette dir.
+	    -->
+		<copy file="${noPalette.dir}/components.default.vtl" tofile="${new.theme.dir}/Velocity/Stylesheets/Components/contexts/themes/${themeName}/components.${themeName}.vtl" overwrite="true"/>
+
+		<copy file="${noPalette.dir}/sasStyle.default.vtl" tofile="${new.theme.dir}/Velocity/Stylesheets/Common/contexts/themes/${themeName}/sasStyle.${themeName}.vtl" overwrite="true"/>		
+		<copy file="${noPalette.dir}/portal.default.vtl" tofile="${new.theme.dir}/Velocity/Stylesheets/Common/contexts/themes/${themeName}/portal.${themeName}.vtl" overwrite="true"/>
+		<copy file="${noPalette.dir}/sasScorecard.default.vtl" tofile="${new.theme.dir}/Velocity/Stylesheets/Common/contexts/themes/${themeName}/sasScorecard.${themeName}.vtl" overwrite="true"/>
+		
+		<copy file="${noPalette.dir}/wrs.default.vtl" tofile="${new.theme.dir}/Velocity/Stylesheets/WRS/contexts/themes/${themeName}/wrs.${themeName}.vtl" overwrite="true"/>		
+	
+	
+   </target>
+  
+  <target name="_CreateMetadataTools">
+	  <mkdir dir="${new.theme.dir}\MetadataTools"/>
+      <copy todir="${new.theme.dir}\MetadataTools">
+           <fileset dir="${themeExtensions.dir}\MetadataTools"/>
+		   <filterset>
+              <filter  value="${themeName}"/>
+           </filterset>
+      </copy>
+  </target>
+  
+  <!-- The theme descriptor property file which we copied from default
+       contains property values specific to the default theme. Try and
+       reset those to some default values for the new theme
+       
+       WARNING: Currently this only works with theme names with no spaces
+       because archive name and context root shouldn't have spaces.
+   -->
+  <target name="_ReplaceThemeDescriptorProperties">
+	<replaceregexp byline="true">
+	  <regexp pattern="theme_name=(.*)"/>
+	  <substitution expression="theme_name=${themeName}"/>
+	  <fileset dir="${new.theme.dir}\Velocity\ThemeDescriptors\contexts">
+	   	<include name="*.vctxt"/>
+	  </fileset>
+ 	</replaceregexp>
+
+	<replaceregexp byline="true">
+	  <regexp pattern="theme_displayName=(.*)"/>
+	  <substitution expression="theme_displayName=${themeName}"/>
+	  <fileset dir="${new.theme.dir}\Velocity\ThemeDescriptors\contexts">
+	   	<include name="*.vctxt"/>
+	  </fileset>
+ 	</replaceregexp>
+
+
+	<replaceregexp byline="true">
+	  <regexp pattern="theme_contextRoot=(.*)"/>
+	  <substitution expression="theme_contextRoot=SASTheme_${themeName}"/>
+	  <fileset dir="${new.theme.dir}\Velocity\ThemeDescriptors\contexts">
+	   	<include name="*.vctxt"/>
+	  </fileset>
+ 	</replaceregexp>
+
+
+	<replaceregexp byline="true">
+	  <regexp pattern="theme_archiveName=(.*)"/>
+	  <substitution expression="theme_archiveName=sas.theme.${themeName}"/>
+	  <fileset dir="${new.theme.dir}\Velocity\ThemeDescriptors\contexts">
+	   	<include name="*.vctxt"/>
+	  </fileset>
+ 	</replaceregexp>
+  </target>
+  
+
+  
+</project>
+

@@ -1,0 +1,52 @@
+<?xml version="1.0"?>
+<log4sas:configuration xmlns:log4sas="http://www.sas.com/rnd/Log4SAS/">
+
+   <appender name="LOG" class="FileAppender">
+      <param name="FileNamePattern" value="/opt/sas/sasconfig/Lev1/Applications/GridAdminUtility/Logs/sas-grid-cli_%d_%S{hostname}_%S{pid}.log"/>
+      <param name="Append" value="false"/>
+      <param name="ImmediateFlush" value="true" />
+      <layout>
+         <param name="HeaderPattern"     value="Host: '%S{hostname}', OS: '%S{os_family}', Release: '%S{os_release}', SAS Version: '%S{sup_ver_long2}', Command: '%S{startup_cmd}'"/>
+         <param name="ConversionPattern" value="%d %-5p [%t] %c (%F:%L) - %m"/>
+      </layout>
+   </appender>
+
+   <!-- ***************************************************************** -->
+   <!--                      Console Appenders                            -->
+   <!--                                                                   -->
+   <!-- The two console appenders work together to display log message to -->
+   <!-- STDOUT. One appender takes INFO messages and outputs              -->
+   <!-- them as they are passed to the appender. The other appender takes -->
+   <!-- all other levels and prepends the level to the message.           -->
+   <!-- ***************************************************************** -->
+   <appender name="cons1" class="ConsoleAppender">
+     <param name="ImmediateFlush" value="true"/>
+     <layout>
+       <param name="ConversionPattern" value="%d %m"/>
+     </layout>
+     <filter class="LevelMatchFilter">
+       <param name="LevelToMatch" value="info"/>
+       <param name="AcceptOnMatch" value="true"/>
+     </filter>
+     <filter class="DenyAllFilter"/>
+   </appender>
+
+   <appender name="cons2" class="ConsoleAppender">
+     <param name="ImmediateFlush" value="true"/>
+     <layout>
+       <param name="ConversionPattern" value="%d %6p: %m"/>
+     </layout>
+     <filter class="LevelMatchFilter">
+       <param name="LevelToMatch" value="info"/>
+       <param name="AcceptOnMatch" value="false"/>
+     </filter>
+   </appender>
+
+   <root>
+      <level value="info" />
+      <appender-ref ref="cons1"/>
+      <appender-ref ref="cons2"/>
+      <appender-ref ref="LOG"/>
+   </root>
+
+</log4sas:configuration>

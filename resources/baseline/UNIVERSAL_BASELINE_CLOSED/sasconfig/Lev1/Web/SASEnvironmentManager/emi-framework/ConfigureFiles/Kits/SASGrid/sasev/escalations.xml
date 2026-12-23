@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+
+<EscalationsResponse>
+    <Status>Success</Status>
+    <Escalation name="Low" description="" pauseAllowed="false" notifyAll="false" repeat="false">
+        <Action actionType="EmailAction" wait="0" sms="false" notifyType="users">
+            <Notify name="Operations Role"/>
+        </Action>
+    </Escalation>
+	
+	<Escalation name="Medium" description="" pauseAllowed="false" notifyAll="false" repeat="false">
+        <Action actionType="EmailAction" wait="0" sms="false" notifyType="users">
+            <Notify name="Operations Role"/>
+        </Action>
+    </Escalation>
+	
+	<Escalation name="High" description="" pauseAllowed="false" notifyAll="false" repeat="false">
+        <Action actionType="EmailAction" wait="0" sms="false" notifyType="roles">
+            <Notify name="Operations Role"/>
+        </Action>
+    </Escalation>
+	
+    <Escalation name="Default Escalation" description="This is an Escalation Scheme created by HQ that performs no actions" pauseAllowed="false" maxPauseTime="300000" notifyAll="false" repeat="false"/>
+</EscalationsResponse>

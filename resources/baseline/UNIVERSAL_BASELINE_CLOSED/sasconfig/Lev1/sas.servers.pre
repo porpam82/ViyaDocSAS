@@ -1,0 +1,1782 @@
+#!/bin/sh
+#
+# sas.servers.pre - start/stop script for SAS preamble servers
+# This script is typically invoked by the main Lev1/sas.servers script, but
+# can be configured to be invoked directly instead.
+#
+#
+LEVELDIR=/opt/sas/sasconfig/Lev1
+SCRIPTDIR=/opt/sas/sasconfig/Lev1/Utilities/script_templates
+SERVERUSER=sasinst
+
+OSTYPE=rhel
+
+#*****
+# Commands passed to the server control scripts
+#*****
+STARTCMD=start
+STOPCMD=stop
+RESTARTCMD=restart
+STATUSCMD=status
+
+#
+# It's possible to run this script standalone, so fill in some main script variables
+#
+if [ -z "$SHOSTNAME" ]; then
+  SHOSTNAME=`hostname | awk -F. '{ printf $1 }' `
+fi
+
+if [ -z "$RETRY_SERIES" ]; then
+  RETRY_SERIES="2 2 2 5 5 5 5 5 5 5 5 5 5 5"
+fi
+
+# Misc SAS server paths and commands - used by the control (start/stop) functions
+
+SGMG_DIR="$LEVELDIR/Grid"
+SGMG_CMD="$SGMG_DIR/sgmg.sh"
+
+WIPDS_DIR="$LEVELDIR/WebInfrastructurePlatformDataServer"
+WIPDS_CMD="$WIPDS_DIR/webinfdsvrc.sh"
+
+FMDBSVRC_DIR="$LEVELDIR/SASFinancialManagementDatabase"
+FMDBSVRC_CMD="$FMDBSVRC_DIR/fmdbsvrc.sh"
+
+EDODBS_DIR="$LEVELDIR/SASEnergyDistributionOptimizationDatabase"
+EDODBS_CMD="$EDODBS_DIR/dstoptsvrc.sh"
+
+CLADBSVRC_DIR="$LEVELDIR/CustomerLinkAnalyticsDataServer"
+CLADBSVRC_CMD="$CLADBSVRC_DIR/cladbsvrc.sh"
+
+DDCFDBSVRC_DIR="$LEVELDIR/ForecastAnalystWorkbenchDataServer"
+DDCFDBSVRC_CMD="$DDCFDBSVRC_DIR/ddcfdbsvrc.sh"
+
+INVTOPTDSVRC_DIR="$LEVELDIR/InventoryOptimizationWorkbenchDataServer"
+INVTOPTDSVRC_CMD="$INVTOPTDSVRC_DIR/invtoptdsvrc.sh"
+
+AACDS_DIR="$LEVELDIR/AdvancedAnalyticsCommonDataServer"
+AACDS_CMD="$AACDS_DIR/aacmndbsvrc.sh"
+
+DCMCOMDSVRC_DIR="$LEVELDIR/DecisionManagerCommonDataSvr"
+DCMCOMDSVRC_CMD="$DCMCOMDSVRC_DIR/dcmcomdsvrc.sh"
+
+DMRMDTDSVRC_DIR="$LEVELDIR/DataRemediationDataServer"
+DMRMDTDSVRC_CMD="$DMRMDTDSVRC_DIR/dmrmdtdsvrc.sh"
+DMRMDTDSVRC_DATA="$DMRMDTDSVRC_DIR/data"
+if [ ! -d "$DMRMDTDSVRC_DATA" ];
+then
+  DMRMDTDSVRC_DATA="$DMRMDTDSVRC_DIR/Data"
+fi
+
+JOBMNTRDSVRC_DIR="$LEVELDIR/JobMonitorDataServer"
+JOBMNTRDSVRC_CMD="$JOBMNTRDSVRC_DIR/jobmntrdsvrc.sh"
+JOBMNTRDSVRC_DATA="$JOBMNTRDSVRC_DIR/data"
+if [ ! -d "$JOBMNTRDSVRC_DATA" ];
+then
+  JOBMNTRDSVRC_DATA="$JOBMNTRDSVRC_DIR/Data"
+fi
+
+DMDSVRC_DIR="$LEVELDIR/SASDataManagementDataServer"
+DMDSVRC_CMD="$DMDSVRC_DIR/dmdsvrc.sh"
+
+QASDS_DIR="$LEVELDIR/QualityAnalyticSuiteDataServer"
+QASDS_CMD="$QASDS_DIR/wrtydbsvrc.sh"
+
+HPRDS_DIR="$LEVELDIR/SASRiskCommonDataServer"
+HPRDS_CMD="$HPRDS_DIR/hpriskdsvrc.sh"
+
+EFDS_DIR="$LEVELDIR/EnergyForecastingDataServer"
+EFDS_CMD="$EFDS_DIR/enfcdbsvrc.sh"
+
+MRMDS_DIR="$LEVELDIR/ModelRiskManagementDataServer"
+MRMDS_CMD="$MRMDS_DIR/mrmdsvrc.sh"
+
+CAPMDS_DIR="$LEVELDIR/SASCostAndProfitabilityManagementDataServer"
+CAPMDS_CMD="$CAPMDS_DIR/abmdbsvrc.sh"
+
+CXTDS_DIR="$LEVELDIR/CustomerExperienceTargetingDataServer"
+CXTDS_CMD="$CXTDS_DIR/cxadbsvrc.sh"
+
+RGFDS_DIR="$LEVELDIR/RiskGovernanceFrameworkDataServer"
+RGFDS_CMD="$RGFDS_DIR/rgpdsvrc.sh"
+
+DMMONDSVRC_DIR="$LEVELDIR/SASMonitorandDashboardDataServer"
+DMMONDSVRC_CMD="$DMMONDSVRC_DIR/dmmondsvrc.sh"
+
+
+is_pre_server_up()
+{
+#
+# (Note: this is a direct copy of "is_atypical_serer_up" from sas.servers
+#
+# SAS servers typically write log information into a server-related
+# subdirectory, using logfile names that have the date encoded in them,
+# and rotate to a new logfile each day. A few servers are special cases
+# in that they write log data to a specific, non-rotating logfile
+# and may not consistently timestamp messages. They typically recreate the
+# logfile with each new server invocation, so the "ready" message will
+# apply to the current run if the server PID is active at that time.
+#
+# Returns 1 if server is up, 0 if failure
+#
+######
+# Take as inputs the environment variables:
+#
+# SERVER_PID_FILE
+#            pointer to the process ID of the running server (from
+#            the ($SERVER_PID_FILE_NAME|server.pid) file or equivalent).
+# SLOGNAME   name of the server logfile, e.g. "RemoteServices". Note: this
+#            differs from is_server_up() in that this is the complete
+#            logfile name, since no PID or date is added to the name.
+# LOGDIR     directory where the logfiles are found
+# SERVER_UP  log message that indicates that the server is alive
+# SCONTEXT   server directory context (if any), "NULL" if none
+#
+# The quick-and-dirty way to see if the server is up is to issue a
+# "kill -0 pid" against it. The following is a bit more robust in that
+# it checks the server log file to see if the server made it all the
+# way to the "listening for connections" stage, or equivalent.
+#
+# Returns 1 if server is up, 0 if failure
+#
+######
+
+  if [ "$SCONTEXT" != "NULL" ];
+  then
+    CHKLOG="$SCONTEXT_$SLOGNAME.log"
+  else
+    CHKLOG="$SLOGNAME.log"
+  fi
+#
+# Let the server come up to speed, then retry checking the log
+# a few times before deciding the server didn't make it up.
+# The numbers in RETRY_SERIES are sleep times (in seconds) before retry.
+#
+  MATCH=
+  for st in $RETRY_SERIES
+  do
+    sleep $st
+#echo do grep
+    $GREP "$SERVER_UP" "$LOGDIR/$CHKLOG" > /dev/null 2>&1
+    if [ "$?" -eq 0 ];
+    then
+    {
+#echo
+#echo
+#echo grep match
+#echo SERVER_UP is "$SERVER_UP"
+#echo LOG is "$LOGDIR/$CHKLOG"
+
+      if [ -f $SERVER_PID_FILE ]; # got a PID file?
+      then
+      {
+        pid=`cat $SERVER_PID_FILE`
+        kill -0 $pid >/dev/null 2>&1
+        if [ $? -eq 0 ]; then
+          return 1;  # PID is active
+        else
+          return 0;  # PID not active
+        fi
+      }
+      else # can't access PID file
+        continue; # try again
+      fi
+    }
+    fi
+  done
+#
+# Fell out of the loop; assume that either the logfile doesn't exist
+# or the desired string wasn't there. In either case, the server must
+# not be up.
+
+  return 0;
+}
+
+SGMG_UP="SGMG has completed initialization"  # start-up message issued to log
+
+start_sgmg()
+{
+#echo 'start_sgmg()'
+  if [ -x "$SGMG_CMD" ];
+  then
+  {
+    SGMG_PID_FILE="$SGMG_DIR/sgmg.${SHOSTNAME}.pid"
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$SGMG_PID_FILE" ];
+    then
+    {
+       pid=`cat "$SGMG_PID_FILE"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Workload Orchestrator Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do sgmg script
+    "$SGMG_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ]; then
+      echo "SAS Workload Orchestrator Server is NOT up"
+      return 1;
+    fi
+#
+# check the log to see if it has come up to a functional state
+#
+    SLOGNAME="grid.console.${SHOSTNAME}"
+    LOGDIR="$SGMG_DIR/Logs"
+    SERVER_UP="$SGMG_UP"
+    SERVER_PID_FILE="$SGMG_PID_FILE"
+    SCONTEXT="NULL"
+
+    is_pre_server_up;
+    if [ "$?" -eq 1 ]; then
+       echo "SAS Workload Orchestrator Server is UP"
+       return 0;
+    else 
+       echo "SAS Workload Orchestrator Server is NOT up"
+       return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_sgmg()
+{
+#echo "stop_sgmg()"
+  if [ -x "$SGMG_CMD" ];
+  then
+  {
+    echo "Stopping SAS Workload Orchestrator Server"
+    "$SGMG_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_wipds()
+{
+#echo 'start_wipds()'
+  if [ -x "$WIPDS_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$WIPDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$WIPDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Web Infrastructure Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do wipds script
+    echo "Starting SAS Web Infrastructure Data Server"
+    "$WIPDS_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_wipds()
+{
+#echo "stop_wipds()"
+  if [ -x "$WIPDS_CMD" ];
+  then
+  {
+    echo "Stopping SAS Web Infrastructure Data Server"
+    "$WIPDS_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+
+start_fmdbsvrc()
+{
+#echo "start_fmdbsvrc()"
+  if [ -x "$FMDBSVRC_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$FMDBSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$FMDBSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Financial Management Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do fmdbsrvrc script
+    echo "Starting SAS Financial Management Data Server"
+    "$FMDBSVRC_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_fmdbsvrc()
+{
+#echo "stop_fmdbsvrc()"
+  if [ -x "$FMDBSVRC_CMD" ];
+  then
+  {
+    echo "Stopping SAS Financial Management Data Server"
+    "$FMDBSVRC_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_edodbs()
+{
+#echo 'start_edodbs()'
+  if [ -x "$EDODBS_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$EDODBS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$EDODBS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Energy Distribution Optimization Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do edodbs script
+    echo "Starting SAS Energy Distribution Optimization Data Server"
+    "$EDODBS_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_edodbs()
+{
+#echo "stop_edodbs()"
+  if [ -x "$EDODBS_CMD" ];
+  then
+  {
+    echo "Stopping SAS Energy Distribution Optimization Data Server"
+    "$EDODBS_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_ddcfdbsvrc()
+{
+#echo 'start_ddcfdbsvrc()'
+  if [ -x "$DDCFDBSVRC_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$DDCFDBSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$DDCFDBSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Forecast Analyst Workbench Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do ddcfdbsvrc script
+    echo "Starting SAS Forecast Analyst Workbench Data Server"
+    "$DDCFDBSVRC_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_ddcfdbsvrc()
+{
+#echo "stop_ddcfdbsvrc()"
+  if [ -x "$DDCFDBSVRC_CMD" ];
+  then
+  {
+    echo "Stopping SAS Forecast Analyst Workbench Data Server"
+    "$DDCFDBSVRC_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_invtoptdsvrc()
+{
+#echo 'start_invtoptdsvrc()'
+  if [ -x "$INVTOPTDSVRC_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$INVTOPTDSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$INVTOPTDSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Inventory Optimization Workbench Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do invtoptdsvrc script
+    echo "Starting SAS Inventory Optimization Workbench Data Server"
+    "$INVTOPTDSVRC_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_invtoptdsvrc()
+{
+#echo "stop_invtoptdsvrc()"
+  if [ -x "$INVTOPTDSVRC_CMD" ];
+  then
+  {
+    echo "Stopping SAS Inventory Optimization Workbench Data Server"
+    "$INVTOPTDSVRC_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_cladbsvrc()
+{
+#echo 'start_cladbsvrc()'
+  if [ -x "$CLADBSVRC_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$CLADBSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$CLADBSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Customer Link Analytics Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do cladbsvrc script
+    echo "Starting SAS Customer Link Analytics Data Server"
+    "$CLADBSVRC_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_cladbsvrc()
+{
+#echo "stop_cladbsvrc()"
+  if [ -x "$CLADBSVRC_CMD" ];
+  then
+  {
+    echo "Stopping SAS Customer Link Analytics Data Server"
+    "$CLADBSVRC_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_aacds()
+{
+#echo 'start_aacds()'
+  if [ -x "$AACDS_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$AACDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$AACDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Advanced Analytics Common Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do aacds script
+    echo "Starting SAS Advanced Analytics Common Data Server"
+    "$AACDS_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_aacds()
+{
+#echo "stop_aacds()"
+  if [ -x "$AACDS_CMD" ];
+  then
+  {
+    echo "Stopping SAS Advanced Analytics Common Data Server"
+    "$AACDS_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_dcmcomdsvrc()
+{
+#echo 'start_dcmcomdsvrc()'
+  if [ -x "$DCMCOMDSVRC_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$DCMCOMDSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$DCMCOMDSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Decision Manager Common Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do dcmcomdsvrc script
+    echo "Starting SAS Decision Manager Common Data Server"
+    "$DCMCOMDSVRC_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_dcmcomdsvrc()
+{
+#echo "stop_dcmcomdsvrc()"
+  if [ -x "$DCMCOMDSVRC_CMD" ];
+  then
+  {
+    echo "Stopping SAS Decision Manager Common Data Server"
+    "$DCMCOMDSVRC_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_dmrmdtdsvrc()
+{
+#echo 'start_dmrmdtdsvrc()'
+  if [ -x "$DMRMDTDSVRC_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$DMRMDTDSVRC_DATA/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$DMRMDTDSVRC_DATA/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Data Remediation Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do dmrmdtdsvrc script
+    echo "Starting SAS Data Remediation Data Server"
+    "$DMRMDTDSVRC_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_dmrmdtdsvrc()
+{
+#echo "stop_dmrmdtdsvrc()"
+  if [ -x "$DMRMDTDSVRC_CMD" ];
+  then
+  {
+    echo "Stopping SAS Data Remediation Data Server"
+    "$DMRMDTDSVRC_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_jobmntrdsvrc()
+{
+#echo 'start_jobmntrdsvrc()'
+  if [ -x "$JOBMNTRDSVRC_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$JOBMNTRDSVRC_DATA/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$JOBMNTRDSVRC_DATA/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Job Monitor Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do jobmntrdsvrc script
+    echo "Starting SAS Job Monitor Data Server"
+    "$JOBMNTRDSVRC_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_jobmntrdsvrc()
+{
+#echo "stop_jobmntrdsvrc()"
+  if [ -x "$JOBMNTRDSVRC_CMD" ];
+  then
+  {
+    echo "Stopping SAS Job Monitor Data Server"
+    "$JOBMNTRDSVRC_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_dmdsvrc()
+{
+#echo 'start_dmdsvrc()'
+  if [ -x "$DMDSVRC_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$DMDSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$DMDSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Data Management Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do dmdsvrc script
+    echo "Starting SAS Data Management Data Server"
+    "$DMDSVRC_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_dmdsvrc()
+{
+#echo "stop_dmdsvrc()"
+  if [ -x "$DMDSVRC_CMD" ];
+  then
+  {
+    echo "Stopping SAS Data Management Data Server"
+    "$DMDSVRC_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_fqads()
+{
+#echo 'start_fqads()'
+  if [ -x "$QASDS_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$QASDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$QASDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Quality Analytic Suite Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do fqads script
+    echo "Starting SAS Quality Analytic Suite Data Server"
+    "$QASDS_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_fqads()
+{
+#echo "stop_fqads()"
+  if [ -x "$QASDS_CMD" ];
+  then
+  {
+    echo "Stopping SAS Quality Analytic Suite Data Server"
+    "$QASDS_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_hprds()
+{
+#echo 'start_hprds()'
+  if [ -x "$HPRDS_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$HPRDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$HPRDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Risk Common Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do hprds script
+    echo "Starting SAS Risk Common Data Server"
+    "$HPRDS_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_hprds()
+{
+#echo "stop_hprds()"
+  if [ -x "$HPRDS_CMD" ];
+  then
+  {
+    echo "Stopping SAS Risk Common Data Server"
+    "$HPRDS_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_efds()
+{
+#echo 'start_efds()'
+  if [ -x "$EFDS_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$EFDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$EFDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Energy Forecasting Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do efds script
+    echo "Starting SAS Energy Forecasting Data Server"
+    "$EFDS_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_efds()
+{
+#echo "stop_efds()"
+  if [ -x "$EFDS_CMD" ];
+  then
+  {
+    echo "Stopping SAS Energy Forecasting Data Server"
+    "$EFDS_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_mrmds()
+{
+#echo 'start_mrmds()'
+  if [ -x "$MRMDS_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$MRMDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$MRMDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Model Risk Management Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do mrmds script
+    echo "Starting SAS Model Risk Management Data Server"
+    "$MRMDS_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_mrmds()
+{
+#echo "stop_mrmds()"
+  if [ -x "$MRMDS_CMD" ];
+  then
+  {
+    echo "Stopping SAS Model Risk Management Data Server"
+    "$MRMDS_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_capmds()
+{
+#echo 'start_capmds()'
+  if [ -x "$CAPMDS_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$CAPMDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$CAPMDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Cost And Profitability Management Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do capmds script
+    echo "Starting SAS Cost And Profitability Management Data Server"
+    "$CAPMDS_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_capmds()
+{
+#echo "stop_capmds()"
+  if [ -x "$CAPMDS_CMD" ];
+  then
+  {
+    echo "Stopping SAS Cost And Profitability Management Data Server"
+    "$CAPMDS_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_cxtds()
+{
+#echo 'start_cxtds()'
+  if [ -x "$CXTDS_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$CXTDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$CXTDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Customer Experience Targeting Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do cxtds script
+    echo "Starting SAS Customer Experience Targeting Data Server"
+    "$CXTDS_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_cxtds()
+{
+#echo "stop_cxtds()"
+  if [ -x "$CXTDS_CMD" ];
+  then
+  {
+    echo "Stopping SAS Customer Experience Targeting Data Server"
+    "$CXTDS_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_rgfds()
+{
+#echo 'start_rgfds()'
+  if [ -x "$RGFDS_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$RGFDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$RGFDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Risk Governance Framework Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do rgfds script
+    echo "Starting SAS Risk Governance Framework Data Server"
+    "$RGFDS_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_rgfds()
+{
+#echo "stop_rgfds()"
+  if [ -x "$RGFDS_CMD" ];
+  then
+  {
+    echo "Stopping SAS Risk Governance Framework Data Server"
+    "$RGFDS_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+start_dmmondsvrc()
+{
+#echo 'start_dmmondsvrc()'
+  if [ -x "$DMMONDSVRC_CMD" ];
+  then
+  {
+#
+# if a server is already up, short-circuit this process
+#
+    if [ -r "$DMMONDSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$DMMONDSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Monitor and Dashboard Data Server is already UP"
+          return 0
+       fi
+    }
+    fi
+
+#echo do dmmondsvrc script
+    echo "Starting SAS Monitor and Dashboard Data Server"
+    "$DMMONDSVRC_CMD" $STARTCMD >/dev/null 2>&1
+
+    if [ "$?" -ne 0 ];
+      then return 1;
+    fi
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+stop_dmmondsvrc()
+{
+#echo "stop_dmmondsvrc()"
+  if [ -x "$DMMONDSVRC_CMD" ];
+  then
+  {
+    echo "Stopping SAS Monitor and Dashboard Data Server"
+    "$DMMONDSVRC_CMD" $STOPCMD >/dev/null 2>&1
+    rc=$?;
+    return $rc;
+  }
+  fi
+  return 0; /* missing script implies not installed */
+}
+
+
+
+start_servers()
+{
+  start_sgmg;
+  start_wipds;
+  start_fmdbsvrc;
+  start_edodbs;
+  start_cladbsvrc;
+  start_ddcfdbsvrc;
+  start_invtoptdsvrc;
+  start_aacds;
+  start_dcmcomdsvrc;
+  start_dmrmdtdsvrc;
+  start_jobmntrdsvrc;
+  start_dmdsvrc;
+  start_fqads;
+  start_hprds;
+  start_efds;
+  start_mrmds;
+  start_capmds;
+  start_cxtds;
+  start_rgfds;
+  start_dmmondsvrc;
+  return 0;
+}
+
+stop_servers()
+{
+# reverse order of start
+  stop_dmmondsvrc;
+  stop_rgfds;
+  stop_cxtds;
+  stop_capmds;
+  stop_mrmds;
+  stop_efds;
+  stop_hprds;
+  stop_fqads;
+  stop_dmdsvrc;
+  stop_jobmntrdsvrc;
+  stop_dmrmdtdsvrc;
+  stop_dcmcomdsvrc;
+  stop_aacds;
+  stop_invtoptdsvrc;
+  stop_ddcfdbsvrc;
+  stop_cladbsvrc;
+  stop_edodbs;
+  stop_fmdbsvrc;
+  stop_wipds;
+  stop_sgmg;
+  return 0;
+}
+
+server_status()
+{
+
+# SAS Workload Orchestrator Server
+  if [ -x "$SGMG_CMD" ];
+  then
+  {
+    SGMG_PID_FILE="$SGMG_DIR/sgmg.${SHOSTNAME}.pid"
+    if [ -r "$SGMG_PID_FILE" ];
+    then
+    {
+       pid=`cat "$SGMG_PID_FILE"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Workload Orchestrator Server is UP"
+       else
+          echo "SAS Workload Orchestrator Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Workload Orchestrator Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Web Infrastructure Data Server
+  if [ -x "$WIPDS_CMD" ];
+  then
+  {
+    if [ -r "$WIPDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$WIPDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Web Infrastructure Data Server is UP"
+       else
+          echo "SAS Web Infrastructure Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Web Infrastructure Data Server is NOT up"
+    fi
+  }
+  fi
+
+
+# SAS Financial Management Data Server
+  if [ -x "$FMDBSVRC_CMD" ];
+  then
+  {
+    if [ -r "$FMDBSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$FMDBSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Financial Management Data Server is UP"
+       else
+          echo "SAS Financial Management Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Financial Management Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Energy Distribution Optimization Data Server
+  if [ -x "$EDODBS_CMD" ];
+  then
+  {
+    if [ -r "$EDODBS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$EDODBS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Energy Distribution Optimization Data Server is UP"
+       else
+          echo "SAS Energy Distribution Optimization Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Energy Distribution Optimization Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Customer Link Analytics Data Server
+  if [ -x "$CLADBSVRC_CMD" ];
+  then
+  {
+    if [ -r "$CLADBSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$CLADBSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Customer Link Analytics Data Server is UP"
+       else
+          echo "SAS Customer Link Analytics Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Customer Link Analytics Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Forecast Analyst Workbench Data Server
+  if [ -x "$DDCFDBSVRC_CMD" ];
+  then
+  {
+    if [ -r "$DDCFDBSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$DDCFDBSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Forecast Analyst Workbench Data Server is UP"
+       else
+          echo "SAS Forecast Analyst Workbench Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Forecast Analyst Workbench Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Inventory Optimization Workbench Data Server
+  if [ -x "$INVTOPTDSVRC_CMD" ];
+  then
+  {
+    if [ -r "$INVTOPTDSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$INVTOPTDSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Inventory Optimization Workbench Data Server is UP"
+       else
+          echo "SAS Inventory Optimization Workbench Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Inventory Optimization Workbench Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Advanced Analytics Common Data Server
+  if [ -x "$AACDS_CMD" ];
+  then
+  {
+    if [ -r "$AACDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$AACDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Advanced Analytics Common Data Server is UP"
+       else
+          echo "SAS Advanced Analytics Common Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Advanced Analytics Common Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Decision Manager Common Data Server
+  if [ -x "$DCMCOMDSVRC_CMD" ];
+  then
+  {
+    if [ -r "$DCMCOMDSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$DCMCOMDSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Decision Manager Common Data Server is UP"
+       else
+          echo "SAS Decision Manager Common Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Decision Manager Common Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Data Remediation Data Server
+  if [ -x "$DMRMDTDSVRC_CMD" ];
+  then
+  {
+    if [ -r "$DMRMDTDSVRC_DATA/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$DMRMDTDSVRC_DATA/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Data Remediation Data Server is UP"
+       else
+          echo "SAS Data Remediation Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Data Remediation Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Job Monitor Data Server
+  if [ -x "$JOBMNTRDSVRC_CMD" ];
+  then
+  {
+    if [ -r "$JOBMNTRDSVRC_DATA/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$JOBMNTRDSVRC_DATA/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Job Monitor Data Server is UP"
+       else
+          echo "SAS Job Monitor Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Job Monitor Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Data Management Data Server
+  if [ -x "$DMDSVRC_CMD" ];
+  then
+  {
+    if [ -r "$DMDSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$DMDSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Data Management Data Server is UP"
+       else
+          echo "SAS Data Management Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Data Management Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Quality Analytic Suite Data Server
+  if [ -x "$QASDS_CMD" ];
+  then
+  {
+    if [ -r "$QASDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$QASDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Quality Analytic Suite Data Server is UP"
+       else
+          echo "SAS Quality Analytic Suite Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Quality Analytic Suite Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Risk Common Data Server
+  if [ -x "$HPRDS_CMD" ];
+  then
+  {
+    if [ -r "$HPRDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$HPRDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Risk Common Data Server is UP"
+       else
+          echo "SAS Risk Common Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Risk Common Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Energy Forecasting Data Server
+  if [ -x "$EFDS_CMD" ];
+  then
+  {
+    if [ -r "$EFDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$EFDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Energy Forecasting Data Server is UP"
+       else
+          echo "SAS Energy Forecasting Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Energy Forecasting Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Model Risk Management Data Server
+  if [ -x "$MRMDS_CMD" ];
+  then
+  {
+    if [ -r "$MRMDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$MRMDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Model Risk Management Data Server is UP"
+       else
+          echo "SAS Model Risk Management Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Model Risk Management Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Cost And Profitability Management Data Server
+  if [ -x "$CAPMDS_CMD" ];
+  then
+  {
+    if [ -r "$CAPMDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$CAPMDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Cost And Profitability Management Data Server is UP"
+       else
+          echo "SAS Cost And Profitability Management Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Cost And Profitability Management Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Customer Experience Targeting Data Server
+  if [ -x "$CXTDS_CMD" ];
+  then
+  {
+    if [ -r "$CXTDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$CXTDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Customer Experience Targeting Data Server is UP"
+       else
+          echo "SAS Customer Experience Targeting Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Customer Experience Targeting Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Risk Governance Framework Data Server
+  if [ -x "$RGFDS_CMD" ];
+  then
+  {
+    if [ -r "$RGFDS_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$RGFDS_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Risk Governance Framework Data Server is UP"
+       else
+          echo "SAS Risk Governance Framework Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Risk Governance Framework Data Server is NOT up"
+    fi
+  }
+  fi
+
+# SAS Monitor and Dashboard Data Server
+  if [ -x "$DMMONDSVRC_CMD" ];
+  then
+  {
+    if [ -r "$DMMONDSVRC_DIR/data/postmaster.pid" ];
+    then
+    {
+       pid=`head -n 1 "$DMMONDSVRC_DIR/data/postmaster.pid"`
+       kill -0 $pid > /dev/null 2>&1
+       if [ $? -eq 0 ]; then
+          # Server is already running
+          echo "SAS Monitor and Dashboard Data Server is UP"
+       else
+          echo "SAS Monitor and Dashboard Data Server is NOT up"
+       fi
+    }
+    else
+      echo "SAS Monitor and Dashboard Data Server is NOT up"
+    fi
+  }
+  fi
+
+
+
+# End of status group
+  return 0;
+}
+
+#
+# Main processing routine
+#
+
+# Set up for platform-specific command paths
+
+case "$OSTYPE" in
+
+  rhel | sles)
+    WHOAMI="/usr/bin/whoami"
+    TAIL="/usr/bin/tail -n "  # trailing space is significant
+    GREP="grep -a"            # force systems to treat Unicode "binary" files as text
+    ;;
+
+  aix | hpux)
+    WHOAMI="/usr/bin/whoami"
+    TAIL="/usr/bin/tail -n "  # trailing space is significant
+    GREP="grep"
+    ;;
+
+  sun)
+    WHOAMI="/usr/bin/whoami"
+    TAIL="/usr/xpg4/bin/tail -n " # trailing space is significant
+    GREP="grep"
+    ;;
+
+  zos)
+    WHOAMI="/bin/whoami"
+    TAIL="/bin/tail -n "  # trailing space is significant
+    GREP="grep"
+    ;;
+
+  *)
+    echo $0: "Couldn't determine the OS type for processing. OSTYPE=$OSTYPE"
+    echo "Giving up..."
+    echo
+    exit 1
+    ;;
+esac
+
+# To avoid protection issues for installs mounted over NFS, rerun
+# ourselves as the UID that owns the installed SAS code.
+#
+#echo UID is `$WHOAMI`
+
+if [ `$WHOAMI` != "$SERVERUSER" ];
+then
+{
+#echo Invoking su $SERVERUSER -c $0 $1
+
+  su "$SERVERUSER" -c "$0 $1"
+  exit $?
+}
+fi
+
+case "$1" in
+  start)
+    start_servers;
+    exit $?
+    ;;
+
+  stop)
+    stop_servers;
+    exit $?
+    ;;
+
+  restart|reload)
+    stop_servers;
+    sleep 15;           # let everything quiesce
+    start_servers;
+    exit $?
+    ;;
+
+  status)
+    server_status;
+    exit $?
+    ;;
+
+  *)
+    echo "Usage $0 {$STARTCMD|$STOPCMD|$RESTARTCMD|$STATUSCMD}"
+    exit 1;
+
+esac
+

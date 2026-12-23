@@ -1,0 +1,205 @@
+##************************************************************
+##
+## script to handle a service for managing triggers for SASJFS
+##
+##************************************************************
+
+Param(
+   [Parameter(Mandatory=$true, HelpMessage="Action to take on service. Valid values are start, stop, status, or restart.")]
+   [string] $action
+)
+
+##************************************************************
+##
+## Some definitions...
+##
+##************************************************************
+$name="OSTriggerService"
+$script=$MyInvocation.MyCommand.Name
+$now=Get-Date -Format u
+$install="@jfs.install.dir@"
+$config="@jfs.config.dir@"
+$exe="$install\\sasjfssrvc_console -config $config";
+$thisHost=[System.Net.Dns]::GetHostName();
+$tmp=$Env:TEMP + "\";
+$namebase=$tmp + $name + "." + $thisHost;
+$logFilename=$namebase+".log";
+$errFilename=$namebase+".err";
+
+
+##************************************************************
+##
+## Service function definitions
+##
+##************************************************************
+#
+##**********************************************************
+## Start Service function
+##**********************************************************
+function Start-Service
+{
+   param([string]   $now,
+         [string]   $name,
+         [string]   $cmd,
+         [string]   $logFileName,
+         [string]   $errFilename)
+   $app = Start-Process -FilePath $cmd `
+                        -ArgumentList "start" `
+                        -RedirectStandardOutput $logFilename `
+                        -RedirectStandardError $errFilename `
+                        -PassThru `
+                        -ErrorVariable myErr `
+                        -ErrorAction SilentlyContinue;
+   if ($app)
+   {
+      Write-Host "$now Started service '$name' with process ID $app.Id"
+      $errVal = 0;
+   }
+   else
+   {
+      Write-Host "$now Service '$name' failed to start"
+      $myErr;
+      $errVal = 1;
+   }
+
+   return($errVal);
+}
+
+##**********************************************************
+## Stop Service function
+##**********************************************************
+function Stop-Service
+{
+   param([string]   $now,
+         [string]   $name,
+         [string]   $cmd,
+         [string]   $logFileName,
+         [string]   $errFilename)
+   $app = Start-Process -FilePath $cmd `
+                        -ArgumentList "stop" `
+                        -RedirectStandardOutput $logFilename `
+                        -RedirectStandardError $errFilename `
+                        -PassThru `
+                        -ErrorVariable myErr `
+                        -ErrorAction SilentlyContinue;
+   if ($app)
+   {
+      Write-Host "$now Service '$name' has been stopped"
+      $errVal = 0;
+   }
+   else
+   {
+      Write-Host "$now Service '$name' is not running"
+      $errVal = 1;
+   }
+   return ($errVal);
+}
+
+##**********************************************************
+## Status Service function
+##**********************************************************
+function Status-Service
+{
+   param([string]   $now,
+         [string]   $name,
+         [string]   $cmd,
+         [string]   $logFileName,
+         [string]   $errFilename)
+   $app = Start-Process -FilePath $cmd `
+                        -ArgumentList "status" `
+                        -RedirectStandardOutput $logFilename `
+                        -RedirectStandardError $errFilename `
+                        -PassThru `
+                        -ErrorVariable myErr `
+                        -ErrorAction SilentlyContinue;
+   if ($app)
+   {
+      Write-Host "$now Service '$name' is running"
+      $errVal = 0;
+   }
+   else
+   {
+      Write-Host "$now Service '$name' is not running"
+      $errVal = 1;
+   }
+   return ($errVal);
+}
+
+
+
+##************************************************************
+##
+## Main action handler
+##
+##************************************************************
+switch ($action)
+{
+  ##**********************************************************
+  ## Start service
+  ##**********************************************************
+  'start'
+  {
+     $app = Status-Service -now $now -name $name -cmd $exe -logFilename $logFilename -errFilename $errFilename;
+     if ($app)
+     {
+         Write-Host "$now Service '$name' is already running"
+         $exitCode = 1
+     }
+     else
+     {
+         $exitCode = Start-Service -now $now -name $name -cmd $exe -logFilename $logFilename -errFilename $errFilename;
+         if ($exitCode)
+         {
+             Write-Host "$now Service '$name' is running"
+	 }
+         else
+         {
+             Write-Host "$now Service '$name' did not start"
+         }
+     }
+  };
+
+  ##**********************************************************
+  ## Stop service
+  ##**********************************************************
+  'stop'
+  {
+     Write-Host "$now Stopping service '$name'"
+     $exitCode = Stop-Service -now $now -name $name -cmd $exe -logFilename $logFilename -errFilename $errFilename;
+  };
+
+  ##**********************************************************
+  ## Get service status
+  ##   status = 0, everything is OK
+  ##   status < 0, temp error, retry 5 times before restarting
+  ##   status > 0, error, try restarting
+  ##**********************************************************
+  'status'
+  {
+     $exitCode = Status-Service -now $now -name $name -cmd $exe -logFilename $logFilename -errFilename $errFilename;
+  };
+
+  ##**********************************************************
+  ## Restart service
+  ##**********************************************************
+  'restart'
+  {
+     Stop-Service -now $now -name $name -cmd $exe -logFilename $logFilename -errFilename $errFilename;
+     sleep 10;
+     $exitCode = Start-Service -now $now -name $name -cmd $exe -logFilename $logFilename -errFilename $errFilename;
+  };
+
+  ##**********************************************************
+  ## Bad input
+  ##**********************************************************
+  default
+  {
+     Write-Host "Invalid option: '$action'";
+     Write-Host "Usage: $script [-action] {start|stop|status|restart}";
+     $exitCode = 2
+  }
+}
+
+Write-Host "Exiting with rc=$exitCode"
+
+exit $exitCode

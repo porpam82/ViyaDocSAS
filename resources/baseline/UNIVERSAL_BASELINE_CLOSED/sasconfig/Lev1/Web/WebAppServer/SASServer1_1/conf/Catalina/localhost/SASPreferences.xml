@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<Context docBase="../sas_webapps/sas.preferences.war" path="/SASPreferences">
+    <ResourceLink global='sas/jdbc/SharedServices' name='jdbc/SASAPP' type='javax.sql.DataSource'/>
+</Context>
+

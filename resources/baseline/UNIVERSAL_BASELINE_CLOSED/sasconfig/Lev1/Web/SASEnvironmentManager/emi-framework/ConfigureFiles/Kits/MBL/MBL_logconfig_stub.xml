@@ -1,0 +1,42 @@
+<!-- Logger definition for authorization failures -->
+
+   <logger name="Audit.Data.MetaBoundLib.AuthAudit" additivity="false">
+      <appender-ref ref="MetaBoundLib"/>
+      <level value="Trace"/>
+   </logger>
+
+    <!-- Logger definition for authorization failures -->
+
+   <logger name="Audit.Data.MetaBoundLib.PermDenied" additivity="false">
+      <appender-ref ref="MetaBoundLib"/>
+      <level value="Trace"/>
+   </logger>
+
+  
+   <!-- Appender definition for authorization failures -->
+   <appender name="MetaBoundLib" class="FileAppender">
+      <param name="Append" value="true"/>
+      <param name="ImmediateFlush" value="true"/>
+      <param name="fileNamePattern" value="<levelroot>/SASApp/WorkspaceServer/Logs/Audit.MetaboundLib_server_%d_%S{hostname}_%S{pid}.log"/>
+       <layout>
+      <param name="ConversionPattern"
+       value="DateTime=%d Userid=%u 
+       StepName=%E{Audit.MetaBoundLib.StepName}
+       Action=%E{Audit.MetaBoundLib.Action}
+       LoginId=%E{Audit.MetaBoundLib.User.LoginId}
+       IdentityName=%E{Audit.MetaBoundLib.User.IdentityName}
+       Libref=%E{Audit.MetaBoundLib.Library.Reference}
+       OSLibraryPath=%E{Audit.MetaBoundLib.Library.Path}
+       MemberName=%E{Audit.MetaBoundLib.DataSet.MemberName}
+       MemberType=%E{Audit.MetaBoundLib.DataSet.MemberType}
+       DataSetInfoSecLib=%E{Audit.MetaBoundLib.DataSetInfo.SecuredLibrary}
+       DataSetInfoSecLibGuid=%E{Audit.MetaBoundLib.DataSetInfo.SecuredLibraryGuid}
+       DataSetInfoSecTabName=%E{Audit.MetaBoundLib.DataSetInfo.SecuredTableName}
+       DataSetInfoSecTabGuid=%E{Audit.MetaBoundLib.DataSetInfo.SecuredTableGuid}
+       LibraryInfoSecLib=%E{Audit.MetaBoundLib.LibraryInfo.SecuredLibrary}
+       LibraryInfoSecLibGuid=%E{Audit.MetaBoundLib.LibraryInfo.SecuredLibraryGuid}
+       RequiredPermission=%E{Audit.MetaBoundLib.RequiredPermission}
+       UserEffectivePermissions=%E{Audit.MetaBoundLib.User.EffectivePermissions}
+       Message=%m"/>
+   </layout>
+   </appender>

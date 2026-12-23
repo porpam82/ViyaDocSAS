@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE properties SYSTEM "http://java.sun.com/dtd/properties.dtd">
+<properties>
+    <comment>properties to be set as java system properties</comment>
+    <entry key="java.security.policy">/opt/sas/sasconfig/Lev1/Web/Applications/RemoteServices/remoteservices.policy</entry>
+    <entry key="java.security.auth.policy">/opt/sas/sasconfig/Lev1/Web/Applications/RemoteServices/auth.policy</entry>
+    <entry key="java.security.auth.login.config">/opt/sas/sasconfig/Lev1/Web/Common/login.config</entry>
+    <entry key="com.sas.services.information.DAVRepository.user.home">Users</entry>
+    <entry key="cache.auth.policy">true</entry>
+</properties>
+
+

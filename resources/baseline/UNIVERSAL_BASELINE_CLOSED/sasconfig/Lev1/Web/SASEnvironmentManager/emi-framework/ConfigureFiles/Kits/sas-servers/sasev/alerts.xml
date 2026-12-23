@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AlertDefinitionsResponse>
+    <Status>Success</Status>
+    <!-- LOG TRACKING ALERTS -->
+    <!-- Version 9.4 -->
+    <AlertDefinition name="OLAP Server User Lockout" description="User account lockout on OLAP server due to excessive logon failures" parent="0" priority="1" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS OLAP Server 9.4"/>
+        <AlertCondition required="true" type="7" logMatches="locked out due to excessive log on failures" logLevel="WRN"/>
+        <Escalation name="Low"/>
+    </AlertDefinition>
+    <AlertDefinition name="OLAP Server ERROR message in log" description="OLAP Server ERROR message in log" parent="0" priority="2" enabled="true" active="false" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS OLAP Server 9.4"/>
+        <AlertCondition required="true" type="7" logMatches="" logLevel="ERR"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <AlertDefinition name="Object Spawner User Lockout" description="User account lockout on Object Spawner due to excessive logon failures" parent="0" priority="2" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Object Spawner 9.4"/>
+        <AlertCondition required="true" type="7" logMatches="locked out due to excessive log on failures" logLevel="WRN"/>
+        <Escalation name="Low"/>
+    </AlertDefinition>
+    <AlertDefinition name="Object Spawner ERROR message in log" description="Object Spawner ERROR message in log" parent="0" priority="2" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Object Spawner 9.4"/>
+        <AlertCondition required="true" type="7" logMatches="" logLevel="ERR"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <AlertDefinition name="Metadata User Lockout" description="User account lockout on Metadata Server due to excessive logon failures" parent="0" priority="1" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Metadata Server 9.4"/>
+        <AlertCondition required="true" type="7" logMatches="locked out due to excessive log on failures" logLevel="WRN"/>
+        <Escalation name="Low"/>
+    </AlertDefinition>
+    <AlertDefinition name="Metadata Excessive Authentication Errors" description="Metadata Server Excessive Rejected Logins" priority="3" enabled="true" active="false" frequency="2" count="6" range="480" willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Metadata Server 9.4"/>
+        <AlertCondition required="true" type="7" logMatches="rejected from server " logLevel="WRN"/>
+        <AlertCondition required="true" type="7" logMatches="New client connection" logLevel="WRN"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <AlertDefinition name="Metadata Server ERROR message in log" description="Metadata Server ERROR message in log" parent="0" priority="2" enabled="true" active="false" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Metadata Server 9.4"/>
+        <AlertCondition required="true" type="7" logMatches="" logLevel="ERR"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <AlertDefinition name="Workspace Server ERROR message in log" description="Workspace Server ERROR message in log" parent="0" priority="2" enabled="true" active="false" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Object Spawner 9.4 SAS Workspace Server"/>
+        <AlertCondition required="true" type="7" logMatches="" logLevel="ERR"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <AlertDefinition name="Pooled Workspace Server ERROR message in log" description="Pooled Workspace Server ERROR message in log" parent="0" priority="2" enabled="true" active="false" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Object Spawner 9.4 SAS Pooled Workspace Server"/>
+        <AlertCondition required="true" type="7" logMatches="" logLevel="ERR"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <AlertDefinition name="Stored Process Server ERROR message in log" description="Stored Process Server ERROR message in log" parent="0" priority="2" enabled="true" active="false" frequency="0" count="0" range="0" willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Object Spawner 9.4 SAS Stored Process Server"/>
+        <AlertCondition required="true" type="7" logMatches="" logLevel="ERR"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <!-- AVAILABILITY ALERTS -->
+    <AlertDefinition name="PostgreSQL 9.x - Availability" description="Availability test failure of PostgreSQL" parent="0" priority="3" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="true" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="PostgreSQL 9.x"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Availability"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <AlertDefinition name="OLAP - Availability" description="Availability test failure of OLAP Server" parent="0" priority="3" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="true" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS OLAP Server 9.4"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Availability"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <AlertDefinition name="Object Spawner - Availability" description="Availability test failure of Object Spawner Server" parent="0" priority="3" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="true" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Object Spawner 9.4"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Availability"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <AlertDefinition name="Metadata - Availability" description="Availability test failure of Metadata Server" parent="0" priority="3" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="true" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Metadata Server 9.4"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Availability"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <AlertDefinition name="SMP LASR - Availability" description="Availability test failure of SMP LASR Server" parent="0" priority="3" enabled="true" active="true" frequency="0" count="0" range="0" willRecover="true" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS SMP LASR Server"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Availability"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <!-- DISK USAGE ALERTS -->
+    <AlertDefinition name="SASHome Disk Use % &gt; 95" description="Alert for SASHome Directory Use % &gt; 95 %"                     parent="0" priority="2" enabled="true" active="true" frequency="0" count="0" range="0"                      willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Home Directory 9.4"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.95" thresholdComparator="&gt;" thresholdMetric="Use Percent"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <AlertDefinition name="SASConfig Disk Use % &gt; 95" description="Alert for SASConfig Directory Use % &gt; 95"                      parent="0" priority="2" enabled="true" active="true" frequency="0" count="0" range="0"                      willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Config Level Directory 9.4"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.9" thresholdComparator="&gt;" thresholdMetric="Use Percent"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <AlertDefinition name="SASWork Disk Use % &gt; 70" description="Alert SASWork Directory Use % &gt; 70 %"                      priority="2" enabled="true" active="true" frequency="0" count="0" range="0"                      willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Home Directory 9.4 SAS Directory"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.70" thresholdComparator="&gt;" thresholdMetric="Use Percent"/>
+        <Escalation name="Medium"/>
+    </AlertDefinition>
+    <AlertDefinition name="SASWork Disk Use % &gt; 95" description="Alert SASWork Directory Use % &gt; 95 %"                      priority="3" enabled="true" active="true" frequency="0" count="0" range="0"                      willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Home Directory 9.4 SAS Directory"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.95" thresholdComparator="&gt;" thresholdMetric="Use Percent"/>
+        <Escalation name="High"/>
+    </AlertDefinition>
+    <!-- IOM Server Alerts -->
+    <AlertDefinition name="Object Spawner Failed Connections" description="Object Spawner failed to spawn server request"                  priority="3" active="true" enabled="true" frequency="0" count="5" range="3600"                  willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="SAS Object Spawner 9.4"/>
+        <AlertCondition required="true" type="4" metricChange="Failed Servers"/>
+        <AlertCondition required="true" type="1" thresholdMetric="Failed Servers" thresholdComparator="&gt;" thresholdValue="0.0"/>
+    </AlertDefinition>
+    <AlertDefinition name="Logical Pooled Workspace Server Unauthorized Accesses" description="Logical Pooled Workspace Server unauthorized accesses"                  priority="3" active="true" enabled="true" frequency="0" count="5" range="3600"                  willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="SAS Object Spawner 9.4 SAS Logical Pooled Workspace Server"/>
+        <AlertCondition required="true" type="4" metricChange="Unauthorized Accesses"/>
+        <AlertCondition required="true" type="1" thresholdMetric="Unauthorized Accesses" thresholdComparator="&gt;" thresholdValue="0.0"/>
+    </AlertDefinition>
+    <AlertDefinition name="Logical Pooled Workspace Server Timed Out Clients" description="Logical Pooled Workspace Server timed out clients"                  priority="3" active="true" enabled="true" frequency="0" count="5" range="3600"                  willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="SAS Object Spawner 9.4 SAS Logical Pooled Workspace Server"/>
+        <AlertCondition required="true" type="4" metricChange="Total Timed Out Clients"/>
+        <AlertCondition required="true" type="1" thresholdMetric="Total Timed Out Clients" thresholdComparator="&gt;" thresholdValue="0.0"/>
+    </AlertDefinition>
+    <AlertDefinition name="Logical Stored Process Server Unauthorized Accesses" description="Logical Stored Process Server unauthorized accesses"                  priority="3" active="true" enabled="true" frequency="0" count="5" range="3600"                  willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="SAS Object Spawner 9.4 SAS Logical Stored Process Server"/>
+        <AlertCondition required="true" type="4" metricChange="Unauthorized Accesses"/>
+        <AlertCondition required="true" type="1" thresholdMetric="Unauthorized Accesses" thresholdComparator="&gt;" thresholdValue="0.0"/>
+    </AlertDefinition>
+    <AlertDefinition name="Logical Stored Process Server Timed Out Clients" description="Logical Stored Process Server timed out clients"                  priority="3" active="true" enabled="true" frequency="0" count="5" range="3600"                  willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="SAS Object Spawner 9.4 SAS Logical Stored Process Server"/>
+        <AlertCondition required="true" type="4" metricChange="Total Timed Out Clients"/>
+        <AlertCondition required="true" type="1" thresholdMetric="Total Timed Out Clients" thresholdComparator="&gt;" thresholdValue="0.0"/>
+    </AlertDefinition>
+    <AlertDefinition name="Logical Workspace Server Unauthorized Accesses" description="Logical Workspace Server unauthorized accesses"                  priority="3" active="true" enabled="true" frequency="0" count="5" range="3600"                  willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="SAS Object Spawner 9.4 SAS Logical Workspace Server"/>
+        <AlertCondition required="true" type="4" metricChange="Unauthorized Accesses"/>
+        <AlertCondition required="true" type="1" thresholdMetric="Unauthorized Accesses" thresholdComparator="&gt;" thresholdValue="0.0"/>
+    </AlertDefinition>
+    <AlertDefinition name="Logical Workspace Server Timed Out Clients" description="Logical Workspace Server timed out clients"                  priority="3" active="true" enabled="true" frequency="0" count="5" range="3600"                  willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="SAS Object Spawner 9.4 SAS Logical Workspace Server"/>
+        <AlertCondition required="true" type="4" metricChange="Total Timed Out Clients"/>
+        <AlertCondition required="true" type="1" thresholdMetric="Total Timed Out Clients" thresholdComparator="&gt;" thresholdValue="0.0"/>
+    </AlertDefinition>
+    <AlertDefinition name="Object Spawner Major (page) Faults" description="Major Faults are page faults requiring disk activity. Possible indication of a memory constraint causing slow performance"                      priority="2" active="true" enabled="true" frequency="0" count="5" range="3600"                      willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="SAS Object Spawner 9.4"/>
+        <AlertCondition required="true" type="2" baselineMetric="Process Major Faults per Minute" baselineComparator="&gt;" baselinePercentage="10.0" baselineType="mean"/>
+    </AlertDefinition>
+    <AlertDefinition name="Metadata Server Health % &lt; 100" description="Metadata Health &lt; 100%. Service Ping (equivalent of SASMC Validate) to confirm server is responding"                      priority="3" enabled="true" active="true" frequency="0" count="0" range="0"                      willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Metadata Server 9.4"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Health"/>
+    </AlertDefinition>
+    <AlertDefinition name="Metadata Major (page) Faults" description="Major Faults are page faults requiring disk activity. Possible indication of a memory constraint causing slow performance"                      priority="3" active="true" enabled="true" frequency="0" count="5" range="3600"                      willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="SAS Metadata Server 9.4"/>
+        <AlertCondition required="true" type="2" baselineMetric="Process Major Faults per Minute" baselineComparator="&gt;" baselinePercentage="10.0" baselineType="mean"/>
+    </AlertDefinition>
+    <AlertDefinition name="Metadata Time in Calls per Minute" description="Metadata Time in Calls per Minute, Awareness alert. Possibly indicate of slow performance"                      priority="1" active="true" enabled="true" frequency="2" count="3" range="3600"                      willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="SAS Metadata Server 9.4"/>
+        <AlertCondition required="true" type="2" baselineMetric="Time In Calls per Minute" baselineComparator="&gt;" baselinePercentage="300.0" baselineType="mean"/>
+    </AlertDefinition>
+    <AlertDefinition name="Object Spawner Server Health % &lt; 100" description="Object Spawner Health &lt; 100%. Service Ping (equivalent of SASMC Validate) to confirm server is responding"                      priority="3" enabled="true" active="true" frequency="0" count="0" range="0"                      willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Object Spawner 9.4"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Health"/>
+    </AlertDefinition>
+    <AlertDefinition name="Connect Spawner Health % &lt; 100" description="Connect Spawner Health &lt; 100%. Service Ping (equivalent of SASMC Validate) to confirm server is responding"                      priority="3" enabled="true" active="true" frequency="0" count="0" range="0"                      willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS Connect Spawner 9.4"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Health"/>
+    </AlertDefinition>
+    <AlertDefinition name="OLAP Server Health % &lt; 100" description="OLAP Server Health &lt; 100%. Service Ping (equivalent of SASMC Validate) to confirm server is responding"                      priority="3" enabled="true" active="true" frequency="0" count="0" range="0"                      willRecover="false" notifyFiltered="false" controlFiltered="false">
+        <ResourcePrototype name="SAS OLAP Server 9.4"/>
+        <AlertCondition required="true" type="1" thresholdValue="1.0" thresholdComparator="&lt;" thresholdMetric="Health"/>
+    </AlertDefinition>
+    <!-- WIP DataServer (postgres) Alerts -->
+    <AlertDefinition name="pg: Memory Size changed" description="Memory size changed from baseline. Awareness alert, once every 12 hours"                  priority="1" active="true" enabled="true" frequency="1" count="144" range="86400"                  willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="PostgreSQL 9.x"/>
+        <AlertCondition required="true" type="2" baselineMetric="Memory Size" baselineComparator="&lt;" baselinePercentage="90.0" baselineType="mean"/>
+    </AlertDefinition>
+    <AlertDefinition name="pg: Connection Usage &gt;80% of Max" description="Connection Usage &gt;80%. Increase available connections to prevent denial of service"                  priority="2" active="true" enabled="true" frequency="0" count="5" range="3600"                  willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="PostgreSQL 9.x"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.8" thresholdComparator="&gt;" thresholdMetric="Connections Usage"/>
+    </AlertDefinition>
+    <AlertDefinition name="pg: Buffer Hits % &lt;50% of Max" description="Buffer Hits % &lt;50%. May need more system memory or adjust shared buffers"                  priority="2" active="true" enabled="true" frequency="2" count="5" range="3600"                  willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="PostgreSQL 9.x"/>
+        <AlertCondition required="true" type="1" thresholdValue="0.5" thresholdComparator="&lt;" thresholdMetric="Buffer Hits %"/>
+    </AlertDefinition>
+    <AlertDefinition name="pg: Commits per Second &gt;20"         description="Commits per Second &gt;20. Nothing techically wrong but consider providing durable write cache because of potential data loss. Consult documentation on best practices"                      priority="1" active="true" enabled="true" frequency="2" count="5" range="3600"                      willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="PostgreSQL 9.x"/>
+        <AlertCondition required="true" type="1" thresholdValue="20" thresholdComparator="&gt;" thresholdMetric="Commits per Second"/>
+    </AlertDefinition>
+    <!-- SAS SMP LASR Server -->
+    <AlertDefinition name="LASR SMP Major (page) Faults" description="Major Faults are page faults requiring disk activity. Possible indication of a memory constraint causing slow performance"                  priority="2" active="true" enabled="true" frequency="0" count="5" range="3600"                  willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="SAS SMP LASR Server"/>
+        <AlertCondition required="true" type="2" baselineMetric="Process Major Faults per Minute" baselineComparator="&gt;" baselinePercentage="10.0" baselineType="mean"/>
+    </AlertDefinition>
+    <!-- SAS Mid-Tier Servers -->
+    <AlertDefinition name="Web Server: Apache Idle Workers &lt;20" description="Number of Available Idle Workers, Service interupt if none are available. Flagged at 20% of Max"                  priority="2" active="true" enabled="true" frequency="0" count="2" range="3600"                  willRecover="false" notifyFiltered="false" controlFiltered="false" parent="0">
+        <ResourcePrototype name="Apache httpd"/>
+        <AlertCondition required="true" type="2" baselineMetric="Idle Workers" baselineComparator="&lt;" baselinePercentage="20.0" baselineType="max"/>
+    </AlertDefinition>
+</AlertDefinitionsResponse>

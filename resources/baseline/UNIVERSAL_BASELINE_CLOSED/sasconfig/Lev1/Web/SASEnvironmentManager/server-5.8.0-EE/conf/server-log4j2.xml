@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="UTF-8"?> 
+<Configuration status="INFO"> 
+    <!-- Properties> 
+        <Property name="basePath">C:\SAS\Config\Lev1\Web\SASEnvironmentManager\server-5.8.0-EE</Property> 
+    </Properties--> 
+  
+    <Appenders> 
+        <RollingFile name="fileLogger" fileName="${sys:server.home}/logs/server.log" filePattern="${sys:server.home}/logs/server-%d{yyyy-MM-dd}.log"> 
+            <PatternLayout> 
+                <pattern>%d{dd-MM-yyyy HH:mm:ss,SSS z} %-5p [%t] [%c@%L] %m%n</pattern> 
+            </PatternLayout> 
+            <Policies> 
+                <TimeBasedTriggeringPolicy interval="1" modulate="true" /> 
+            </Policies> 
+        </RollingFile> 
+  
+        <Console name="console" target="SYSTEM_OUT"> 
+            <PatternLayout   pattern="%d{dd-MM-yyyy HH:mm:ss,SSS z} %-5p [%t] [%c@%L] %m%n" /> 
+        </Console> 
+    </Appenders> 
+    <Loggers> 
+        <Logger name="org.apache.tools.ant" level="ERROR" additivity="true"> 
+            <appender-ref ref="fileLogger" level="ERROR" /> 
+        </Logger> 
+        
+        <logger name="org.springframework" level="WARN" additivity="false">
+		    <appender-ref ref="fileLogger" level="WARN" />
+	    </logger>
+
+	    <logger name="org.springframework.core" level="INFO" additivity="false">
+		    <appender-ref ref="fileLogger" level="INFO" />
+	    </logger>
+
+	    <logger name="org.springframework.beans" level="INFO" additivity="false">
+		    <appender-ref ref="fileLogger" level="INFO" />
+	    </logger>
+
+	    <logger name="org.springframework.context" level="INFO" additivity="false">
+		    <appender-ref ref="fileLogger" level="INFO" />
+	    </logger>
+
+	    <logger name="org.springframework.web" level="INFO" additivity="false">
+		    <appender-ref ref="fileLogger" level="INFO" />
+	    </logger>
+	
+	<!-- Turn off form validation messages -->
+	    <logger name="org.apache.commons.validator.ValidatorResources" level="OFF" additivity="false">
+		    <appender-ref ref="fileLogger" level="OFF" />
+	    </logger>
+
+        <!-- turn off "handling transient entity in delete processing" log message when pojos are deleted -->
+        <logger name="org.hibernate.event.def.DefaultLoadEventListener" level="OFF" additivity="false">
+            <appender-ref ref="fileLogger" level="OFF" />
+        </logger>
+
+        <!-- turn off "handling transient entity in delete processing" log message when pojos are deleted -->
+        <logger name="org.hibernate.event.def.DefaultDeleteEventListener" level="OFF" additivity="false">
+            <appender-ref ref="fileLogger" level="OFF" />
+        </logger>
+
+	<!-- Turn off form struts messages -->
+	<logger name="org.apache.struts" level="OFF" additivity="false">
+		<appender-ref ref="fileLogger" level="OFF" />
+	</logger>
+	
+	<!-- Turn off useless error messages, HHQ-3920 -->
+	<logger name="org.hibernate.cache.ReadWriteCache" level="OFF" additivity="false">
+  		<appender-ref ref="fileLogger" level="OFF"/>
+	</logger>
+
+        <!-- HHQ-4744, turn off hibernate logging of StaleStateException, all errors are logged in HQ -->
+        <logger name="org.hibernate.event.def.AbstractFlushingEventListener" level="OFF" additivity="false">
+            <appender-ref ref="fileLogger" level="OFF" />
+        </logger>
+        <logger name="org.hibernate.jdbc.AbstractBatcher" level="OFF" additivity="false">
+            <appender-ref ref="fileLogger" level="OFF" />
+        </logger>
+    
+    <!-- Turn off hibernate deprecation warning for HHH90000022 -->
+	<logger name="org.hibernate.orm.deprecation" level="OFF" additivity="false">
+         <appender-ref ref="fileLogger" level="OFF" />
+    </logger>
+
+    <!-- To debug Plugin Manager related issues change the following from INFO to DEBUG -->
+    <logger name="org.hyperic.hq.appdef.server.session.PluginSyncJob" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO" />
+    </logger>
+    <logger name="org.hyperic.hq.appdef.server.session.AgentRemovePluginJob" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO" />
+    </logger>
+    <logger name="org.hyperic.hq.appdef.server.session.AgentPluginStatus" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO" />
+    </logger>
+    <logger name="org.hyperic.hq.appdef.server.session.AgentPluginStatusEnum" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO" />
+    </logger>
+    <logger name="org.hyperic.hq.appdef.server.session.AgentPluginStatusDAO" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO" />
+    </logger>
+    <logger name="org.hyperic.hq.appdef.server.session.AgentPluginSyncRestartThrottle" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO" />
+    </logger>
+    <logger name="org.hyperic.hq.appdef.server.session.AgentManagerImpl" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO" />
+    </logger>
+    <logger name="org.hyperic.hq.appdef.server.session.AgentPluginUpdaterImpl" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO" />
+    </logger>
+    <logger name="org.hyperic.hq.product.server.session.PluginManagerImpl" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO" />
+    </logger>
+
+    <!-- To debug availability issues change the following from INFO to DEBUG -->
+    <logger name="org.hyperic.hq.measurement.server.session.BackfillPointsServiceImpl" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO"/>
+    </logger>
+    <logger name="org.hyperic.hq.measurement.server.session.AvailabilityCheckServiceImpl" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO"/>
+    </logger>
+    <logger name="org.hyperic.hq.measurement.server.session.ReportProcessorImpl" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO"/>
+    </logger>
+
+    <!-- To debug agent scheduling issues change the following from INFO to DEBUG -->
+    
+    <logger name="org.hyperic.hq.measurement.server.session.MeasurementManagerImpl" level="ERROR" additivity="false">
+        <appender-ref ref="fileLogger" level="ERROR"/>
+    </logger>
+    <logger name="org.hyperic.hq.measurement.server.session.MeasurementProcessorImpl" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO"/>
+    </logger>
+    <logger name="org.hyperic.hq.agent.server.session.AgentSynchronizer" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO"/>
+    </logger>
+    <logger name="org.hyperic.hq.measurement.server.session.AgentScheduleSynchronizer" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO"/>
+    </logger>
+
+    <!-- To debug autoinventory issues change the following from INFO to DEBUG -->
+    <logger name="org.hyperic.hq.autoinventory.server.session.AutoinventoryManagerImpl" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO"/>
+    </logger>
+    <logger name="org.hyperic.hq.autoinventory.server.session.ServiceMergerImpl" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO"/>
+    </logger>
+	<logger name="org.apache.cxf" level="ERROR" additivity="false">
+	    <appender-ref ref="fileLogger" level="ERROR" />
+	</logger>
+	
+	
+	
+	
+	<!-- To debug Top Processes issues change the following from INFO to DEBUG, you can also change the debug
+	level of ReportProcessorImpl and LatherDispatcherImpl for additional debug info-->
+	<logger name="org.hyperic.hq.topn.TopNManagerImpl" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO"/>
+    </logger>
+    <logger name="org.hyperic.hq.measurement.server.session.DataManagerImpl" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO"/>
+    </logger>
+    <logger name="org.hyperic.hq.measurement.server.session.TopNDataInserter" level="INFO" additivity="false">
+        <appender-ref ref="fileLogger" level="INFO"/>
+    </logger>
+    <logger name="org.hyperic.hq.bizapp.server.mdb" level="ERROR" additivity="false">
+        <appender-ref ref="fileLogger" level="ERROR"/>
+    </logger>        
+    <logger name="com.hyperic.hq.authz.shared" level="DEBUG" additivity="false">
+        <appender-ref ref="fileLogger" level="DEBUG"/>
+    </logger>        
+    <logger name="org.apache.tomcat.jdbc.pool.interceptor.ConnectionState" level="ERROR" additivity="false">
+        <appender-ref ref="fileLogger" level="ERROR"/>
+    </logger>        
+    
+    <Root level="INFO" additivity="false"> 
+            <appender-ref ref="fileLogger" /> 
+    </Root> 
+    </Loggers> 
+</Configuration>

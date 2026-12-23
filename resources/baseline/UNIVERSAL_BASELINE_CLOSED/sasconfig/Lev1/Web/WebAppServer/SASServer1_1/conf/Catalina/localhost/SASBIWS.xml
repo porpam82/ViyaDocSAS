@@ -1,0 +1,5 @@
+<Context docBase="../sas_webapps/sas.biws.war" path="/SASBIWS">
+    <ResourceLink global="sas/jdbc/SharedServices" name="jdbc/SASAPP" type="javax.sql.DataSource"/>
+    <ResourceLink global="sas/jms/TopicConnectionFactory" name="jms/TopicConnectionFactory" type="jakarta.jms.ConnectionFactory"/>
+    <ResourceLink global="sas/jms/SASAOPCacheTopic" name="jms/SASAOPCacheTopic" type="jakarta.jms.Topic"/>
+</Context>

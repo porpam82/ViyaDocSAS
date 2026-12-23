@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+
+<!-- This contract runs validation tests against a running Stored       -->
+<!-- Process Server.                                                    -->
+
+<!-- Variables to define before calling this contract:                  -->
+<!--    ${contID}    - ID for the container to work in.                 -->
+<!--    ${resultsID} - Identifier of the results to create and add to.  -->
+<!--    ${userid}    - Username to connect with.                        -->
+<!--    ${password}  - Password to connect with.                        -->
+
+<contract version="1.0"
+	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:noNamespaceSchemaLocation="http://www.sas.com/xml/schema/dpro/contract-1.5.xsd">
+
+
+<!-- Ensures that a variable is defined.                 -->
+<!-- Set ${varName} to the name of the variable to check -->
+<!-- before calling this macro.                          -->
+<macro id="checkVar">
+	<!--<set name="conditional" value="$${${varName}}"/>-->
+	<varCopy fromVar="${varName}" toVar="conditional"/>
+	<unless test="${conditional}">
+		<exit errorDescription="@storprocsrv.test.contractVarError.msg@: &quot;\${varName}&quot;"/>
+	</unless>
+</macro>
+
+
+<!-- This test suite requires JUnit.  Ensure the JUnit 3.8 -->
+<!-- jar location is defined.                              -->
+<macro id="checkJUnitJar">
+	<if test="${_junitJar} -eq &quot;unconfigured_junit_location&quot; ||  ${_junitJar} -eq &quot;&#64;dproserver.junitlocation&#64;&quot; || ${_junitJar} -eq &quot;null&quot; || ${_junitJar} -eq &quot;&quot;">
+		<exit errorDescription="@storprocsrv.test.junitNotConfig.msg@: ${_dproServer}"/>
+	</if>
+	<set name="temp" value="${_junitJar}"/>
+	<varMatch variable="temp" pattern="^(.+)[\\/]([^\\/]+)$" result="matchFound">
+		<captureGroup group="1" variable="dir"/>
+		<captureGroup group="2" variable="jar"/>
+	</varMatch>
+	<!--
+	<Echo>DEBUG: dir=${dir},
+	       jar=${jar}</Echo>
+	-->
+	<unless test="${matchFound}">
+		<exit errorDescription="@storprocsrv.test.junitNotExist.msg@&#10;${_junitJar}"/>
+	</unless>
+	<openContainer server="server-local" dir="${dir}" id="junitContainer"/>
+		<existenceCheck variable="exists">
+			<file container="junitContainer">${jar}</file>
+		</existenceCheck> 
+		<unless test="${exists} -eq &quot;true&quot;">
+			<exit errorDescription="@storprocsrv.test.junitNotExist.msg@&#10;${_junitJar}"/>
+		</unless>
+	<closeContainer id="junitContainer"/>
+</macro>
+
+
+<main>
+
+
+   <info text="@storprocsrv.test.checkParms.msg@..."/>
+   <set name="varName" value="contID"/>       <callMacro macro="checkVar"/>
+   <set name="varName" value="resultsID"/>    <callMacro macro="checkVar"/>
+   <set name="varName" value="userid"/>       <callMacro macro="checkVar"/>
+   <set name="varName" value="password"/>     <callMacro macro="checkVar"/>
+   <callMacro macro="checkJUnitJar"/>
+
+   <set name="domain" value="@dproserver.test2.authdomain@" ifNull="true"/>
+   <set name="uri"    value="iom://@iomsrv.storprocsrv.host@:@iomsrv.storprocsrv.port@;Bridge;CLSID=CLSID_SASSTP,USER=${userid},PASS=${password}"/>
+   
+   <set name="everything" value="false"   ifNull="true"/>
+
+   <info text="@storprocsrv.test.prepareTestEnv.msg@..."/>
+
+   <startResults type="tests" id="${resultsID}">
+      <reportInfo>
+         <field data="numberTests">true</field>
+         <field data="detailedInfo">true</field>
+         <field data="showTestAssocFilesOnMainPage">false</field>
+         <field data="showTestAssocFilesOnTestPages">true</field>
+         <field data="showTestCommandsOnMainPage">false</field>
+         <field data="showTestCommandsOnTestPages">false</field>
+         <field data="showTestDescsOnMainPage">false</field>
+         <field data="showTestDescsOnTestPages">false</field>
+         <field data="showTestRCsOnMainPage">false</field>
+         <field data="showTestRCsOnTestPages">false</field>
+         <field data="showTestSuiteAssocFilesOnMainPage">true</field>
+         <field data="showTestSuiteCommandOnMainPage">false</field>
+         <field data="showTestSuiteDescOnMainPage">true</field>
+         <field data="showTestSuiteStdoutOnMainPage">true</field>
+         <field data="showTestSuiteStderrOnMainPage">true</field>
+         <field data="showTestSuiteTimeOnMainPage">true</field>
+         <field data="showTestTimesOnMainPage">false</field>
+         <field data="showTestTimesOnTestPages">false</field>
+      </reportInfo>
+   </startResults>
+
+   <openContainer server="server-local" id="${contID}"/>
+
+   <set name="TEST_SUITE_ROOT"  value="@storprocsrv.test.dir@"/>
+   <set name="VJR_ROOT"         value="@vjr.install.dir@/eclipse"/>
+   <set name="LAUNCHER_JAR"     value="${VJR_ROOT}/plugins/sas.launcher.jar"/>
+
+   <set name="TEST_SUITE_JARS"  value="${TEST_SUITE_ROOT}/lib"/>
+   <set name="JAR_DIRS"         value="${_installDir}/lib${_ps}${TEST_SUITE_JARS}"/>
+
+   <set name="JAVA_MAIN_CLASS"  value="com.sas.trun.junitdriver.JUnitDriver"/>
+   <set name="TEST_SUITE"       value="com.sas.services.storedprocess.test.TestStpDirectly"/>
+   <set name="OUTPUT_FILE"      value="output.xml"/>
+ 
+
+   <info text="@storprocsrv.test.runTests.msg@..."/>
+   <Service container="${contID}" name="Java" resultsID="stpRes">
+      <arg value="-Ddpro.server=${_dproServer}"/>
+      <arg value="-Ddpro.testSuiteDesc=@storprocsrv.test.results.desc@"/>
+      <arg value="-Ddpro.testSuiteName=Stored Process Server"/>
+      <arg value="-Djava.system.class.loader=com.sas.app.AppClassLoader"/>
+      <arg value="-Dsas.app.launch.picklist=@sas.home.dir@/SASVersionedJarRepository/picklist/inttech/dtestSTP.txt"/>
+      <arg value="-Dsas.app.repository.path=${VJR_ROOT}"/>
+      <arg value="-Dsas.app.class.path=${_junitJar}"/>
+      <arg value="-Dsas.app.class.dirs=${JAR_DIRS}"/>
+      <arg value="-Dsas.ext.config=@sas.home.dir@/sas.java.ext.config"/>
+      <arg value="-Ddebug=false"/>
+      <arg value="-classpath"/>
+      <arg value="${LAUNCHER_JAR}"/>
+      <arg value="${JAVA_MAIN_CLASS}"/>
+      <arg value="${TEST_SUITE}"/>
+      <arg value="${OUTPUT_FILE}"/>
+      <environmentVars append="true">
+         <var name="uri">${uri}</var>
+         <var name="domain">${domain}</var>
+      </environmentVars>
+   </Service>
+
+
+   <!-- Workaround to get the command executed into results. -->
+   <getServiceResultsInfo results="stpRes">
+      <property name="command" variable="command"/>
+   </getServiceResultsInfo>
+   <addToResults id="${resultsID}">
+      <params>
+         <param name="command">${command}</param>
+      </params>
+   </addToResults>
+
+
+   <info text="@storprocsrv.test.formatResults.msg@..."/>
+   <Format container="${contID}" resultsCollection="${resultsID}">
+      <filesToFormat container="${contID}"/>
+      <formatType type="JUnitDriver"/>
+      <params>
+         <param name="junitResults">${OUTPUT_FILE}</param>
+      </params>
+   </Format>
+
+
+   <!-- Bring back output files. -->
+   <fileSet id="convertEncodingFS" container="${contID}">
+      <include name="*.log"/>
+      <include name="*.lst"/>
+   </fileSet>
+   <ChangeEncoding container="${contID}" from="default" to="UTF-8" failIfNoInput="false">
+      <fileSetRef refId="convertEncodingFS"/>
+   </ChangeEncoding>
+   <addToResults id="${resultsID}">
+      <outputFiles>
+         <fileSet container="${contID}">
+            <include name="**"      if="${everything} -eq &quot;true&quot;"/>
+            <include name="*.log"/>
+            <include name="*.lst"/>
+         </fileSet>
+      </outputFiles>
+   </addToResults>
+
+
+   <info text="@storprocsrv.test.endResults.msg@..."/>
+   <endResults id="${resultsID}"/>
+
+   <!-- Leave container open; caller will grab results and close it. -->
+
+</main>
+
+</contract>

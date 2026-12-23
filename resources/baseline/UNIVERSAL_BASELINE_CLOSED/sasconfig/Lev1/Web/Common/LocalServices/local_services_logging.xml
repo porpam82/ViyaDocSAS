@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LoggingService 
+    xmlns="urn:sas:LoggingService" 
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" 
+    xsi:schemaLocation="urn:sas:LoggingService com_sas_services_logging_LoggingService_9_2_0_0.xsd">
+
+    <LoggingContext chained="false" name="com.sas" priority="WARN">
+        <OutputRef outputID="SAS_LS_CONSOLE"/>
+        <OutputRef outputID="SAS_LS_FILE"/>
+    </LoggingContext>
+    <LoggingContext chained="false" name="com.sas.services" priority="WARN">
+        <OutputRef outputID="SAS_LS_CONSOLE"/>
+        <OutputRef outputID="SAS_LS_FILE"/>
+    </LoggingContext>
+    <LoggingContext chained="false" name="com.sas.services.deployment" priority="WARN">
+        <OutputRef outputID="SAS_LS_CONSOLE"/>
+        <OutputRef outputID="SAS_LS_FILE"/>
+    </LoggingContext>
+    <LoggingContext chained="false" name="com.sas.services.discovery" priority="WARN">
+        <OutputRef outputID="SAS_LS_CONSOLE"/>
+        <OutputRef outputID="SAS_LS_FILE"/>
+    </LoggingContext>
+    <LoggingContext chained="false" name="com.sas.services.util" priority="WARN">
+        <OutputRef outputID="SAS_LS_CONSOLE"/>
+        <OutputRef outputID="SAS_LS_FILE"/>
+    </LoggingContext>
+    <Output id="SAS_LS_CONSOLE" layoutPattern="%d [%t] %-5p [%s%u] %c - %m%n" type="Console">
+    	<param name="immediateFlush" value="true" />
+    </Output>
+    <Output id="SAS_LS_FILE" layoutPattern="%d [%t] %-5p [%s%u] %c - %m%n" type="File">
+    	<param name="file" value="@log.file.location@" />
+    	<param name="immediateFlush" value="true" />
+    </Output>
+
+</LoggingService>

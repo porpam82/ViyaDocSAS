@@ -1,0 +1,3 @@
+<Context docBase="../sas_webapps/sas.svcs.admin.backup.war" path="/SASDeploymentBackup">
+	<ResourceLink global="sas/jdbc/SharedServices" name="jdbc/SASAPP" type="javax.sql.DataSource"/>
+</Context>

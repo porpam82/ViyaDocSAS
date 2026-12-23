@@ -1,0 +1,6 @@
+<Context docBase="../sas_webapps/sas.principal.services.war" path="/SASPrincipalServices">  
+	<ResourceLink global="sas/mail/Session" name="mail/Session" type="jakarta.mail.Session"/>
+	<ResourceLink global="sas/jdbc/SharedServices" name="jdbc/SASAPP" type="javax.sql.DataSource"/>
+	<ResourceLink global="sas/jms/QueueConnectionFactory" name="jms/QueueConnectionFactory" type="jakarta.jms.ConnectionFactory"/>
+	<ResourceLink global="sas/jms/AuditQueue" name="jms/AuditQueue" type="jakarta.jms.Queue"/>
+</Context>

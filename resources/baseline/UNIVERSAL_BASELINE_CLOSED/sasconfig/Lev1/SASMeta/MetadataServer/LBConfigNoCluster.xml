@@ -1,0 +1,33 @@
+<?xml version="1.0" ?>
+<Objects>
+ <LogicalServer Name="_NoCluster_"
+  ClassIdentifier="0217E202-B560-11DB-AD91-001083FF6836">
+  <InitProcesses>
+   <Transformation TransformRole="Load Balancing" UsageVersion="0">
+    <Properties>
+     <Property PropertyName="BalancingAlgorithm" DefaultValue="tklboma"/>
+     <Property PropertyName="PeerObject" DefaultValue="Server"/>
+     <Property PropertyName="LBClusterTimeout" DefaultValue="1000"/>
+    </Properties>
+   </Transformation>
+  </InitProcesses>
+  <UsingComponents>
+   <ServerComponent Name="Node_1"
+    ClassIdentifier="0217E202-B560-11DB-AD91-001083FF6836"
+    ProductName="SAS Metadata Server">
+    <Properties/>
+    <SourceConnections>
+     <TCPIPConnection Name="Conn_01" Port="8561" ApplicationProtocol="Bridge">
+    </TCPIPConnection>
+    </SourceConnections>
+    <SoftwareTrees>
+     <Tree TreeType="MachineGroup">
+      <Members>
+       <Machine Name="sasserver01.engage.sas.com"/>
+      </Members>
+     </Tree>
+    </SoftwareTrees>
+   </ServerComponent>
+  </UsingComponents>
+ </LogicalServer>
+</Objects>

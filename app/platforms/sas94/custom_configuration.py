@@ -18,13 +18,43 @@ def baseline_setting_status(path, key):
     unreadable baseline never proves a difference. All available variants are
     considered so a product-specific baseline remains valid for future sites.
     """
-    root = os.environ.get('SAS94_BASELINE_ROOT') or '/opt/sas94-multitier-validation/SIMPLE_BASELINE_COMPLETE'
-    if not root:
+    configured = os.environ.get('SAS94_BASELINE_ROOT')
+    # Explicit test/controlled roots from older evidence fixtures remain
+    # supported. Production fallback is always the versioned official tree.
+    if configured and (Path(configured) / 'CONTENT_BASELINE').is_dir():
+        directory = Path(configured) / 'CONTENT_BASELINE' / PurePosixPath(path).name
+        variants = sorted(directory.glob('variant-*/*')) if directory.is_dir() else []
+        from .configuration_baseline import statements
+        for candidate in variants:
+            try:
+                raw = candidate.read_bytes()
+            except OSError:
+                continue
+            if any(not disabled and observed_key == key
+                   for _, disabled, observed_key, _ in statements(path, raw.decode('utf-8', errors='replace'))):
+                return 'PRESENT'
+        if variants:
+            return 'ABSENT'
         return None
-    directory = Path(root) / 'CONTENT_BASELINE' / PurePosixPath(path).name
-    if not directory.is_dir():
+    try:
+        from .baseline import resolve_root, validate
+        root = resolve_root()
+        validate(root)
+    except (FileNotFoundError, OSError, ValueError):
+        # A missing or invalid baseline cannot prove a configuration change.
         return None
-    variants = sorted(directory.glob('variant-*/*'))
+    raw_path = PurePosixPath(path).as_posix()
+    candidates = []
+    for physical, logical in (('/opt/sas/sasconfig/', 'sasconfig/'),
+                              ('/opt/sas/sashome/', 'sashome/'),
+                              ('/opt/sas/sharefs/sasconfig/', 'sasconfig/'),
+                              ('/opt/sas/sharefs/sashome/', 'sashome/')):
+        if raw_path.startswith(physical):
+            candidates.append(root / (logical + raw_path[len(physical):]))
+    # Keep a basename fallback only for the existing selected configuration
+    # contract. It never searches outside the validated baseline tree.
+    candidates.extend(root / prefix / PurePosixPath(path).name for prefix in ('sasconfig', 'sashome'))
+    variants = [candidate for candidate in candidates if candidate.is_file()]
     if not variants:
         return None
     from .configuration_baseline import statements

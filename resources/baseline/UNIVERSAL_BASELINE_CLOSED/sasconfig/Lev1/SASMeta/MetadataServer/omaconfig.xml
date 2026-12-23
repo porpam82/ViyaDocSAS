@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<OMAconfig>
+  <InternalAuthenticationPolicy
+       HashPasswords="SHA256-10000"/>
+  <OMA ADMINUSERS="adminUsers.txt" 
+       TRUSTEDUSERS="trustedUsers.txt"
+       GROUPSFORMEMBERASSOCDELETE="DESKTOP_PORTALPAGES_GROUP,
+       				   Portlet Template Group,
+       				   OrderingGroup,
+       				   DESKTOP_PAGEHISTORY_GROUP,
+       				   Portal Collection"
+       ALERTEMAIL="none@sas.com"
+       JOURNALTYPE="ROLL_FORWARD"
+       MAXIMUM_CLUSTER_NODES="8"
+       RETURNPASSWORDS="sas002"
+       STOREPASSWORDS="sas005"
+       SASSEC_LOCAL_PW_SAVE="1"/>
+  <RPOSMGR PATH="rposmgr"/>
+</OMAconfig>

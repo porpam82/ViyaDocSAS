@@ -1,0 +1,114 @@
+<?xml version="1.0"?>
+
+<!-- ############################################################################## 
+	 Copyright (c) 2013-2025, SAS Institute Inc., Cary, NC, USA. All Rights Reserved. 
+     ############################################################################## -->
+
+<project name="Hyperic Agent Configuration">
+	<!-- 
+	*
+   	* Several parameters are passed on the command line:
+   	*  debug level - info, verbose or debug
+   	*  temp directory - ${temp.dir}
+   	*  log file - ${ant.log.file}
+   	*  product code - ${config.currprod.12byte}
+   	*  property file - ${configuration.properties.file}
+   	*  base directory - ${basedir}
+   	*  source directory - ${srcdir}
+   	*  target to execute
+   	*
+	-->
+
+	<!-- Import the configuration script framework -->
+	<import file="${install.cfgwizard.utilities.dir}/configuration_targets.xml" />	
+	
+	<target name="configure" depends="config.init, loadMetadata.init">
+		<hypericagentTarget/>
+	</target>
+
+	<!--
+	// Alternative Calling Options:
+	<target name="configure">
+		<groovy classpath="..."/>
+			SDW sdw = new AntSDW(project) 	 
+			sdw.execute("config.init")			// Invoke dependencies manually.
+			sdw.execute("loadMetadata.init")	
+			// Perform configuration logic
+		</groovy>
+	</target>
+
+	<target name="configure">
+		<groovy src="path/to/script/configure.groovy" classpath="..."/>
+	</target>			
+	
+	configure.groovy:
+	SDW sdw = new AntSDW(project) 	 
+	sdw.execute("config.init")			// Invoke dependencies manually.
+	sdw.execute("loadMetadata.init")	
+	// Perform configuration logic
+	-->
+	
+	<target name="updateConfigure" depends="config.init, loadMetadata.init">
+		<hypericagentTarget/>
+	</target>		
+   
+	<target name="buildUnifiedPolicy" depends="config.init">
+		<hypericagentTarget/>
+	</target>   
+	
+	<target name="setPerms" depends="config.init">
+		<hypericagentTarget/>
+	</target>
+	
+	<target name="deployWebapps" depends="config.init">
+		<hypericagentTarget/>
+	</target>
+	
+	<target name="unconfigure" depends="config.init, unconfig.init, loadMetadata.init">
+		<hypericagentTarget/>
+	</target>
+	
+	<target name="restore" depends="config.init">
+		<hypericagentTarget/>
+	</target>
+	
+	<target name="checkForErrors" depends="config.init">
+		<hypericagentTarget/>
+	</target>
+	
+	<target name="reportFailures" depends="config.init">
+		<hypericagentTarget/>
+	</target>
+	
+	<target name="updatePasswords" depends="config.init, updatePasswords.init, loadMetadata.init">
+		<hypericagentTarget/>
+	</target>	
+	
+	<target name="postUpdatePasswords" depends="config.init, updatePasswords.init, loadMetadata.init">
+		<hypericagentTarget/>
+	</target>
+	
+	<target name="startMidtierServers" depends="config.init">
+		<hypericagentTarget/>
+	</target>
+	
+	<target name="changeHost" depends="config.init, changeHost.init">
+		<hypericagentTarget/>
+	</target>
+	
+	<target name="postChangeHost" depends="config.init, changeHost.init">
+		<hypericagentTarget/>
+	</target>
+	
+	<target name="postConfigure" depends="config.init">
+		<hypericagentTarget/>
+	</target>
+	
+	<target name="postapplyUpdate" depends="config.init">
+		<hypericagentTarget/>
+	</target>						
+	
+	<target name="startServer" depends="config.init">
+		<hypericagentTarget/>
+	</target>
+</project>

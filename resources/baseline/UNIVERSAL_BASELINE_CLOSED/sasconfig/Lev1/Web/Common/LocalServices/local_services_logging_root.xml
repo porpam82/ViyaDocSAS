@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LoggingService 
+    xmlns="urn:sas:LoggingService" 
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" 
+    xsi:schemaLocation="urn:sas:LoggingService com_sas_services_logging_LoggingService_9_2_0_0.xsd">
+
+    <!-- SAS_LS_CONSOLE/SAS_LS_FILE must be defined elsewhere -->
+    <RootLoggingContext priority="WARN">
+        <OutputRef outputID="SAS_LS_CONSOLE"/>
+        <OutputRef outputID="SAS_LS_FILE"/>
+    </RootLoggingContext>
+
+	<!-- include as blank because we have to, the actual values are provided elsewhere -->
+    <Output id="SAS_LS_CONSOLE" type="Console"/>
+    <Output id="SAS_LS_FILE" type="File" />
+
+</LoggingService>

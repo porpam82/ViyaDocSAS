@@ -12,6 +12,39 @@ import tarfile
 from zipfile import ZipFile
 
 
+def baseline_comparison(paths):
+    """Compare supported uploaded Collector bundles with the official baseline.
+
+    The web workflow keeps the original upload immutable. Only native tar
+    Collector bundles are eligible for this content comparison. Other valid
+    SAS evidence formats remain processable and are explicitly marked as not
+    comparable rather than silently using a historical inventory.
+    """
+    from .baseline import metadata
+    info = metadata()
+    paths = [Path(path).resolve() for path in paths]
+    if not paths or any(not tarfile.is_tarfile(path) for path in paths):
+        return {**info, 'status': 'NOT_RUN_UNSUPPORTED_FORMAT', 'bundles': [], 'rows': []}
+    from .content_compare import compare
+    rows = compare(info['root'], paths)
+    active_paths = {row['logical_path'] for row in rows if row.get('status') != 'BASELINE_ONLY'}
+    baseline_root = Path(info['root'])
+    baseline_paths = {p.relative_to(baseline_root).as_posix() for p in baseline_root.rglob('*')
+                      if p.is_file() and p.name != '.LOCKED'
+                      and p.relative_to(baseline_root).parts[0] in {'sasconfig', 'sashome'}}
+    baseline_without_active = sorted(baseline_paths - active_paths)
+    bundle_records = []
+    for path in paths:
+        digest = hashlib.sha256()
+        with path.open('rb') as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                digest.update(chunk)
+        bundle_records.append({'path': str(path), 'sha256': digest.hexdigest()})
+    return {**info, 'status': 'COMPLETED', 'bundles': bundle_records, 'rows': rows,
+            'active_without_baseline': [row for row in rows if row.get('status') == 'NO_BASELINE'],
+            'baseline_without_active': baseline_without_active}
+
+
 def load_collections(paths, *, temp_parent=None):
     from .evidence import load_collection, consolidate, validate_consolidation_identities
     bundles = [load_collection(path, temp_parent=temp_parent) for path in paths]

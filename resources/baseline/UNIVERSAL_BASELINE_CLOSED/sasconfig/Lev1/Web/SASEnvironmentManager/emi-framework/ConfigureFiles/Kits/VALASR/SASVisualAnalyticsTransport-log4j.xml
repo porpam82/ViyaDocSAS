@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE log4j:configuration SYSTEM "log4j.dtd">
+<log4j:configuration xmlns:log4j="http://jakarta.apache.org/log4j/">
+
+    <!--  This file should be in the folder referenced by java property:      -->
+    <!--     com.sas.log.config.url                                           -->
+    
+    <!-- OUTPUT SPECIFICATIONS - HOW/WHERE TO DISPLAY LOGS                    -->
+    <!--                                                                      -->
+    <!-- The layoutPatterns include 'percent' codes. These include:           -->
+    <!-- c: the logging context. Followed by {n}, only includes the n         -->
+    <!--    right-most parts of the logging context. For instance, if {2} is  -->
+    <!--    used for context com.sas.apps.samplewebapp.impl,                  -->
+    <!--    'samplewebapp.impl' is included in the output.                    -->
+    <!--    included in the output.                                           -->
+    <!-- d: date/time stamp. Typically followed by {ABSOLUTE}, {DATE} or      -->
+    <!--    {ISO8601}.                                                        -->
+    <!-- m: the message.                                                      -->
+    <!-- t: the thread ID                                                     -->
+    <!-- n: newline in OS-appropriate form.                                   -->
+    <!-- p: priority "DEBUG" ... "ERROR"                                      -->
+    <!-- s: session context. Very useful for debugging multi-session code,    -->
+    <!--    but adds a long string to the output.                             -->
+    <!-- u: user name. Useful for debugging multi-user code.                  -->
+    <!--                                                                      -->
+    <!-- Note the use of SAS CustomPatternLayout.  This enhances log4j by     -->
+    <!-- supporting the "%s" and "%u" layout codes.                           -->
+
+    <appender class="org.apache.log4j.ConsoleAppender" name="ROOT_CONSOLE">
+        <param name="encoding" value="UTF-8" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value="*ROOT* %-5p [%t] %d{ISO8601} [%s:%u] %c{4} - %m%n"/>
+        </layout>
+    </appender>
+    <appender class="org.apache.log4j.ConsoleAppender" name="SAS_CONSOLE">
+        <param name="encoding" value="UTF-8" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value=" SAS %-5p [%t] %d{ISO8601} [%s:%u] %c{4} - %m%n"/>
+        </layout>
+    </appender>
+    <!-- consider adjusting the ConversionPattern here and in the 'file' form -->
+    <appender class="org.apache.log4j.ConsoleAppender" name="APP_CONSOLE">
+        <param name="encoding" value="UTF-8" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value=" VAT %-5p [%t] %d{ISO8601} [%s:%u] %c{4} - %m%n"/>
+        </layout>
+    </appender>
+    <appender class="org.apache.log4j.ConsoleAppender" name="BIDATA_CONSOLE">
+        <param name="encoding" value="UTF-8" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value=" BIDATA %-5p [%t] %d{ISO8601} [%s:%u] %c{4} - %m%n"/>
+        </layout>
+    </appender>
+    <appender class="org.apache.log4j.ConsoleAppender" name="LASR_CONSOLE">
+        <param name="encoding" value="UTF-8" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value=" LASR %-5p [%t] %d{ISO8601} [%s:%u] %c{4} - %m%n"/>
+        </layout>
+    </appender>
+
+    <appender class="org.apache.log4j.FileAppender" name="ROOT_FILE">
+        <param name="encoding" value="UTF-8" />
+        <param name="append" value="true" />
+        <param name="file" value="/opt/mis/sas/sasconfig/Lev1/Web/Logs/SASVisualAnalyticsTransport6.1.log" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value="*ROOT* %-5p [%t] %d{ISO8601} [%s:%u] %c - %m%n"/>
+        </layout>
+    </appender>
+    <appender class="org.apache.log4j.FileAppender" name="SAS_FILE">
+        <param name="encoding" value="UTF-8" />
+        <param name="append" value="true" />
+        <param name="file" value="/opt/mis/sas/sasconfig/Lev1/Web/Logs/SASVisualAnalyticsTransport6.1.log" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value=" SAS %-5p [%t] %d{ISO8601} [%s:%u] %c - %m%n"/>
+        </layout>
+    </appender>
+    <appender class="org.apache.log4j.FileAppender" name="APP_FILE">
+        <param name="encoding" value="UTF-8" />
+        <param name="append" value="true" />
+        <param name="file" value="/opt/mis/sas/sasconfig/Lev1/Web/Logs/SASVisualAnalyticsTransport6.1.log" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value=" VAT %-5p [%t] %d{ISO8601} [%s:%u] %c - %m%n"/>
+        </layout>
+    </appender>
+    <appender class="org.apache.log4j.FileAppender" name="BIDATA_FILE">
+        <param name="encoding" value="UTF-8" />
+        <param name="append" value="true" />
+        <param name="file" value="/opt/mis/sas/sasconfig/Lev1/Web/Logs/SASVisualAnalyticsTransport6.1.log" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value=" BIDATA %-5p [%t] %d{ISO8601} [%s:%u] %c - %m%n"/>
+        </layout>
+    </appender>
+    <appender class="org.apache.log4j.FileAppender" name="APP_LASR_FILE">
+        <param name="encoding" value="UTF-8" />
+        <param name="append" value="true" />
+        <param name="file" value="/opt/mis/sas/sasconfig/Lev1/Web/Logs/SASVisualAnalyticsTransport6.1.log" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                value=" LASR %-5p [%t] %d{ISO8601} [%s:%u] %c - %m%n"/>
+        </layout>
+    </appender>
+    <appender class="org.apache.log4j.DailyRollingFileAppender" name="LASR_FILE">
+            <param name="encoding" value="UTF-8" />
+            <param name="datePattern" value="'.'yyyy-MM-dd" />
+            <param name="append" value="true" />
+            <param name="maxFileSize" value="100KB" />
+            <param name="maxBackupIndex" value="0" />
+            <param name="file" value="/opt/mis/sas/sasconfig/Lev1/Web/Logs/SASVisualAnalyticsTransport6.1_LASRActions.log" />
+            <layout class="com.sas.svcs.logging.CustomPatternLayout">
+                <param name="ConversionPattern"
+                    value="%d BIMobile [%u] %m%n" />
+            </layout>
+    </appender>
+    
+    <appender class="org.apache.log4j.ConsoleAppender" name="APP_JRNL_CONSOLE">
+        <param name="encoding" value="UTF-8" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value=" VAT JRNL [%t] %d{ISO8601} [%s:%u] %c{4} - %m%n"/>
+        </layout>
+    </appender>
+    <appender class="org.apache.log4j.FileAppender" name="APP_JRNL_FILE">
+        <param name="encoding" value="UTF-8" />
+        <param name="append" value="true" />
+        <param name="file" value="/opt/mis/sas/sasconfig/Lev1/Web/Logs/SASVisualAnalyticsTransport6.1.log" />
+        <layout class="com.sas.svcs.logging.CustomPatternLayout">
+            <param name="ConversionPattern"
+                   value=" VAT JRNL [%t] %d{ISO8601} [%s:%u] %c - %m%n"/>
+        </layout>
+    </appender>
+
+    
+
+    <!-- Console output                                                       -->
+    <!--                                                                      -->
+    <!-- logging to the console is a performance drain and, for that reason,  -->
+    <!-- is not enabled by default in production. To disable console ouput on -->
+    <!-- your desktop, comment out the appender-ref elements that refer to    -->
+    <!-- SAS_CONSOLE or APP_CONSOLE                                           -->
+    <!--                                                                      -->
+
+    <!-- LOG CONTEXTS - WHAT TO LOG -->  
+    <!--                                                                      -->
+    <!-- To properly change the logging level for your needs, change the      -->
+    <!-- priority value of the package in question to/from WARN,DEBUG, etc... -->
+    <!-- Do not comment out the package category below, as that could cause   -->
+    <!-- the logging messages to fall into a another package's appender       -->
+    <!-- location.                                                            -->
+
+    <category additivity="false" name="com.sas">
+        <priority value="WARN" />
+        <appender-ref ref="SAS_FILE" />
+        <appender-ref ref="SAS_CONSOLE" />
+    </category>
+
+	<!-- used to enable transport services journalling. Do not remove -->
+    <category additivity="false" name="com.sas.onebi.transportservicesLoggingService">
+        <priority value="INFO" />
+        <appender-ref ref="APP_JRNL_FILE" />
+        <appender-ref ref="APP_JRNL_CONSOLE" />
+    </category>
+   
+	<!-- used to enable transport services debugging -->
+    <category additivity="false" name="com.sas.onebi.transportservices">
+        <priority value="WARN" />
+        <appender-ref ref="APP_FILE" />
+        <appender-ref ref="APP_CONSOLE" />
+    </category>
+   
+    <!-- used to enable bicommon debugging -->
+    <category additivity="false" name="com.sas.bicommon.shared"> 
+        <priority value="WARN"/> 
+        <appender-ref ref="SAS_FILE" />
+        <appender-ref ref="SAS_CONSOLE" />
+    </category>
+
+    <!-- used to capture a detailed timeline of the generateReport request -->
+    <category additivity="false" name="com.sas.onebi.transportservices.utils.debug">
+        <priority value="WARN" />
+        <appender-ref ref="APP_FILE" />
+        <appender-ref ref="APP_CONSOLE" />
+    </category>
+    
+    <!-- used to enable metadata xml debugging -->
+    <category additivity="false" name="com.sas.metadata.xml"> 
+        <priority value="WARN"/> 
+        <appender-ref ref="SAS_FILE" />
+        <appender-ref ref="SAS_CONSOLE" />
+    </category>
+    
+    <!-- used to enable report repository debugging -->
+    <category additivity="false" name="com.sas.report.repository"> 
+        <priority value="WARN"/> 
+        <appender-ref ref="SAS_FILE" />
+        <appender-ref ref="SAS_CONSOLE" />
+    </category>
+    
+    <!-- used to enable report services debugging -->
+    <category additivity="false" name="com.sas.bireport"> 
+        <priority value="WARN"/> 
+        <appender-ref ref="SAS_FILE" />
+        <appender-ref ref="SAS_CONSOLE" />
+    </category>
+    
+    <!-- used to enable bidata/report renderer debugging -->
+    <category additivity="false" name="com.sas.bidata"> 
+        <priority value="WARN"/> 
+        <appender-ref ref="BIDATA_FILE" />
+        <appender-ref ref="BIDATA_CONSOLE" />
+    </category>
+        
+    <!-- used to enable LASR debugging -->
+    <category additivity="false" name="com.sas.lasr.command">
+        <!-- DVL -->
+        <!--priority value="WARN" /-->
+        <priority value="DEBUG" />
+        <appender-ref ref="LASR_FILE" />
+        <appender-ref ref="LASR_CONSOLE" />
+        <!-- DVL below will add extra lines in default log for this detail -->
+        <!--appender-ref ref="APP_LASR_FILE" /-->
+    </category>
+
+    <!-- log4j likes "root" last.  go figure. -->
+    <root>
+        <priority value="WARN" />
+        <appender-ref ref="ROOT_FILE" />
+        <appender-ref ref="ROOT_CONSOLE" />
+    </root>
+
+</log4j:configuration>

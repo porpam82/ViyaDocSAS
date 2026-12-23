@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--   
+        This file configures how the SAS Object Spawner will connect to the
+        SAS Metadata Server to retrieve it's configuration information.
+--><Redirect>
+   <LogicalServer ClassIdentifier="0217e202-b560-11db-ad91-001083ff6836" Name="SASMeta">
+      <UsingComponents>
+         <ServerComponent ClassIdentifier="0217e202-b560-11db-ad91-001083ff6836"
+                          Name="SAS Metadata Server">
+            <SourceConnections>
+               <TCPIPConnection ApplicationProtocol="Bridge" CommunicationProtocol="TCP"
+                                HostName="sasserver01.engage.sas.com"
+                                Name="SAS Metadata Server"
+                                Port="8561">
+                  <Domain>
+                     <AuthenticationDomain Name="DefaultAuth">
+                        <Logins>
+                           <Login Name="Metadata Login" Password="{sas002}46EE8513422F11D859B25CC6"
+                                  UserID="sastrust@saspw"/>
+                        </Logins>
+                     </AuthenticationDomain>
+                  </Domain>
+                  <Properties>
+                     <Property DefaultValue="Foundation" Name="Repository" PropertyName="Repository"/>
+                  </Properties>
+               </TCPIPConnection>
+            </SourceConnections>
+         </ServerComponent>
+      </UsingComponents>
+   </LogicalServer>
+</Redirect>

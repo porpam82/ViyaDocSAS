@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+
+<!-- This contract runs validation tests against the SAS Content Server.  -->
+
+<!-- Variables to define before calling this contract:                    -->
+<!--    ${contID}    - ID for the container to work in.                   -->
+<!--    ${resultsID} - Identifier of the results to create and add to.    -->
+<!--    ${userid}    - Username to connect with.                          -->
+
+
+<contract version="1.0"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="http://www.sas.com/xml/schema/dpro/contract-1.6.xsd">
+
+
+<macros>
+
+<!-- Ensures that a variable is defined.                 -->
+<!-- Set ${varName} to the name of the variable to check -->
+<!-- before calling this macro.                          -->
+<macro id="checkVar">
+    <!--<set name="conditional" value="$${${varName}}"/>-->
+    <varCopy fromVar="${varName}" toVar="conditional"/>
+    <unless test="${conditional}">
+        <exit errorDescription="[ERROR]: Required contract variable not defined: '${varName}'"/>
+    </unless>
+</macro>
+
+
+<!-- This test suite requires JUnit.  Ensure the JUnit -->
+<!-- jar location is defined.                          -->
+<macro id="checkJUnitJar">
+    <if test="${_junitJar} -eq 'unconfigured_junit_location' ||  ${_junitJar} -eq '&#64;dproserver.junitlocation&#64;' || ${_junitJar} -eq 'null' || ${_junitJar} -eq ''">
+       <then>
+          <exit errorDescription="This test suite requires JUnit, but the location of JUnit has not been configured for this Deployment Tester server: ${_dproServer}"/>
+       </then>
+    </if>
+    <set name="temp" value="${_junitJar}"/>
+    <varMatch variable="temp" pattern="^(.+)[\\/]([^\\/]+)$" result="matchFound">
+        <captureGroup group="1" variable="dir"/>
+        <captureGroup group="2" variable="jar"/>
+    </varMatch>
+    <!--
+    <Echo>DEBUG: dir=${dir},
+           jar=${jar}</Echo>
+    -->
+    <unless test="${matchFound}">
+        <exit errorDescription="The JUnit jar specified for this Deployment Tester Server (${_dproServer}) cannot be found.  This test suite cannot be run unless JUnit is installed for this Deployment Tester Server.  You can find a link for downloading JUnit on the SAS Third Party Software download page:&#10;&#10;http://support.sas.com/resources/thirdpartysupport/&#10;&#10;To run this test, download JUnit and put the jar in this location:&#10;${_junitJar}"/>
+    </unless>
+    <openContainer server="server-local" dir="${dir}" id="junitContainer"/>
+        <existenceCheck variable="exists">
+            <file container="junitContainer">${jar}</file>
+        </existenceCheck> 
+        <unless test="${exists} -eq 'true'">
+            <exit errorDescription="The JUnit jar specified for this Deployment Tester Server (${_dproServer}) cannot be found.  This test suite cannot be run unless JUnit is installed for this Deployment Tester Server.  You can find a link for downloading JUnit on the SAS Third Party Software download page:&#10;&#10;http://support.sas.com/resources/thirdpartysupport/&#10;&#10;To run this test, download JUnit and put the jar in this location:&#10;${_junitJar}"/>
+        </unless>
+    <closeContainer id="junitContainer"/>
+</macro>
+
+
+</macros>
+
+
+<main>
+
+
+   <info text="Checking for required parameters..."/>
+   <set name="varName" value="contID"/>       <callMacro macro="checkVar"/>
+   <set name="varName" value="resultsID"/>    <callMacro macro="checkVar"/>
+   <set name="varName" value="userid"/>       <callMacro macro="checkVar"/>
+   <set name="varName" value="password"/>     <callMacro macro="checkVar"/>
+   <callMacro macro="checkJUnitJar"/>
+
+   <set name="debug" ifNull="true">false</set>
+   <set name="bringBackResults" ifNull="true">false</set>
+
+   <varSubstitute type="text" variable="userid" searchFor="\" replaceWith="\\"/>
+
+
+   <info text="Preparing testing environment..."/>
+
+   <startResults type="tests" id="${resultsID}">
+      <reportInfo>
+         <field data="numberTests">true</field>
+         <field data="detailedInfo">true</field>
+         <field data="showTestAssocFilesOnMainPage">false</field>
+         <field data="showTestAssocFilesOnTestPages">true</field>
+         <field data="showTestCommandsOnMainPage">false</field>
+         <field data="showTestCommandsOnTestPages">false</field>
+         <field data="showTestDescsOnMainPage">false</field>
+         <field data="showTestDescsOnTestPages">false</field>
+         <field data="showTestRCsOnMainPage">false</field>
+         <field data="showTestRCsOnTestPages">false</field>
+         <field data="showTestSuiteAssocFilesOnMainPage">true</field>
+         <field data="showTestSuiteCommandOnMainPage">false</field>
+         <field data="showTestSuiteDescOnMainPage">true</field>
+         <field data="showTestSuiteStdoutOnMainPage">true</field>
+         <field data="showTestSuiteStderrOnMainPage">true</field>
+         <field data="showTestSuiteTimeOnMainPage">true</field>
+         <field data="showTestTimesOnMainPage">false</field>
+         <field data="showTestTimesOnTestPages">false</field>
+      </reportInfo>
+   </startResults>
+
+   <openContainer server="server-local" id="${contID}"/>
+
+   <set name="TEST_SUITE_ROOT"  value="${_contractDir}"/>
+   <set name="VJR_ROOT"         value="/opt/sas/sashome/SASVersionedJarRepository/eclipse"/>
+   <set name="LAUNCHER_JAR"     value="${VJR_ROOT}/plugins/sas.launcher.jar"/>
+<!--<set name="LAUNCHER_JAR"     value="${_installDir}/lib/sas.launcher.jar"/>-->
+
+   <set name="TEST_SUITE_JARS"  value="${TEST_SUITE_ROOT}/lib"/>
+   <set name="JAR_DIRS"         value="${_installDir}/lib${_ps}${TEST_SUITE_JARS}${_ps}${_contractDir}"/>
+
+   <set name="JAVA_MAIN_CLASS"  value="com.sas.trun.junitdriver.JUnit4Driver"/>
+   <set name="TEST_SUITE"       value="com.sas.services.scstest.DTSCSTest"/>
+   <set name="OUTPUT_FILE"      value="output.xml"/>
+
+   <set name="content.server.host" ifNull="true">${_hostName}</set>
+
+   <info text="Creating properties file for tests..."/>
+   <Echo container="${contID}" dest="file:///DTSCSTest.properties"><![CDATA[
+########################################################################
+# Settings for the SASContentServer tests.  
+########################################################################
+
+# testhost users/passwords
+user=sasadm
+userid=${userid}
+
+
+# testhost connection information
+hostname=sasserver02.engage.sas.com
+protocol=http
+port=7980
+
+# SCS directory variables
+context=SASContentServer/
+simpleServer=repository/
+workspace=default/
+davfolder=sasdav/
+
+debugMode=${debug}
+]]></Echo>
+
+
+   <info text="Running Content Server tests..."/>
+   <Service container="${contID}" name="Java" resultsID="scsRes">
+      <arg>-Ddpro.server=${_dproServer}</arg>
+      <arg>-Ddpro.testSuiteDesc=Basic unit tests for validating the Content Server</arg>
+      <arg>-Ddpro.testSuiteName=Content Server Tests</arg>
+      <arg>-Djava.system.class.loader=com.sas.app.AppClassLoader</arg>
+      <arg>-Dsas.app.launch.picklist=/opt/sas/sashome${_fs}SASWebInfrastructurePlatform${_fs}9.4${_fs}Configurable${_fs}apps${_fs}SASContentServer${_fs}dtest${_fs}SASContentServer${_fs}picklist</arg>
+<!--<arg>-Dsas.app.launch.picklist=</arg>-->
+      <arg>-Dsas.app.repository.path=${VJR_ROOT}</arg>
+      <arg>-Dsas.app.class.path=${_junitJar}</arg>
+      <arg>-Dsas.app.class.dirs=${JAR_DIRS}</arg>
+      <arg>-Dsas.ext.config=/opt/sas/sashome${_fs}sas.java.ext.config</arg>
+<!--<arg>-Dsas.ext.config=${_installDir}${_fs}sas.java.ext.config</arg>-->
+      <arg>-classpath</arg>
+      <arg>${LAUNCHER_JAR}</arg>
+      <arg>${JAVA_MAIN_CLASS}</arg>
+      <arg>${TEST_SUITE}</arg>
+      <arg>${OUTPUT_FILE}</arg>
+   </Service>
+
+   <!-- Workaround to get the command executed into results. -->
+   <getServiceResultsInfo results="scsRes">
+      <property name="command" variable="command"/>
+   </getServiceResultsInfo>
+   <addToResults id="${resultsID}">
+      <params>
+         <param name="command">${command}</param>
+      </params>
+   </addToResults>
+
+
+   <info text="Formatting results..."/>
+   <Format container="${contID}" resultsCollection="${resultsID}">
+      <filesToFormat container="${contID}"/>
+      <formatType type="JUnitDriver"/>
+      <params>
+         <param name="junitResults">${OUTPUT_FILE}</param>
+      </params>
+   </Format>
+
+
+   <!-- Bring back output files. -->
+   <fileSet id="convertEncodingFS" container="${contID}">
+      <include name="*.log"/>
+      <include name="*.lst"/>
+   </fileSet>
+   <ChangeEncoding container="${contID}" from="default" to="UTF-8" failIfNoInput="false">
+      <fileSetRef refId="convertEncodingFS"/>
+   </ChangeEncoding>
+   <if test="${bringBackResults} -eq 'true'">
+      <then>
+         <addToResults id="${resultsID}">
+            <outputFiles>
+               <fileSet container="${contID}">
+                  <include name="**"/>
+               </fileSet>
+            </outputFiles>
+         </addToResults>
+      </then>
+   </if>
+
+
+   <info text="Ending results..."/>
+   <endResults id="${resultsID}"/>
+
+   <!-- Leave container open; caller will grab results and close it. -->
+
+</main>
+
+</contract>
