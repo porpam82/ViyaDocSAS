@@ -37,7 +37,7 @@ The current owner decisions are to prioritise the Collector and document generat
 
 The official physical baseline is versioned at `resources/baseline/UNIVERSAL_BASELINE_CLOSED`. It contains the preserved `.LOCKED` marker and the SHA-256 manifest `UNIVERSAL_BASELINE_CLOSED.sha256`. The backend validates every manifest entry before processing SAS 9.4 configuration or comparing a native Collector bundle. `SAS94_BASELINE_ROOT` may point to an equivalent validated baseline at deployment time. When it is unset, the application-relative resource is used. The production path never falls back to `SIMPLE_BASELINE_COMPLETE` or `/opt/sas94-multitier-validation`.
 
-The copied baseline was checked against `/opt/sas94-multitier-validation/UNIVERSAL_BASELINE_CLOSED` with 637 entries, 628 physical content files and 636 manifest records. The original directory was not modified. The repository copy is the only versioned baseline.
+The copied baseline was checked against `/opt/sas94-multitier-validation/UNIVERSAL_BASELINE_CLOSED` with 637 entries, 628 physical content files and 636 manifest records. The original directory was not modified. The repository copy is the only versioned baseline. The Docker build applies read permissions in the image because the source archive retained restrictive directory and file modes.
 
 The deterministic comparator is `app/platforms/sas94/content_compare.py`, copied from the approved `/opt/sas94-multitier-validation/content_compare.py`. Native tar bundles are compared during extraction and the validated baseline root, manifest hash, bundle hashes and row-level results are retained in report provenance. Historical `BASELINE_MAPPING.csv`, `BASELINE_COMPARISON.csv` and `CONTENT_COMPARISON_ALL_HOSTS.csv` are not used as the final source.
 
@@ -76,7 +76,7 @@ The approved SAS 9.4 Word template, controlled formatting, source provenance and
 
 ## Tests actually run
 
-The recovery documents contain declared historical test counts, but those were not treated as current proof. In the current consolidation session, the official baseline manifest validation passed, the four authoritative `live-sasinst-20261222` tar bundles were compared privately, and `tests/test_sas94_custom_configuration.py` passed 27 tests. The final private comparison had 960 rows: 745 `IDENTICAL_BYTES`, 151 `IDENTICAL_AFTER_NORMALIZATION`, 29 `DIFFERENT` and 35 `NO_BASELINE`. The existing upload test could not collect because the local environment lacks the `httpx2` package required by Starlette's TestClient. Native Microsoft Word acceptance and a published portal upload remain separate validations.
+The recovery documents contain declared historical test counts, but those were not treated as current proof. In the current consolidation session, the official baseline manifest validation passed, the four authoritative `live-sasinst-20261222` tar bundles were compared privately, and `tests/test_sas94_custom_configuration.py` plus the baseline tests passed 29 tests. The final private comparison had 960 rows: 745 `IDENTICAL_BYTES`, 151 `IDENTICAL_AFTER_NORMALIZATION`, 29 `DIFFERENT` and 35 `NO_BASELINE`. A Docker end-to-end run loaded all four bundles, validated the baseline, generated a 331108-byte DOCX and a 2.1 MB PDF. The public Coolify `/health` endpoint returned HTTP 200 after deployment. Native Microsoft Word acceptance and a portal-authenticated upload remain separate validations.
 
 ## Known limitations
 
