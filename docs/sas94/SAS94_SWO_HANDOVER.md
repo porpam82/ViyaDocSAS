@@ -54,7 +54,7 @@ These labels describe evidence comparison. They do not prove runtime activation,
 
 Collect and consolidate machine by machine. Bind every fact, file, service, port, URL, account, licence and configuration row to its source host, physical tier, SAS context and original source path. Keep host identity, tier, context and file identity separate. A query host is not automatically the object host. Shared configuration must retain source ownership and must not be assigned to a tier by availability alone.
 
-For every multi-tier environment, verify the host identity manifest before publication. Preserve conflicts instead of selecting a convenient alias. Reprocess existing evidence before recollection and do not invoke the Collector with arguments.
+For every multi-tier environment, verify the host identity manifest before publication. Preserve conflicts instead of selecting a convenient alias. Reprocess existing evidence before recollection. The Collector keeps its existing argument interface for controlled fixtures and compatibility, while the normal read-only workflow should use `sh collect_sas94.sh` without arguments unless a documented option is required.
 
 ## Services, dependencies, ports and URLs
 
