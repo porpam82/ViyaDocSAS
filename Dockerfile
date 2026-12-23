@@ -15,6 +15,7 @@ COPY app ./app
 COPY resources ./resources
 RUN chmod -R a+rX ./resources
 COPY collectors/sas94 ./collectors/sas94
+RUN chmod -R a+rX ./collectors/sas94
 COPY report-templates/viya4/SAS_Viya_Platform_Installation_Report_Template_v2.docx ./report-templates/viya4/
 COPY report-templates/sas94/SAS94_Installation_Report_Template.docx ./report-templates/sas94/
 USER viya
