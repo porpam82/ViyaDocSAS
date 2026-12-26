@@ -537,6 +537,38 @@ def _version(job, version):
     return row
 
 
+@router.get('/installations/{ident}/reports/{version}.pdf')
+def download_pdf_report(request: Request, ident: str, version: str):
+    """Download the PDF generated from the same immutable DOCX publication."""
+    job = own_job(request, ident, include_extracted=False)
+    try:
+        version_number = int(version)
+    except ValueError:
+        raise HTTPException(404, 'Esta versão não está disponível.') from None
+    found = _version(job, version_number)
+    if job['platform'] != 'sas94':
+        raise HTTPException(404, 'O PDF desta plataforma não está disponível.')
+    report = contained(config.DATA_DIR/ident/'reports', found['filename'])
+    path = report.with_name('report.pdf')
+    if not path.is_file():
+        raise HTTPException(404, 'O PDF desta versão não está disponível.')
+    from ..documents.pdf import validate_pdf
+    try:
+        checked = validate_pdf(path)
+        manifest = found.get('manifest') or {}
+        expected = [item for item in manifest.get('files', []) if item.get('path') == 'report.pdf']
+        if (len(expected) != 1 or expected[0].get('size') != path.stat().st_size
+                or expected[0].get('sha256') != checked['pdf_sha256']):
+            raise ValueError('Publication PDF manifest mismatch')
+    except (OSError, ValueError, KeyError, TypeError):
+        raise HTTPException(409, 'A integridade deste PDF não pôde ser confirmada. Gere uma nova versão.') from None
+    safe_name = ''.join(c if c.isalnum() or c in '-_ ' else '-' for c in job['name'])[:100]
+    filename = f'{safe_name}-v{version_number}.pdf'
+    return FileResponse(path, filename=filename, media_type='application/pdf',
+                        headers={'X-Artifact-Policy': found.get('confidentiality_policy') or 'legacy-unverified'})
+
+
+
 @router.get('/installations/{ident}/reports/{version}')
 def download_report(request: Request, ident: str, version: int):
     job = own_job(request, ident, include_extracted=False)

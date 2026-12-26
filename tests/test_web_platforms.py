@@ -112,6 +112,15 @@ def assert_validated_sas94_download(response, provenance, version):
     assert validate_docx_integrity(response.content, require_core_timestamps=True)['passed']
 
 
+def assert_validated_sas94_pdf_download(response, version):
+    from pypdf import PdfReader
+    assert response.status_code == 200 and response.headers['content-type'].startswith('application/pdf')
+    assert len(PdfReader(BytesIO(response.content)).pages) > 0
+    expected = [item for item in version['manifest']['files'] if item['path'] == 'report.pdf']
+    assert len(expected) == 1
+    assert hashlib.sha256(response.content).hexdigest() == expected[0]['sha256']
+
+
 @pytest.mark.parametrize('topology,count',[('single',1),('multi-tier',3),('grid',5)])
 def test_sas94_topologies_multi_collection_web_edit_word_history_without_excel(isolated_data,tmp_path,topology,count):
     # Each Grid revision includes five chapters, Writer pagination and final
@@ -131,6 +140,8 @@ def test_sas94_topologies_multi_collection_web_edit_word_history_without_excel(i
         version=job['versions'][0]
         first=client.get(f'/installations/{ident}/reports/1')
         assert first.status_code==200 and first.content.startswith(b'PK')
+        first_pdf = client.get(f'/installations/{ident}/reports/1.pdf')
+        assert_validated_sas94_pdf_download(first_pdf, version)
         provenance=client.get(f'/installations/{ident}/versions/1/provenance').json()
         assert provenance['validation']['machine_identity']['delivery_ready']
         assert_validated_sas94_download(first, provenance, version)
@@ -160,6 +171,7 @@ def test_sas94_topologies_multi_collection_web_edit_word_history_without_excel(i
         second = client.get(f'/installations/{ident}/reports/2')
         provenance = client.get(f'/installations/{ident}/versions/2/provenance').json()
         assert_validated_sas94_download(second, provenance, db.get(ident)['versions'][0])
+        assert_validated_sas94_pdf_download(client.get(f'/installations/{ident}/reports/2.pdf'), db.get(ident)['versions'][0])
         with ZipFile(BytesIO(second.content)) as archive:
             assert 'Synthetic web answer' in ''.join(etree.fromstring(archive.read('word/document.xml')).itertext())
         assert client.get(f'/installations/{ident}/reports/1').content==first.content

@@ -72,11 +72,13 @@ Grid purpose requires corroborated local context. LSF configuration paths, licen
 
 ## Word and PDF
 
+SAS 9.4 publication generates `report.docx` first, then uses `scripts/render_sas94_pagination.py` with the existing LibreOffice Writer and `python3-uno` packages to create `report.pdf` without saving or modifying the DOCX. `app/documents/pdf.py` validates the PDF with `pypdf`, records its SHA-256 and page count in the publication validation, adds it to the immutable manifest and exposes `/installations/{id}/reports/{version}.pdf`. The portal lists both downloads. No new OS or Python dependency was required because the Dockerfile and `requirements/runtime.lock` already included the conversion stack.
+
 The approved SAS 9.4 Word template, controlled formatting, source provenance and confidentiality gates remain authoritative. Validate the final DOCX package, internal relationships, dynamic fields, hashes, source references and pagination where configured. PDF/PNG or LibreOffice success alone is not native Word acceptance. Open the exact final bytes in Microsoft Word and record the result separately. Generated reports under `/opt/sas94-multitier-validation` are private review artefacts, not source code.
 
 ## Tests actually run
 
-The recovery documents contain declared historical test counts, but those were not treated as current proof. In the current consolidation session, the official baseline manifest validation passed, the four authoritative `live-sasinst-20261222` tar bundles were compared privately, and `tests/test_sas94_custom_configuration.py` plus the baseline tests passed 29 tests. The final private comparison had 960 rows: 745 `IDENTICAL_BYTES`, 151 `IDENTICAL_AFTER_NORMALIZATION`, 29 `DIFFERENT` and 35 `NO_BASELINE`. A Docker end-to-end run loaded all four bundles, validated the baseline, generated a 331108-byte DOCX and a 2.1 MB PDF. The public Coolify `/health` endpoint returned HTTP 200 after deployment. Native Microsoft Word acceptance and a portal-authenticated upload remain separate validations.
+The recovery documents contain declared historical test counts, but those were not treated as current proof. In the current consolidation session, the official baseline manifest validation passed, the four authoritative `live-sasinst-20261222` tar bundles were compared privately, and `tests/test_sas94_custom_configuration.py` plus the baseline tests passed 29 tests. The final private comparison had 960 rows: 745 `IDENTICAL_BYTES`, 151 `IDENTICAL_AFTER_NORMALIZATION`, 29 `DIFFERENT` and 35 `NO_BASELINE`. A Docker end-to-end run loaded all four bundles, validated the baseline, generated a 331108-byte DOCX and a PDF. The PDF conversion and authenticated route are covered by the SAS 9.4 multi-tier web regression. The public Coolify `/health` endpoint returned HTTP 200 after deployment. Native Microsoft Word acceptance and a portal-authenticated upload remain separate validations.
 
 ## Known limitations
 

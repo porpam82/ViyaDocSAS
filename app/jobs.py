@@ -150,6 +150,13 @@ def _publish(ident, token, directory, manifest, *, provenance=None):
                     or manifest['document_integrity']['document_sha256'] != actual
                     or len(entries) != 1 or entries[0]['sha256'] != actual):
                 raise DocxIntegrityError([{'code': 'DOCX_CHANGED_DURING_VALIDATION'}])
+            from .documents.pdf import validate_pdf
+            pdf_path = directory / 'report.pdf'
+            pdf_check = validate_pdf(pdf_path)
+            pdf_entries = [item for item in manifest['files'] if item['path'] == 'report.pdf']
+            if (len(pdf_entries) != 1 or pdf_entries[0].get('size') != pdf_path.stat().st_size
+                    or pdf_entries[0].get('sha256') != pdf_check['pdf_sha256']):
+                raise ValueError('PDF_CHANGED_DURING_VALIDATION')
         conn.execute('INSERT INTO versions (installation_id,number,created_at,filename,unresolved,answers,manifest,confidentiality_policy,source_revision) VALUES (?,?,?,?,?,?,?,?,?)',
             (ident, manifest['number'], timestamp, directory.name + '/report.docx', manifest['unresolved'],
              json.dumps(provenance['answers'], ensure_ascii=False), json.dumps(manifest, ensure_ascii=False),
@@ -207,6 +214,11 @@ def process(ident, token=None):
         from .documents.integrity import validate_docx_integrity
         if job['platform'] == 'sas94':
             integrity = validate_docx_integrity(staging / 'report.docx', require_core_timestamps=True)
+            from .documents.pdf import convert_docx_to_pdf
+            rendered['validation']['pdf_conversion'] = convert_docx_to_pdf(
+                staging / 'report.docx', staging / 'report.pdf')
+            if rendered['validation']['pdf_conversion'].get('source_sha256') != integrity['document_sha256']:
+                raise ValueError('PDF source does not match the validated DOCX')
         else:
             integrity = validate_docx_integrity(staging / 'report.docx')
         if not _stage(ident, token, 'evidence'):
@@ -299,7 +311,8 @@ def recover_publications():
                 if manifest['installation_id'] != job['id'] or manifest['job_token'] != job['job_token']:
                     continue
                 root = path.parent
-                if len([row for row in manifest['files'] if row.get('path') == 'report.docx']) != 1:
+                if (len([row for row in manifest['files'] if row.get('path') == 'report.docx']) != 1
+                        or (job['platform'] == 'sas94' and len([row for row in manifest['files'] if row.get('path') == 'report.pdf']) != 1)):
                     continue
                 if any(not (root / row['path']).resolve().is_relative_to(root.resolve())
                        or (root / row['path']).stat().st_size != row['size']
@@ -309,6 +322,9 @@ def recover_publications():
                 from .documents.integrity import validate_docx_integrity
                 validate_docx_integrity(root / 'report.docx', require_core_timestamps=job['platform'] == 'sas94')
                 validate_docx_confidentiality(root / 'report.docx')
+                if job['platform'] == 'sas94':
+                    from .documents.pdf import validate_pdf
+                    validate_pdf(root / 'report.pdf')
                 _publish(job['id'], job['job_token'], root, manifest)
             except (OSError, ValueError, KeyError, TypeError):
                 log.error('Publication recovery validation failed for %s', job['id'])
