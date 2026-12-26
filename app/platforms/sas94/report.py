@@ -1078,6 +1078,8 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
     def append_remaining(key,context):
         nodes,mapping=render_remaining(key,remaining_model,context.get('host'))
         remaining_mappings.append(mapping)
+        if not nodes:
+            return
         for node,origin in zip(nodes,remaining_specs[key]['original_indices']):
             output_nodes.append(node);contexts[node]=context
             origin_rules[node]={'original_index':origin,'table':None}
@@ -1400,6 +1402,25 @@ def generate_report(bundle, output_docx, *, manual_answers=None, template_path=N
                         empty_inventory_sections.add('4 SAS Product Bundle Installation Folders')
                         expansions.append({'template_table': rule['table'], 'host': context.get('host'), 'rows': 0})
                         continue
+            if rule.get('kind') == 'summary':
+                # The three Foundation path rows are evidence-driven. Remove
+                # the complete row when the active collection did not prove it
+                # instead of leaving a template placeholder in the report.
+                summary_fields = {
+                    'SAS Root directory': 'sas_root_directory',
+                    'SAS Executable': 'sas_executable',
+                    'SAS Configuration file': 'sas_configuration_file',
+                }
+                for row in list(node.findall('w:tr', NS)):
+                    cells = row.findall('w:tc', NS)
+                    label = text_of(cells[0]).strip() if cells else ''
+                    field_name = summary_fields.get(label)
+                    if not field_name:
+                        continue
+                    qualified = actual_field('servers[' + str(context.get('host', 'unidentified')) + '].summary.' + field_name, context)
+                    record = resolver.resolve(qualified, context)
+                    if record.get('status') in {'missing', 'not_found', 'unresolved', 'conflict'} or not record.get('value'):
+                        node.remove(row)
             fill(node, context, f'template-table-{rule["table"]}')
         else:
             if origin_rule.get('original_index') == 341:

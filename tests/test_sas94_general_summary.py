@@ -148,7 +148,7 @@ def test_all_disk_rows_columns_and_precision_are_retained(tmp_path):
     assert any(e['kind']=='disk_capture_rows_unparsed' for e in invalid['events'])
 
 
-def test_defaults_are_host_scoped_yellow_and_verified_paths_win(tmp_path):
+def test_unverified_conventional_paths_are_not_inferred_and_verified_paths_win(tmp_path):
     bundle=sample(home=None);fact=deepcopy(bundle['facts'][0])
     fact.update(id='summary-home',key='sas.home',value='/custom/SASHome',evidence_class='installation_registry')
     fact['id']=_identifier(fact['key'],fact['value'],fact['scope'],fact['source'])
@@ -159,14 +159,13 @@ def test_defaults_are_host_scoped_yellow_and_verified_paths_win(tmp_path):
     model=SummaryData(Resolver(bundle,{}))
     for field,suffix in fields.items():
         record=model.resolve(field,'node-a')
-        assert record['value']=='/custom/SASHome'+suffix
-        assert record['status']=='inferred' and record['highlight'] is True
+        if field == 'sas_hotfix_directory':
+            assert record['value']=='/custom/SASHome'+suffix
+            assert record['status']=='inferred'
+        else:
+            assert record['value'] is None
+            assert record['status']=='not_found'
         assert model.resolve(field,'another-host')['value'] is None
-    base=tmp_path/'base.docx';out=tmp_path/'out.docx'
-    generate_report(bundle,base);review=revise_summary(bundle,base,out)
-    with ZipFile(out) as z:body=etree.fromstring(z.read('word/document.xml')).find('w:body',NS)
-    marked=[text_of(r) for i in review['validation']['changed_body_indices'] for r in body[i].xpath('.//w:r[w:rPr/w:highlight[@w:val="yellow"]]',namespaces=NS)]
-    for suffix in fields.values():assert '/custom/SASHome'+suffix in marked
     for key,field in [('sas.paths.executable','sas_executable'),('sas.paths.batch_config','sas_configuration_file')]:
         bundle['facts'].append(dict(deepcopy(fact),id=key,key=key,value='/verified/custom-path',evidence_class='live_system'))
         record=SummaryData(Resolver(bundle,{})).resolve(field,'node-a')

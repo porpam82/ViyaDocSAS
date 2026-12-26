@@ -219,7 +219,7 @@ def section_applicable(key, model, host, rows):
     if any(answer.startswith(prefix) for answer in model.r.manual):
         return True
     if key == 'webapps':
-        return bool(rows) or any(c['kind']=='web_app_server' for c in model.scope.components(host))
+        return bool(rows)
     return bool(model.m.class_ids('sasiola') or model.m.class_ids('bihpgrdc')
                 or any(r.get('value') or r.get('status')=='conflict' for r in rows[:7]))
 
@@ -284,15 +284,25 @@ def render(key,model,host=None):
         rows=[*rows,*[row['cells'] for row in extra]]
     if key in {'webapps','va'}:
         if not section_applicable(key, model, host, rows):
-            notice = ('No Web Application Server configuration identified on this machine.' if key=='webapps'
-                      else 'No applicable solution-specific configuration identified.')
-            # Preserve the numbered heading and its navigation target.
-            replace_range(nodes[0],0,len(text_of(nodes[0])),notice)
             mapping.update(status='not_applicable',pending_cells=0,statuses={})
-            return ([] if key=='va' else nodes[:1]),mapping
+            return [],mapping
     if key=='urls':
         from .url_audience import select_web_interfaces
         rows,mapping['url_selection']=select_web_interfaces(rows)
+    if key in {'webapps','libraries','balancing','urls'}:
+        columns=FIELD_NAMES[key]
+        def publishable(row):
+            return all(
+                isinstance(row.get(column), dict)
+                and row[column].get('status') in model.scope.accepted
+                and row[column].get('value') not in (None, '', [])
+                and MISSING not in str(row[column].get('value'))
+                for column in columns
+            )
+        rows=[row for row in rows if publishable(row)]
+        if not rows:
+            mapping.update(status='not_applicable',pending_cells=0,statuses={})
+            return [],mapping
     table=next(n for n in nodes if n.tag.endswith('tbl'))
     if key=='libraries':mapping['layout']=library_column_widths(table)
     if spec['columns'] is None:
@@ -336,8 +346,6 @@ def render(key,model,host=None):
                 mapping['cells'].insert(1 + offset, record)
     else:
         columns=spec['columns'];prototype=table.findall('w:tr',NS)[1];table.remove(prototype)
-        if not rows and key!='services':
-            rows=[{c:missing('No source-backed row is available for this section.') for c in columns}]
         for index,row in enumerate(rows):
             clone=deepcopy(prototype)
             def identity(items):
@@ -436,6 +444,14 @@ def revise_remaining(bundle,base_docx,output_docx,*,manual_answers=None,sections
             else:
                 end=next(j for j in range(i+1,len(body)) if body[j].tag.endswith('tbl'))+1
             nodes,mapping=render(key,model,host);patches.append((i+1,end,nodes));mappings.append(mapping)
+            if key == 'webapps' and not nodes:
+                # Remove the complete unsupported subsection, including its
+                # heading and notice, before the next approved subsection.
+                next_heading = next((j for j in range(i + 1, len(body))
+                                     if text_of(body[j]).startswith('Custom Configuration')
+                                     or text_of(body[j]).startswith('Service Created (')
+                                     or text_of(body[j]).startswith('Service Definitions')), end)
+                patches[-1] = (i, next_heading, [])
             if key=='services':
                 heading=deepcopy(body[i]);text=text_of(heading)
                 for p in [heading]:replace_range(p,0,len(text),'Service Created '+text[text.index('('):])
@@ -462,6 +478,18 @@ def revise_remaining(bundle,base_docx,output_docx,*,manual_answers=None,sections
         else:end=next(j for j in range(i+1,len(body)) if body[j].tag.endswith('tbl'))+1
         nodes,mapping=render(key,model);patches.append((i if key=='va' and not nodes else i+1,end,nodes));mappings.append(mapping)
     patches.sort(key=lambda p:p[0])
+    # Optional evidence-free sections can occupy adjacent template ranges.
+    # Coalesce those removals instead of allowing stale placeholder blocks to
+    # survive or treating their shared boundary as a structural error.
+    merged=[]
+    for patch in patches:
+        if merged and merged[-1][1] > patch[0] and (not merged[-1][2] or not patch[2]):
+            previous=merged.pop()
+            replacement = previous[2] if previous[2] else patch[2]
+            merged.append((previous[0], max(previous[1], patch[1]), replacement))
+        else:
+            merged.append(patch)
+    patches=merged
     if any(b>c for (_,b,_),(c,_,_) in zip(patches,patches[1:])):raise ValueError('Overlapping section revisions.')
     after=before
     for a,b,nodes in reversed(patches):

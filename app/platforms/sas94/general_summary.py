@@ -272,6 +272,8 @@ class SummaryData:
                               and re.fullmatch(r'[0-9a-f]{64}',item.get('sha256') or '')]
                     if captures:
                         return self.record(path,captures,derivation='Foundation path observed on this host. Active use unverified.')
+                if name in {'sas_executable', 'sas_configuration_file'}:
+                    return missing('The conventional path is not active-file evidence; omit this field until the collected installation proves the path.')
                 return dict(home,value=path,status='inferred',method='derived',highlight=True,
                             derivation=GUIDANCE[name],validation={'status':'not_verified'},
                             path_basis='conventional_path_from_evidenced_sashome',
@@ -401,7 +403,14 @@ def revise_summary(bundle,base_docx,output_docx,*,manual_answers=None):
         if not table.tag.endswith('}tbl'):raise ValueError('Summary table is not in the original position.')
         prototype=etree.fromstring(catalog()['table_xml'].encode());expected=prototype.findall('w:tr',NS)
         actual=table.findall('w:tr',NS)
-        if [text_of(r.find('w:tc',NS)) for r in actual]!=[text_of(r.find('w:tc',NS)) for r in expected]:raise ValueError('Unexpected General Summary labels/rows.')
+        actual_labels=[text_of(r.find('w:tc',NS)) for r in actual]
+        expected_labels=[text_of(r.find('w:tc',NS)) for r in expected]
+        if actual_labels != [label for label in expected_labels if label in actual_labels]:
+            raise ValueError('Unexpected General Summary labels/rows.')
+        if len(actual_labels) != len(expected_labels):
+            expected=[row for row in expected if text_of(row.find('w:tc',NS)) in actual_labels]
+            prototype[:] = [child for child in prototype if child.tag != '{'+NS['w']+'}tr']
+            for row in expected: prototype.append(row)
         for row in expected:
             for p in row.findall('.//w:p',NS):
                 for match in reversed(list(re.finditer(r'{{([^}]+)}}',text_of(p)))):

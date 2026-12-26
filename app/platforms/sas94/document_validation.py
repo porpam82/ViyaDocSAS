@@ -527,9 +527,10 @@ def _check_remaining_technical_tables(root, expected_hosts, finding, checks):
                 finding('DUPLICATE_TECHNICAL_ROW', table=number, row=index)
             seen.add(values)
     if expected_hosts is not None:
-        for family, expected in (('services', expected_hosts), ('libraries', 1), ('urls', 1)):
-            if counts[family] != expected:
-                finding('MANDATORY_TECHNICAL_TABLE_MISSING', family=family)
+        # Libraries and product URLs are evidence-driven optional sections.
+        # Their absence is valid when the renderer removed the empty section.
+        if counts['services'] != expected_hosts:
+            finding('MANDATORY_TECHNICAL_TABLE_MISSING', family='services')
 
 
 def _check_service_coverage(root, fields, finding):

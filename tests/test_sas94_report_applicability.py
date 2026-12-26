@@ -2,6 +2,7 @@
 from collections import Counter
 
 from lxml import etree
+from app.documents.text_ranges import text_of
 
 from app.platforms.sas94 import document_validation as validation
 from app.platforms.sas94.engagement import EngagementData
@@ -50,7 +51,7 @@ def test_optional_sections_and_publication_check():
     for section, host in [('webapps',HOST),('va',None)]:
         nodes, mapping = render(section,data,host)
         assert mapping['status']=='not_applicable' and not mapping['cells']
-        assert (not nodes if section=='va' else len(nodes)==1 and nodes[0].tag.endswith('}p'))
+        assert not nodes
     nodes, _, rows = repositories(RepositoryData(data.r),HOST)
     assert not rows
     doc=etree.Element('{'+NS['w']+'}document')
@@ -65,6 +66,15 @@ def test_optional_sections_and_publication_check():
     assert 'repositories' in missing()
 
 
+def test_unsupported_optional_sections_are_omitted_without_placeholders():
+    data = model(fact('identity.roles', ['middle-tier'], '/roles', kind='operator_context'))
+    for key in ('webapps', 'libraries', 'balancing', 'urls'):
+        nodes, mapping = render(key, data, HOST if key == 'webapps' else None)
+        assert not nodes
+        assert mapping['status'] == 'not_applicable'
+        assert 'To be confirmed' not in ''.join(text_of(node) for node in nodes)
+
+
 def test_positive_solution_and_web_evidence(tmp_path):
     from app.documents.text_ranges import text_of
     from tests.test_sas94_solution_configuration import model as solution, server
@@ -73,7 +83,7 @@ def test_positive_solution_and_web_evidence(tmp_path):
     assert any(text_of(node).strip() == 'SAS Visual Analytics' for node in nodes)
     assert len(mapping['cells'])==9
     data=model(component('/level/Web/WebAppServer/Instance','web_app_server','conf/server.xml'))
-    assert render('webapps',data,HOST)[1]['status']=='partial'
+    assert render('webapps',data,HOST)[1]['status']=='not_applicable'
 
 
 def test_grid_unit_requires_local_configuration_and_preserves_service_fields():
